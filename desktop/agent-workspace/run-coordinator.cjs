@@ -75,6 +75,8 @@ const CODES = Object.freeze({
   PAYLOAD_INVALID: 'AGENT_PAYLOAD_INVALID',
   TARGET_PAGE_UNSUPPORTED: 'AGENT_TARGET_PAGE_UNSUPPORTED',
   RUNTIME_TOOL_MISSING: 'AGENT_RUNTIME_TOOL_MISSING',
+  // R01/E1-A：单 attempt direct 回合上限（码表冻结，禁止临时拼字符串）。
+  TURN_LIMIT: 'AGENT_TURN_LIMIT',
 });
 
 /** §14.9 冻结码之外的**证据问题码**（issue.code，不是 envelope code）与唯一合法后续动作。 */
@@ -168,10 +170,40 @@ const LIMITS_EXTRA = Object.freeze({
   maxEvidenceBytes: 256 * 1024,
   maxProgressMessage: 120,
   maxToolListFiles: 4000,
+  // R01/E1-A continueTurn：与 contracts/workspace-agent.v1.json#limits 同值（平台 repair 上下文有界）。
+  maxDirectTurnsPerAttempt: 2,
+  maxContinueTurnUtteranceChars: 2000,
+  maxRepairIssues: 8,
+  maxRepairIssueMessageChars: 200,
+  maxRepairContextChars: 1200,
+  maxRepairUtteranceChars: 500,
+  // R01/E1-A getCandidateView：只读视图的有界字段。
+  maxCandidateViewIssues: 20,
+  maxCandidateIssueMessageChars: 240,
+  maxCandidateViewFileBytes: 256 * 1024,
+  // R01-T3/F1：files[] 上限（与 contracts#platformCommands.getCandidateView.returns.files.maxItems 同值）。
+  maxCandidateViewFiles: 64,
 });
+
+/** R01/E1-A：renderer→主进程语义命令的**严格**入参键（多一个就 AGENT_PAYLOAD_INVALID）。 */
+const CONTINUE_TURN_KEYS = Object.freeze(['projectId', 'runId', 'turnId', 'attemptId', 'utterance']);
+const CANDIDATE_VIEW_KEYS = Object.freeze(['projectId', 'runId', 'turnId', 'attemptId']);
+
+/** 冻结四项检查：修复上下文与候选视图只认这四个 id（顺序即展示顺序）。 */
+const REPAIR_CHECK_IDS = Object.freeze(['source.check', 'composer.dry-run', 'mini.check', 'output.consistency']);
+const CANDIDATE_VIEW_CHECK_IDS = REPAIR_CHECK_IDS;
+/** partial 只由这三项派生（wechat.verify 缺失 = BLOCKED，不是“已跑但未判定”）。 */
+const PARTIAL_CHECK_IDS = Object.freeze(['mini.check', 'output.consistency', 'wechat.verify']);
+const CHECK_STATUS_SET = Object.freeze(['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']);
 
 const CONTROL_CHAR_PATTERN = /[\u0000-\u001f\u007f]/;
 const DATA_URI_PATTERN = /data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,/i;
+/** R01/E1-A：脱敏用（replace 版；DATA_URI_PATTERN 只做检测）。 */
+const BASE64_DATA_URI_PATTERN = /data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=%._-]*/gi;
+const ABSOLUTE_WINDOWS_PATH_PATTERN = /[A-Za-z]:[\\/][^\s"'`<>|]*/g;
+const ABSOLUTE_UNC_PATH_PATTERN = /\\\\[^\s"'`<>|\\]+[\\/][^\s"'`<>|]*/g;
+const ABSOLUTE_POSIX_PATH_PATTERN = /(^|[\s("'`=:,])\/(?:home|Users|root|tmp|var|usr|opt|etc|mnt|media|private)\/[^\s"'`<>|]*/g;
+const SECRET_SHAPE_PATTERN = /(?:sk-[A-Za-z0-9_-]{8,}|Bearer\s+[A-Za-z0-9._-]{12,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{8,})/g;
 const TARGET_PAGE_PATTERN = /^[a-z][a-z0-9-]{0,63}$/;
 const OPERATION_PATTERN = /^[a-zA-Z][a-zA-Z0-9-]{0,63}$/;
 const ASSET_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
@@ -252,6 +284,25 @@ function createRunCoordinator(options) {
     return out;
   }
 
+  /**
+   * R01/E1-A：repair 上下文/候选视图的文本脱敏（有界）。
+   * 剥掉私有根、盘符/UNC/POSIX 绝对路径、data:*;base64 正文与密钥形状；控制字符换成空格。
+   * 返回 `{text, truncated}`：仅当超限时截断并标记，调用方负责把 truncated 透出。
+   */
+  function scrubBoundedText(text, maxChars) {
+    const limit = Number.isInteger(maxChars) && maxChars > 0 ? maxChars : 240;
+    let out = typeof text === 'string' ? text : '';
+    if (userDataDir) out = out.split(userDataDir).join('<private>');
+    out = out.replace(BASE64_DATA_URI_PATTERN, '<redacted-base64>');
+    out = out.replace(SECRET_SHAPE_PATTERN, '<redacted-secret>');
+    out = out.replace(ABSOLUTE_WINDOWS_PATH_PATTERN, '<path>');
+    out = out.replace(ABSOLUTE_UNC_PATH_PATTERN, '<path>');
+    out = out.replace(ABSOLUTE_POSIX_PATH_PATTERN, '$1<path>');
+    out = out.replace(CONTROL_CHAR_PATTERN, ' ');
+    if (out.length > limit) return { text: out.slice(0, Math.max(0, limit - 1)) + '…', truncated: true };
+    return { text: out, truncated: false };
+  }
+
   function failure(code, message, issues) {
     return {
       ok: false,
@@ -308,6 +359,20 @@ function createRunCoordinator(options) {
 
   function subjectOf(attemptId) {
     return { kind: 'attempt', attemptId };
+  }
+
+  /**
+   * R01-T3/F2：平台两条命令（continueTurn / getCandidateView）**所有失败路径**的统一形状：
+   * `{ ok:false, code, message(≤240), data:null, issues:[], meta:{projectId,runId,turnId,attemptId,durationMs,startedAt} }`。
+   * 之前 getCandidateView 直接返回裸 failure（无 data/issues/meta），continueTurn 才走 envelope，
+   * 渲染层得写两套分支；现在两条命令共用这一个出口。
+   */
+  function platformFailure(result, meta) {
+    const shaped = envelope(result, meta);
+    if (shaped.ok === false) {
+      shaped.meta = { ...shaped.meta, startedAt: meta.startedAt };
+    }
+    return shaped;
   }
 
   /* ---------------------------------------------------------------- */
@@ -817,6 +882,249 @@ function createRunCoordinator(options) {
   }
 
   /* ---------------------------------------------------------------- */
+  /* R01/E1-A：repair 上下文（continueTurn）与只读候选视图               */
+  /* ---------------------------------------------------------------- */
+
+  /** issue.file 只允许**相对**路径：绝对路径能落回 attempt 树就用相对形式，否则整条丢掉。 */
+  function relativeIssueFile(attempt, value) {
+    if (typeof value !== 'string' || value.trim() === '') return null;
+    const raw = value.trim();
+    if (path.isAbsolute(raw)) {
+      const relative = path.relative(attempt.candidateDir, raw);
+      if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+      return relative.split(path.sep).join('/').slice(0, 240);
+    }
+    const normalized = raw.split('\\').join('/').replace(/^\.\//, '');
+    if (normalized === '' || normalized.startsWith('..') || normalized.startsWith('/')) return null;
+    return normalized.slice(0, 240);
+  }
+
+  /** 证据里的单条 issue → 只留 code/severity/相对 file/line/截断 message（默认脱敏）。 */
+  function boundedIssue(attempt, checkId, raw, maxMessageChars) {
+    if (!isPlainObject(raw)) return null;
+    const limit = Number.isInteger(maxMessageChars) ? maxMessageChars : LIMITS_EXTRA.maxCandidateIssueMessageChars;
+    const code = typeof raw.code === 'string' && raw.code.trim() !== ''
+      ? scrubBoundedText(raw.code.trim(), 64).text
+      : 'CHECK_ISSUE';
+    const severity = ['low', 'medium', 'high'].includes(raw.severity) ? raw.severity : 'medium';
+    const item = { checkId: String(checkId).slice(0, 40), code, severity };
+    const file = relativeIssueFile(attempt, raw.file);
+    if (file) item.file = file;
+    if (Number.isInteger(raw.line) && raw.line > 0) item.line = raw.line;
+    item.message = scrubBoundedText(typeof raw.message === 'string' ? raw.message : '', limit).text || '检查未通过';
+    return item;
+  }
+
+  /** 四项冻结检查的最新证据状态（证据 treeDigest ≠ 当前候选 → 强制 NOT_RUN + stale:true）。 */
+  function frozenChecksOf(attempt, byId) {
+    return CANDIDATE_VIEW_CHECK_IDS.map((checkId) => {
+      const entry = byId.get(checkId);
+      const rawStatus = entry && CHECK_STATUS_SET.includes(entry.status) ? entry.status : 'NOT_RUN';
+      const stale = Boolean(entry) && entry.treeDigest !== attempt.treeDigest;
+      return {
+        checkId,
+        status: stale ? 'NOT_RUN' : rawStatus,
+        stale,
+        at: entry && typeof entry.at === 'string' ? entry.at : null,
+      };
+    });
+  }
+
+  /** 平台自建 repair 上下文：四项检查状态 + ≤8 条脱敏 issue（标 truncated，绝不带 messages）。 */
+  function repairContextOf(attempt) {
+    const byId = evidenceIndex(attempt);
+    const checks = frozenChecksOf(attempt, byId);
+    const issues = [];
+    let truncated = false;
+    for (const checkId of REPAIR_CHECK_IDS) {
+      const entry = byId.get(checkId);
+      const listed = entry && Array.isArray(entry.issues) ? entry.issues : [];
+      for (const raw of listed) {
+        // 已达上限但仍有未收录的 issue：标 truncated（不静默丢信息）。
+        if (issues.length >= LIMITS_EXTRA.maxRepairIssues) {
+          truncated = true;
+          break;
+        }
+        const item = boundedIssue(attempt, checkId, raw, LIMITS_EXTRA.maxRepairIssueMessageChars);
+        if (item) issues.push(item);
+      }
+      if (truncated) break;
+    }
+    return { checks, issues, truncated };
+  }
+
+  /** 平台生成的 repair 文本 = 固定模板 + issues 摘要（≤1200 字）+ 用户本轮补充（≤500 字）。 */
+  function buildRepairUtterance(attempt, turnNumber, supplement) {
+    const context = repairContextOf(attempt);
+    const header = [
+      '【平台修复回合 · 第 ' + turnNumber + ' 个 direct 回合】本回合由平台编排：repair 上下文由平台按当前候选树与检查证据生成，不接受 UI 传入的对话历史/模型 prompt。',
+      '当前候选 revision ' + String(attempt.revision) + '；本轮只修复下列问题，不要改动无关文件；改完必须按顺序重跑 source.check → composer.dry-run → mini.check → output.consistency 后再提交。',
+      '检查证据：' + context.checks.map((item) => item.checkId + '=' + item.status + (item.stale ? '(证据已过期，需重跑)' : '')).join('，'),
+    ];
+    const issueLines = [];
+    if (context.issues.length > 0) {
+      issueLines.push('待修复问题（最多 ' + LIMITS_EXTRA.maxRepairIssues + ' 条，已脱敏）：');
+      context.issues.forEach((item, index) => {
+        const where = item.file ? item.file + (item.line ? ':' + item.line : '') : '（未给出位置）';
+        issueLines.push((index + 1) + '. [' + item.code + '/' + item.severity + '] ' + where + ' — ' + item.message);
+      });
+    } else {
+      issueLines.push('待修复问题：证据里没有未通过项（仍需按顺序重跑四项检查确认）。');
+    }
+    let block = issueLines.join('\n');
+    let truncated = context.truncated;
+    if (block.length > LIMITS_EXTRA.maxRepairContextChars) {
+      block = block.slice(0, Math.max(0, LIMITS_EXTRA.maxRepairContextChars - 8)) + '\n（已截断）';
+      truncated = true;
+    }
+    const supplementText = scrubBoundedText(supplement, LIMITS_EXTRA.maxRepairUtteranceChars);
+    const text = header.concat([
+      block,
+      '用户本轮补充（≤' + LIMITS_EXTRA.maxRepairUtteranceChars + ' 字）：',
+      supplementText.text,
+    ]).join('\n');
+    return { text, truncated: truncated || supplementText.truncated };
+  }
+
+  /** 候选视图的行数：仅文本且有界（二进制/超限 → null）。 */
+  function readCandidateLines(file, relative) {
+    if (!file) return [];
+    let stats;
+    try {
+      stats = fs.lstatSync(file);
+    } catch (error) {
+      return null;
+    }
+    if (stats.isSymbolicLink() || !stats.isFile()) return null;
+    if (stats.size > LIMITS_EXTRA.maxCandidateViewFileBytes) return null;
+    let buffer;
+    try {
+      buffer = fs.readFileSync(file);
+    } catch (error) {
+      return null;
+    }
+    if (filesMod.isBinaryBuffer(buffer, relative)) return null;
+    const lines = buffer.toString('utf8').split(/\r?\n/);
+    if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+    return lines;
+  }
+
+  /** 前缀/后缀对齐后剩余行数：对齐后旧侧 = removedLines，新侧 = addedLines。 */
+  function alignedLineStats(beforeLines, afterLines) {
+    if (beforeLines === null || afterLines === null) return { addedLines: null, removedLines: null };
+    let prefix = 0;
+    while (prefix < beforeLines.length && prefix < afterLines.length && beforeLines[prefix] === afterLines[prefix]) prefix += 1;
+    let suffix = 0;
+    while (
+      suffix < beforeLines.length - prefix
+      && suffix < afterLines.length - prefix
+      && beforeLines[beforeLines.length - 1 - suffix] === afterLines[afterLines.length - 1 - suffix]
+    ) suffix += 1;
+    return {
+      addedLines: Math.max(0, afterLines.length - prefix - suffix),
+      removedLines: Math.max(0, beforeLines.length - prefix - suffix),
+    };
+  }
+
+  /**
+   * files[]：base 版本 source ↔ attempt.candidateDir 的**变更集**（路径一律相对，行数有界）。
+   * R01-T3/F1：必须先过滤 added/modified/deleted，再按上限截断。
+   * 旧实现复用 diffManifests 的限流全量 diff（含 unchanged）并按路径字母序先截断到 diffMaxFiles，
+   * 于是排在 64 名之后的页面改动（pages/menu/index.wxml 之类）整体消失——候选视图因此对整页改动失明。
+   * 现在 diff 不再传 maxFiles/maxBytes（全量取回，status 判定仍由 B1 manifest 负责），
+   * 截断发生在过滤之后，且截断结果显式回传（filesTruncated/filesTruncatedCount），不静默丢文件。
+   */
+  function candidateFilesOf(attempt, baseVersionId) {
+    const none = { files: [], filesTruncated: false, filesTruncatedCount: 0 };
+    if (typeof baseVersionId !== 'string' || !VERSION_ID_PATTERN.test(baseVersionId)) return none;
+    const baseSource = versionsMod.resolveVersionSource({
+      userDataDir,
+      projectId: attempt.projectId,
+      versionId: baseVersionId,
+    });
+    if (!baseSource.ok) return none;
+    const baseManifest = manifestMod.buildManifest(baseSource.sourceRoot, { limits });
+    if (!baseManifest.ok) return none;
+    const candidateManifest = manifestMod.buildManifest(attempt.candidateDir, { limits });
+    if (!candidateManifest.ok) return none;
+    // 不传 maxFiles/maxBytes：maxFiles 缺省即 Infinity，拿回全量条目后再自行过滤+截断。
+    const diff = manifestMod.diffManifests(baseManifest.manifest, candidateManifest.manifest, {});
+    if (!diff.ok) return none;
+    // 截断优先级：pages/** > components/** > 其它，同层按路径字母序。
+    // 理由：候选视图是给用户看"这次改了哪些页面/组件"的，页面改动是用户可见的最终结果，
+    // 截断时绝不能被一批组件文件挤掉（这正是 F1 的现场：pages/** 排在字母序最后）。
+    const scopeRank = (relative) => {
+      if (relative.startsWith('pages/')) return 0;
+      if (relative.startsWith('components/')) return 1;
+      return 2;
+    };
+    const changed = diff.files
+      .filter((item) => item.status === 'added' || item.status === 'modified' || item.status === 'deleted')
+      .sort((left, right) => {
+        const rank = scopeRank(left.path) - scopeRank(right.path);
+        if (rank !== 0) return rank;
+        if (left.path === right.path) return 0;
+        return left.path < right.path ? -1 : 1;
+      });
+    const maxFiles = Number.isInteger(limits.diffMaxFiles) && limits.diffMaxFiles > 0
+      ? limits.diffMaxFiles
+      : LIMITS_EXTRA.maxCandidateViewFiles;
+    const files = [];
+    for (const item of changed.slice(0, maxFiles)) {
+      const beforeFile = item.status === 'added' ? null : path.join(baseSource.sourceRoot, ...item.path.split('/'));
+      const afterFile = item.status === 'deleted' ? null : path.join(attempt.candidateDir, ...item.path.split('/'));
+      const stats = alignedLineStats(
+        readCandidateLines(beforeFile, item.path),
+        readCandidateLines(afterFile, item.path),
+      );
+      files.push({
+        path: item.path,
+        status: item.status,
+        addedLines: stats.addedLines,
+        removedLines: stats.removedLines,
+      });
+    }
+    const filesTruncatedCount = Math.max(0, changed.length - files.length);
+    return { files, filesTruncated: filesTruncatedCount > 0, filesTruncatedCount };
+  }
+
+  /** issues[]：四项检查证据里的 ≤20 条脱敏问题（相对 file、≤240 字 message）。 */
+  function viewIssuesOf(attempt, byId) {
+    const issues = [];
+    for (const checkId of CANDIDATE_VIEW_CHECK_IDS) {
+      const entry = byId.get(checkId);
+      const listed = entry && Array.isArray(entry.issues) ? entry.issues : [];
+      for (const raw of listed) {
+        if (issues.length >= LIMITS_EXTRA.maxCandidateViewIssues) return issues;
+        const item = boundedIssue(attempt, checkId, raw, LIMITS_EXTRA.maxCandidateIssueMessageChars);
+        if (item) issues.push(item);
+      }
+    }
+    return issues;
+  }
+
+  /** partial 只由 mini.check / output.consistency / wechat.verify 派生（缺失即 BLOCKED，不是 NOT_RUN 已跑）。 */
+  function partialOf(attempt, byId) {
+    return PARTIAL_CHECK_IDS.some((checkId) => {
+      const entry = byId.get(checkId);
+      if (!entry) return true;
+      if (entry.status === 'BLOCKED' || entry.status === 'NOT_RUN') return true;
+      return entry.treeDigest !== attempt.treeDigest;
+    });
+  }
+
+  function submissionViewOf(submission) {
+    if (!isPlainObject(submission)) return null;
+    return {
+      candidateId: typeof submission.candidateId === 'string' ? submission.candidateId : null,
+      revision: Number.isInteger(submission.revision) ? submission.revision : null,
+      treeDigest: typeof submission.treeDigest === 'string' ? submission.treeDigest : null,
+      partial: submission.partial === true,
+      at: typeof submission.at === 'string' ? submission.at : null,
+    };
+  }
+
+  /* ---------------------------------------------------------------- */
   /* startRun / getRun / getAttemptState                               */
   /* ---------------------------------------------------------------- */
 
@@ -914,6 +1222,8 @@ function createRunCoordinator(options) {
       baseVersionId,
       baseTreeDigest,
       operation: payload.operation,
+      // R01/E1-A：第一个 direct 回合由 startRun 自己占用，后续 direct 回合经 continueTurn 递增。
+      directTurns: 1,
     });
     if (!attemptWritten.ok) return fromModuleFailure(attemptWritten, CODES.TXN_ABORTED);
     attempt.meta = attemptWritten.meta;
@@ -1045,6 +1355,246 @@ function createRunCoordinator(options) {
           }
           : null,
       },
+    };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* R01/E1-A：continueTurn（write） / getCandidateView（read）         */
+  /* ---------------------------------------------------------------- */
+
+  function directFailureOf(direct) {
+    if (!direct || typeof direct !== 'object') {
+      return failure(CODES.RUNTIME_TOOL_MISSING, 'direct 通道不可用');
+    }
+    return failure(
+      typeof direct.code === 'string' && direct.code ? direct.code : CODES.TXN_ABORTED,
+      direct.message || 'direct 调用失败',
+      direct.issues,
+    );
+  }
+
+  /**
+   * R01/E1-A：在既有 open attempt 上追加一个平台编排的修复回合。
+   * - 句柄只走 resolveAttempt：跨 project/run/turn/伪造 attemptId 一律拒绝且零落盘；
+   * - repair 上下文由平台自建，请求里**只有**平台生成的 utterance（绝不传 messages/root/命令）；
+   * - attempt 非 open → AGENT_ATTEMPT_IMMUTABLE；directTurns 用尽 → AGENT_TURN_LIMIT（码表冻结）。
+   */
+  async function continueTurn(input) {
+    const startedAt = clock();
+    const payload = isPlainObject(input) ? input : {};
+    const meta = {
+      projectId: payload.projectId,
+      runId: payload.runId,
+      turnId: payload.turnId,
+      attemptId: payload.attemptId,
+      startedAt,
+    };
+
+    // 0) 入参只认 5 个键：messages/root/命令/prompt 历史一律拒（先于任何落盘与模型调用）。
+    const unknown = rejectUnknownKeys(payload, CONTINUE_TURN_KEYS, 'continueTurn');
+    if (unknown) return platformFailure(unknown, meta);
+
+    const resolved = resolveAttempt(payload);
+    if (!resolved.ok) return platformFailure(resolved, meta);
+    if (runCancelPending(resolved.runMeta)) {
+      return platformFailure(failure(CODES.CANCELLED, 'run 已取消，拒绝继续回合'), meta);
+    }
+
+    const attempt = resolved.attempt;
+    const status = attemptStatusOf(attempt);
+    if (status !== ATTEMPT_STATUSES.OPEN) {
+      return platformFailure(failure(CODES.ATTEMPT_IMMUTABLE,
+        '该 attempt 已 ' + status + '，只读，不能再继续回合'), meta);
+    }
+    if (typeof payload.utterance !== 'string' || payload.utterance.trim() === ''
+      || payload.utterance.length > LIMITS_EXTRA.maxContinueTurnUtteranceChars) {
+      return platformFailure(failure(CODES.PAYLOAD_INVALID, 'utterance 必须是非空字符串且不超过 '
+        + LIMITS_EXTRA.maxContinueTurnUtteranceChars + ' 字'), meta);
+    }
+    const directTurns = Number.isInteger(attempt.meta && attempt.meta.directTurns) && attempt.meta.directTurns > 0
+      ? attempt.meta.directTurns
+      : 1;
+    if (directTurns >= LIMITS_EXTRA.maxDirectTurnsPerAttempt) {
+      return platformFailure(failure(CODES.TURN_LIMIT, '单个 attempt 最多 '
+        + LIMITS_EXTRA.maxDirectTurnsPerAttempt + ' 个 direct 回合（已用 ' + directTurns + '）'), meta);
+    }
+
+    const turnNumber = directTurns + 1;
+    const beforeRevision = Number.isInteger(attempt.revision) ? attempt.revision : 1;
+    const beforeTreeDigest = attempt.treeDigest;
+    const built = buildRepairUtterance(attempt, turnNumber, payload.utterance);
+
+    emit({
+      projectId: attempt.projectId,
+      runId: attempt.runId,
+      turnId: attempt.turnId,
+      attemptId: attempt.attemptId,
+      phase: 'repair',
+      stage: 'repair',
+      status: 'running',
+      message: '第 ' + turnNumber + ' 个 direct 回合开始',
+    });
+
+    const direct = await invokeDirect({
+      projectId: attempt.projectId,
+      runId: attempt.runId,
+      turnId: attempt.turnId,
+      attemptId: attempt.attemptId,
+      // 只走 utterance 通道：system prompt 与工具面由 runtime 自己装配，平台绝不传 messages。
+      request: { utterance: built.text },
+    });
+    if (!direct || direct.ok !== true) {
+      return platformFailure(directFailureOf(direct), meta);
+    }
+
+    // 1) 刷新句柄（revision/treeDigest 以磁盘为准），再写回 directTurns。
+    const refreshed = resolveAttempt({
+      projectId: attempt.projectId,
+      runId: attempt.runId,
+      turnId: attempt.turnId,
+      attemptId: attempt.attemptId,
+    });
+    if (!refreshed.ok) return platformFailure(refreshed, meta);
+    const current = refreshed.attempt;
+    const patched = manifestMod.writeAttemptMeta(current, { directTurns: directTurns + 1 });
+    if (!patched.ok) return platformFailure(fromModuleFailure(patched, CODES.TXN_ABORTED), meta);
+
+    const revisionAfter = Number.isInteger(current.revision) ? current.revision : beforeRevision;
+    const treeDigestAfter = current.treeDigest;
+    const invalidated = [];
+    for (const entry of evidenceIndex(current).values()) {
+      if (entry.treeDigest !== treeDigestAfter && !invalidated.includes(entry.checkId)) {
+        invalidated.push(entry.checkId);
+      }
+    }
+    invalidated.sort();
+    const invalidatedChecks = invalidated.slice(0, LIMITS_EXTRA.maxIssues);
+
+    // 2) 证据失效标记（不是证据本身）：evaluateStaticGate 仍按 treeDigest 判 stale。
+    if (revisionAfter !== beforeRevision || treeDigestAfter !== beforeTreeDigest) {
+      const written = writeEvidenceFile(current, 'evidence-invalidated.json', {
+        reason: 'direct-turn-changed-candidate',
+        turnNumber,
+        revision: revisionAfter,
+        treeDigest: treeDigestAfter,
+        invalidatedChecks,
+        at: nowIso(),
+      });
+      if (!written.ok) return platformFailure(written, meta);
+    }
+
+    const data = direct.data && typeof direct.data === 'object' ? direct.data : {};
+    const usage = {
+      calls: Number.isInteger(data.modelCalls) ? data.modelCalls : 1,
+      ms: Number.isInteger(data.latencyMs) ? Math.max(0, data.latencyMs) : Math.max(0, clock() - startedAt),
+    };
+    emit({
+      projectId: current.projectId,
+      runId: current.runId,
+      turnId: current.turnId,
+      attemptId: current.attemptId,
+      phase: 'repair',
+      stage: 'repair',
+      status: 'succeeded',
+      message: '第 ' + turnNumber + ' 个 direct 回合完成（revision ' + revisionAfter + '）',
+    });
+
+    return {
+      ok: true,
+      turnNumber,
+      attempt: { revision: revisionAfter, treeDigest: treeDigestAfter },
+      usage,
+      checksRerunRequired: true,
+      invalidatedChecks,
+      issues: [],
+      truncated: built.truncated,
+    };
+  }
+
+  /**
+   * R01/E1-A：纯只读候选视图（零落盘）。
+   * 字段严格固定；不返回绝对路径、源码全文、图片 data URL、模型 prompt 原文或原始大对象 issues。
+   */
+  function getCandidateView(input) {
+    const startedAt = clock();
+    const payload = isPlainObject(input) ? input : {};
+    // R01-T3/F2：失败体与 continueTurn 同形（envelope + meta.startedAt），渲染层只写一套分支。
+    const meta = {
+      projectId: payload.projectId,
+      runId: payload.runId,
+      turnId: payload.turnId,
+      attemptId: payload.attemptId,
+      startedAt,
+    };
+    const unknown = rejectUnknownKeys(payload, CANDIDATE_VIEW_KEYS, 'getCandidateView');
+    if (unknown) return platformFailure(unknown, meta);
+    const resolved = resolveAttempt(payload);
+    if (!resolved.ok) return platformFailure(resolved, meta);
+    const attempt = resolved.attempt;
+    const byId = evidenceIndex(attempt);
+    const status = attemptStatusOf(attempt);
+    const baseVersionId = attempt.meta.baseVersionId || resolved.runMeta.baseVersionId || null;
+    const baseTreeDigest = attempt.meta.baseTreeDigest || resolved.runMeta.baseTreeDigest || null;
+    const submission = submissionViewOf(readSubmissionEvidence(attempt));
+
+    const blockReasons = [];
+    let canAdopt = false;
+    if (status !== ATTEMPT_STATUSES.SUBMITTED) {
+      blockReasons.push({
+        code: CODES.ADOPTION_FAILED,
+        message: '只有已提交（submitted）的候选才能采用（当前 ' + status + '）',
+      });
+    } else if (!submission) {
+      blockReasons.push({
+        code: CODES.VERIFICATION_MISSING,
+        message: '缺少提交证据（verification/submission.json）',
+      });
+    } else if (submission.treeDigest !== attempt.treeDigest) {
+      blockReasons.push({
+        code: CODES.EVIDENCE_STALE,
+        message: '提交证据的 treeDigest 与当前候选不一致，请重跑检查并重新提交',
+      });
+    } else {
+      const gate = evaluateStaticGate(attempt);
+      if (!gate.ok) {
+        blockReasons.push({
+          code: gate.code || CODES.STATIC_GATE_FAILED,
+          message: gate.message,
+        });
+      } else {
+        canAdopt = true;
+      }
+    }
+
+    const changeSet = candidateFilesOf(attempt, baseVersionId);
+    return {
+      ok: true,
+      projectId: attempt.projectId,
+      runId: attempt.runId,
+      turnId: attempt.turnId,
+      attemptId: attempt.attemptId,
+      status,
+      revision: Number.isInteger(attempt.revision) ? attempt.revision : 1,
+      treeDigest: attempt.treeDigest,
+      baseVersionId,
+      baseTreeDigest,
+      targetPage: attempt.meta.targetPage || resolved.runMeta.targetPage || null,
+      files: changeSet.files,
+      // R01-T4/F4：截断标记**恒存在**（未截断 = false/0），视图形状在运行期稳定，UI 不必判 undefined。
+      filesTruncated: changeSet.filesTruncated === true,
+      filesTruncatedCount: Number.isInteger(changeSet.filesTruncatedCount) && changeSet.filesTruncatedCount > 0
+        ? changeSet.filesTruncatedCount
+        : 0,
+      checks: frozenChecksOf(attempt, byId),
+      issues: viewIssuesOf(attempt, byId),
+      submission,
+      partial: partialOf(attempt, byId),
+      adopted: status === ATTEMPT_STATUSES.ADOPTED
+        ? { versionId: attempt.meta.adoptedVersionId || null, at: attempt.meta.adoptedAt || null }
+        : null,
+      canAdopt,
+      blockReasons,
+      updatedAt: attempt.meta.updatedAt || null,
     };
   }
 
@@ -2089,6 +2639,9 @@ function createRunCoordinator(options) {
     // E0-R1 内部接线辅助（不属于冻结 8 签名；见报告“偏差”）
     assertRunActive,
     invokeDirect,
+    // R01/E1-A 平台语义命令（renderer→主进程；不改上面 8 个冻结签名形状）
+    continueTurn,
+    getCandidateView,
     // 只读诊断（不含目录/绝对路径）
     toolCatalog: () => ({
       modelTools: MODEL_TOOL_NAMES.slice(),

@@ -782,3 +782,158 @@ test('E0-W2 / OBS-4：legacy 写入不得绕过 submitted 只读；cancel-run �
   assert.strictEqual(lateCancel.data.state, 'too-late');
   assert.strictEqual(readJson(submittedRunFile).state, 'submitted', '提交后取消不得改盘');
 });
+
+test('R01/E1-A 垂直闭环：陈旧/FAIL 证据 → continueTurn → 重跑四项检查 → submit → adopt', async (t) => {
+  const userDataDir = userData(t);
+  const events = [];
+  const directRequests = [];
+  // 真实 checks 注册表 + 一个“只会让 source.check 诚实失败”的包装（其余检查照旧真跑）。
+  const realRegistry = checksMod.createCheckRegistry({ userDataDir });
+  let failSourceCheck = false;
+  const registry = Object.assign({}, realRegistry, {
+    runCheck: async (request) => {
+      if (failSourceCheck && request.checkId === 'source.check') {
+        return {
+          ok: true,
+          checkId: 'source.check',
+          status: 'FAIL',
+          durationMs: 1,
+          subjectKind: 'attempt',
+          issues: [{
+            code: 'OVERLAY_FIX_REQUIRED',
+            severity: 'high',
+            file: 'pages/menu/index.wxml',
+            line: 4,
+            message: '菜单页说明行缺失，必须补回',
+          }],
+        };
+      }
+      return realRegistry.runCheck(request);
+    },
+  });
+  let coordinator;
+  let ctx;
+  coordinator = createRunCoordinator({
+    userDataDir,
+    checks: registry,
+    directRuntime: {
+      invoke: async (payload) => {
+        directRequests.push(payload);
+        // 模型/运行时的“修复”落成真实 write_files（平台只给 utterance，修复靠工具事务落盘）。
+        await writeMenuNote(coordinator, ctx, 'e1a-repair');
+        return { ok: true, data: { modelCalls: 1, latencyMs: 9 } };
+      },
+    },
+    emitProgress: (payload) => events.push(payload),
+  });
+
+  /* 1. 正常链路：run → 真实写入 → 四项检查全 PASS。 */
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-menu', utterance: '先改菜单页',
+  });
+  assert.strictEqual(run.ok, true, JSON.stringify(run));
+  ctx = ctxOf(run);
+  const attemptDir = attemptDirOf(userDataDir, run);
+  await writeMenuNote(coordinator, ctx, 'e1a-base');
+  await runGateChecks(coordinator, ctx);
+
+  /* 2. 制造“陈旧 + FAIL”证据：再写一次让四项证据全部绑定旧树，再跑一次诚实 FAIL 的 source.check。 */
+  await writeMenuNote(coordinator, ctx, 'e1a-stale');
+  failSourceCheck = true;
+  const failedCheck = await coordinator.invokeTool({ ...ctx, tool: 'run_check', args: { checkId: 'source.check' } });
+  assert.strictEqual(failedCheck.ok, true, JSON.stringify(failedCheck));
+  assert.strictEqual(failedCheck.data.status, 'FAIL', '注入的 source.check 必须是真实 FAIL 证据');
+  const evidenceFile = path.join(attemptDir, 'verification', 'checks', 'source.check.json');
+  const evidence = readJson(evidenceFile);
+  assert.strictEqual(evidence.status, 'FAIL');
+  assert.strictEqual(evidence.issues[0].code, 'OVERLAY_FIX_REQUIRED');
+
+  /* 3. 重跑前 submit 必须被 AGENT_EVIDENCE_STALE 拒（旧证据不得被复用，也不会自动补派生）。 */
+  const staleSubmit = coordinator.submitAttempt({ ...ctx, targetPage: 'menu' });
+  assert.strictEqual(staleSubmit.ok, false, JSON.stringify(staleSubmit));
+  assert.strictEqual(staleSubmit.code, 'AGENT_EVIDENCE_STALE', JSON.stringify(staleSubmit));
+  assert.strictEqual(staleSubmit.nextAction, 'rerun-checks');
+  assert.ok(staleSubmit.issues.some((issue) => issue.code === 'EVIDENCE_STALE_RERUN_CHECKS'),
+    JSON.stringify(staleSubmit.issues));
+  assert.strictEqual(coordinator.getAttemptState(ctx).status, 'open', '证据陈旧时不得把 attempt 落成 submitted');
+
+  /* 4. continueTurn：平台按落盘证据自建 repair 上下文（四项状态 + 脱敏 issue），只发 utterance。 */
+  const requestsBefore = directRequests.length;
+  const continued = await coordinator.continueTurn({ ...ctx, utterance: '按提示把说明行补回来' });
+  assert.strictEqual(continued.ok, true, JSON.stringify(continued));
+  assert.strictEqual(continued.turnNumber, 2);
+  assert.strictEqual(continued.checksRerunRequired, true);
+  assert.ok(Array.isArray(continued.invalidatedChecks));
+  assert.strictEqual(directRequests.length, requestsBefore + 1, '一个修复回合只发起一次 direct 调用');
+  const request = directRequests[directRequests.length - 1].request;
+  assert.deepStrictEqual(Object.keys(request), ['utterance'], '平台只发 utterance，绝不传 messages/root');
+  const utterance = request.utterance;
+  assert.ok(/source\.check=FAIL/.test(utterance), 'repair 上下文必须如实带上 FAIL 证据：' + utterance.slice(0, 300));
+  assert.ok(/证据已过期，需重跑/.test(utterance), 'repair 上下文必须标出陈旧证据：' + utterance.slice(0, 300));
+  assert.ok(utterance.includes('OVERLAY_FIX_REQUIRED'), 'repair 上下文必须列出未通过项');
+  assert.ok(!/[A-Za-z]:[\\/]/.test(utterance), 'repair 上下文不得含盘符绝对路径');
+  assert.ok(!utterance.includes(userDataDir), 'repair 上下文不得含私有根');
+  assert.ok(!/data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,/i.test(utterance), 'repair 上下文不得含 base64');
+  assert.ok(events.some((event) => event.phase === 'repair' && event.status === 'succeeded'),
+    '修复回合必须广播 repair 进度：' + JSON.stringify(events.map((event) => event.phase + ':' + event.status)));
+
+  // 证据失效标记：平台只落“失效通知”，不改写证据本身（gate 仍按 treeDigest 判 stale）。
+  const invalidatedFile = path.join(attemptDir, 'verification', 'evidence-invalidated.json');
+  assert.strictEqual(fs.existsSync(invalidatedFile), true, 'revision/treeDigest 变化必须落 evidence-invalidated.json');
+  const invalidated = readJson(invalidatedFile);
+  assert.strictEqual(invalidated.reason, 'direct-turn-changed-candidate');
+  assert.strictEqual(invalidated.turnNumber, 2);
+  assert.ok(Array.isArray(invalidated.invalidatedChecks) && invalidated.invalidatedChecks.length > 0,
+    JSON.stringify(invalidated));
+  assert.strictEqual(readJson(evidenceFile).status, 'FAIL', '失效标记不得篡改原证据');
+
+  /* 5. 重跑前 submit 仍然被拒：FAIL/陈旧证据不得复用。 */
+  const stillStale = coordinator.submitAttempt({ ...ctx, targetPage: 'menu' });
+  assert.strictEqual(stillStale.ok, false, JSON.stringify(stillStale));
+  assert.strictEqual(stillStale.code, 'AGENT_EVIDENCE_STALE', JSON.stringify(stillStale));
+
+  /* 6. 重跑四项检查（真实 registry）→ 全 PASS，证据重新绑定当前树。 */
+  failSourceCheck = false;
+  const rerun = await runGateChecks(coordinator, ctx);
+  const rerunDigest = coordinator.getAttemptState(ctx).treeDigest;
+  for (const [checkId, result] of Object.entries(rerun)) {
+    assert.strictEqual(result.data.status, 'PASS', checkId);
+    assert.strictEqual(result.data.treeDigest, rerunDigest, checkId + ' 的证据必须绑定当前候选树');
+  }
+  assert.strictEqual(readJson(evidenceFile).treeDigest, rerunDigest, '重跑后旧 FAIL 证据必须被新证据覆盖');
+
+  /* 7. submit → submitted（wechat 未跑 → partial 必须如实为 true）。 */
+  const submitted = coordinator.submitAttempt({ ...ctx, targetPage: 'menu', summary: 'E1-A 垂直闭环' });
+  assert.strictEqual(submitted.ok, true, JSON.stringify(submitted));
+  assert.strictEqual(submitted.status, 'submitted');
+  assert.strictEqual(submitted.partial, true, 'wechat.verify 未跑 → partial 必须为 true');
+  assert.strictEqual(readJson(path.join(attemptDir, 'attempt.json')).status, 'submitted');
+
+  /* 8. 候选视图：已提交且门禁通过 → canAdopt true；采用后 → adopted。 */
+  const adoptableView = coordinator.getCandidateView(ctx);
+  assert.strictEqual(adoptableView.status, 'submitted');
+  assert.strictEqual(adoptableView.canAdopt, true, JSON.stringify(adoptableView.blockReasons));
+  assert.deepStrictEqual(adoptableView.blockReasons, []);
+  assert.strictEqual(adoptableView.checks.length, 4);
+  for (const item of adoptableView.checks) {
+    assert.strictEqual(item.status, 'PASS', JSON.stringify(item));
+    assert.strictEqual(item.stale, false);
+  }
+
+  const adopted = coordinator.adoptAttempt({ ...ctx, targetPage: 'menu', partialConfirmed: true });
+  assert.strictEqual(adopted.ok, true, JSON.stringify(adopted));
+  assert.match(String(adopted.adoptedVersionId), /^v/);
+  const adoptedView = coordinator.getCandidateView(ctx);
+  assert.strictEqual(adoptedView.status, 'adopted');
+  assert.ok(adoptedView.adopted && typeof adoptedView.adopted.versionId === 'string', JSON.stringify(adoptedView.adopted));
+  assert.strictEqual(adoptedView.canAdopt, false, '已 adopted 的候选不再可 adopt（canAdopt 必须 false）');
+  assert.ok(adoptedView.blockReasons.length > 0);
+  assert.strictEqual(adoptedView.adopted.versionId, adopted.adoptedVersionId, '视图必须与 adopt 结果同源');
+
+  /* 9. 采用后的候选树与版本同源：再写必须被拒（只读）。 */
+  const afterAdopt = await coordinator.invokeTool({
+    ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: '<view>hijack</view>' }] },
+  });
+  assert.strictEqual(afterAdopt.ok, false, JSON.stringify(afterAdopt));
+  assert.strictEqual(afterAdopt.code, 'AGENT_ATTEMPT_IMMUTABLE', JSON.stringify(afterAdopt));
+});

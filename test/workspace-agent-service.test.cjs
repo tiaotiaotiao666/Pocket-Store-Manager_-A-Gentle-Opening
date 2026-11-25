@@ -3,7 +3,7 @@
 /**
  * B3：renderer facade（src/services/workspaceAgent/index.js）。
  *
- * 覆盖：19 个语义方法映射、envelope 归一、桥缺失/超时/取消、onProgress 退订、
+ * 覆盖：24 个语义方法映射（含 E1-A 的 continueTurn/getCandidateView）、envelope 归一、桥缺失/超时/取消、onProgress 退订、
  * 默认单例从 window.smartStore.workspaceAgent 解析、新增 renderer 代码只有 facade 碰 window.smartStore、
  * facade 内不出现任意 channel / ipcRenderer。
  */
@@ -28,7 +28,8 @@ function fakeBridge(overrides) {
     onProgress: null,
   };
   for (const method of [
-    'runTurn', 'getAttempt', 'getContext', 'listFiles', 'readFile', 'searchFiles', 'writeFiles', 'deleteFiles',
+    'runTurn', 'continueTurn', 'getAttempt', 'getCandidateView',
+    'getContext', 'listFiles', 'readFile', 'searchFiles', 'writeFiles', 'deleteFiles',
     'addImageAsset', 'getDiff', 'runCheck', 'verifyWechat', 'readVerification', 'readArtifact',
     'submitCandidate', 'adoptAttempt', 'versions', 'adoptVersion', 'undo', 'redo', 'reopen', 'cancelRun',
   ]) {
@@ -41,10 +42,11 @@ function fakeBridge(overrides) {
   return { bridge, calls };
 }
 
-test('facade：22 个语义方法全部映射到 bridge 并归一 envelope', async () => {
+test('facade：24 个语义方法全部映射到 bridge 并归一 envelope', async () => {
   const facadeModule = await loadFacade();
   assert.deepStrictEqual([...facadeModule.WORKSPACE_AGENT_METHODS], [
-    'runTurn', 'getAttempt', 'getContext', 'listFiles', 'readFile', 'searchFiles', 'writeFiles', 'deleteFiles',
+    'runTurn', 'continueTurn', 'getAttempt', 'getCandidateView',
+    'getContext', 'listFiles', 'readFile', 'searchFiles', 'writeFiles', 'deleteFiles',
     'addImageAsset', 'getDiff', 'runCheck', 'verifyWechat', 'readVerification', 'readArtifact',
     'submitCandidate', 'adoptAttempt', 'versions', 'adoptVersion', 'undo', 'redo', 'reopen', 'cancelRun',
   ]);

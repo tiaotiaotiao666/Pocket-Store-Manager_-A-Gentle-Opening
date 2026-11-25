@@ -48,12 +48,17 @@ ipcRenderer.on('agent:progress', (_event, payload) => {
 
 /**
  * B3/E0：Workspace Agent 唯一受控命名空间。
- * 原 19 个语义命令 + `adoptAttempt` + 平台创建/查询 attempt 的 `runTurn/getAttempt` + onProgress；
+ * 原 19 个语义命令 + `adoptAttempt` + 平台创建/查询 attempt 的 `runTurn/getAttempt`
+ * + E1-A 的 `continueTurn/getCandidateView` + onProgress；
  * 渲染进程拿不到 channel 字符串、目录或通用 fs。
  */
 const workspaceAgent = Object.freeze({
   runTurn: (payload) => ipcRenderer.invoke('agent:run-turn', payload),
+  // E1-A：在既有 attempt 上追加平台编排的修复回合（不接受 messages/命令/绝对路径）。
+  continueTurn: (payload) => ipcRenderer.invoke('agent:continue-turn', payload),
   getAttempt: (payload) => ipcRenderer.invoke('agent:get-attempt', payload),
+  // E1-A：只读候选视图（文件差异行数 + 四项检查状态 + 可采用结论）。
+  getCandidateView: (payload) => ipcRenderer.invoke('agent:get-candidate-view', payload),
   getContext: (payload) => ipcRenderer.invoke('agent:get-context', payload),
   listFiles: (payload) => ipcRenderer.invoke('agent:list-files', payload),
   readFile: (payload) => ipcRenderer.invoke('agent:read-file', payload),

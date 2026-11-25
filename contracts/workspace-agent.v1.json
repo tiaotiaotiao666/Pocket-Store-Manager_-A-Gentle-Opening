@@ -303,6 +303,212 @@
       }
     }
   ],
+  "platformCommands": [
+    {
+      "name": "continueTurn",
+      "channel": "agent:continue-turn",
+      "direction": "renderer->main",
+      "sideEffect": "write",
+      "description": "在既有 open attempt 上追加一个平台编排的修复回合（单 attempt 最多 limits.maxDirectTurnsPerAttempt 个 direct 回合）。repair 上下文由主进程按当前候选树的检查证据自建，与 tools（模型工具）严格分开；渲染进程只能补充本轮 utterance 文本，不能传模型请求结构。",
+      "rejects": [
+        "messages",
+        "root",
+        "command",
+        "prompt",
+        "promptHistory",
+        "absolutePath"
+      ],
+      "rejectNote": "不接受 messages / root / 命令 / prompt 历史 / 绝对路径；出现这些键即 AGENT_PAYLOAD_INVALID（零落盘、不发起模型调用）。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+          "runId": { "type": "string", "pattern": "^frun-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$" },
+          "turnId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$" },
+          "attemptId": { "type": "string", "pattern": "^attempt-([1-9][0-9]{0,3})$" },
+          "utterance": { "type": "string", "minLength": 1, "maxLength": 2000 }
+        },
+        "required": ["projectId", "runId", "turnId", "attemptId", "utterance"]
+      },
+      "returns": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "turnNumber": { "type": "integer", "minimum": 1 },
+          "attempt": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "revision": { "type": "integer", "minimum": 1 },
+              "treeDigest": { "type": "string" }
+            },
+            "required": ["revision", "treeDigest"]
+          },
+          "usage": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "calls": { "type": "integer", "minimum": 0 },
+              "ms": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["calls", "ms"]
+          },
+          "checksRerunRequired": { "type": "boolean" },
+          "invalidatedChecks": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "string" }
+          }
+        },
+        "required": ["turnNumber", "attempt", "usage", "checksRerunRequired", "invalidatedChecks"]
+      },
+      "errorCodes": [
+        "AGENT_ATTEMPT_IMMUTABLE",
+        "AGENT_ATTEMPT_NOT_FOUND",
+        "AGENT_PROJECT_MISMATCH",
+        "AGENT_TURN_LIMIT",
+        "AGENT_CANCELLED",
+        "AGENT_PAYLOAD_INVALID",
+        "AGENT_RUNTIME_TOOL_MISSING"
+      ]
+    },
+    {
+      "name": "getCandidateView",
+      "channel": "agent:get-candidate-view",
+      "direction": "renderer->main",
+      "sideEffect": "read",
+      "description": "只读候选视图：文件差异行数、四项冻结检查的最新状态与陈旧标记、脱敏 issues、提交/采用/可采用结论。字段严格限定在 returns 中；不返回源码全文、绝对路径、图片 data URL 或模型 prompt 原文。",
+      "rejects": [
+        "messages",
+        "root",
+        "command",
+        "prompt",
+        "promptHistory",
+        "absolutePath"
+      ],
+      "rejectNote": "不接受 messages / root / 命令 / prompt 历史 / 绝对路径；只认四个 id，出现其他键即 AGENT_PAYLOAD_INVALID（纯只读、零落盘）。",
+      "parameters": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$" },
+          "runId": { "type": "string", "pattern": "^frun-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$" },
+          "turnId": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,60}$" },
+          "attemptId": { "type": "string", "pattern": "^attempt-([1-9][0-9]{0,3})$" }
+        },
+        "required": ["projectId", "runId", "turnId", "attemptId"]
+      },
+      "returns": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "projectId": { "type": "string" },
+          "runId": { "type": "string" },
+          "turnId": { "type": "string" },
+          "attemptId": { "type": "string" },
+          "status": { "type": "string", "enum": ["open", "submitted", "adopted"] },
+          "revision": { "type": "integer", "minimum": 1 },
+          "treeDigest": { "type": "string" },
+          "baseVersionId": { "type": ["string", "null"] },
+          "baseTreeDigest": { "type": ["string", "null"] },
+          "targetPage": { "type": ["string", "null"] },
+          "files": {
+            "type": "array",
+            "maxItems": 64,
+            "description": "候选树相对 base 版本 source 的变更集（只含 added/modified/deleted，路径一律相对）。截断优先级固定为 pages/** > components/** > 其它，同层按路径字母序：页面改动是用户可见结果，绝不被批量组件文件挤掉。是否截断由恒存在的 filesTruncated/filesTruncatedCount 显式给出，不静默丢文件。",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "path": { "type": "string" },
+                "status": { "type": "string", "enum": ["added", "modified", "deleted"] },
+                "addedLines": { "type": ["integer", "null"] },
+                "removedLines": { "type": ["integer", "null"] }
+              },
+              "required": ["path", "status", "addedLines", "removedLines"]
+            }
+          },
+          "filesTruncated": {
+            "type": "boolean",
+            "description": "R01-T4/F4：恒存在。true 表示 files 因 maxItems 被截断；false 表示 files 是完整变更集。UI 无需判 undefined。"
+          },
+          "filesTruncatedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "R01-T4/F4：恒存在。被 files.maxItems 截断而未列出的变更文件数；未截断时为 0。"
+          },
+          "checks": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "checkId": {
+                  "type": "string",
+                  "enum": ["source.check", "composer.dry-run", "mini.check", "output.consistency"]
+                },
+                "status": { "type": "string", "enum": ["PASS", "FAIL", "BLOCKED", "NOT_RUN"] },
+                "stale": { "type": "boolean" },
+                "at": { "type": ["string", "null"] }
+              },
+              "required": ["checkId", "status", "stale", "at"]
+            }
+          },
+          "issues": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "checkId": { "type": "string" },
+                "code": { "type": "string" },
+                "severity": { "type": "string", "enum": ["low", "medium", "high"] },
+                "file": { "type": "string" },
+                "line": { "type": "integer", "minimum": 1 },
+                "message": { "type": "string", "maxLength": 240 }
+              },
+              "required": ["checkId", "code", "severity", "message"]
+            }
+          },
+          "submission": { "type": ["object", "null"] },
+          "partial": { "type": "boolean" },
+          "adopted": { "type": ["object", "null"] },
+          "canAdopt": { "type": "boolean" },
+          "blockReasons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "code": { "type": "string" },
+                "message": { "type": "string" }
+              },
+              "required": ["code", "message"]
+            }
+          },
+          "updatedAt": { "type": ["string", "null"] }
+        },
+        "required": [
+          "projectId", "runId", "turnId", "attemptId", "status", "revision", "treeDigest",
+          "baseVersionId", "baseTreeDigest", "targetPage", "files", "filesTruncated",
+          "filesTruncatedCount", "checks", "issues",
+          "submission", "partial", "adopted", "canAdopt", "blockReasons", "updatedAt"
+        ]
+      },
+      "errorCodes": [
+        "AGENT_ATTEMPT_NOT_FOUND",
+        "AGENT_PROJECT_MISMATCH",
+        "AGENT_PAYLOAD_INVALID",
+        "AGENT_EVIDENCE_STALE",
+        "AGENT_STATIC_GATE_FAILED",
+        "AGENT_ADOPTION_FAILED"
+      ]
+    }
+  ],
   "operationTools": {
     "plan": ["get_context", "list_files", "search_files", "read_file", "get_diff"],
     "edit": ["get_context", "read_file", "write_files", "run_check", "read_verification", "verify_wechat", "submit_candidate"],
@@ -326,7 +532,11 @@
     "modelMaxAttempts": 2,
     "modelRetryBackoffMs": 300,
     "maxFileChanges": 20,
-    "maxFileContentBytes": 262144
+    "maxFileContentBytes": 262144,
+    "maxDirectTurnsPerAttempt": 2,
+    "maxRepairIssues": 8,
+    "maxRepairIssueMessageChars": 200,
+    "maxRepairContextChars": 1200
   },
   "errorCodes": [
     "WORKSPACE_REQUEST_INVALID",
@@ -346,7 +556,17 @@
     "DEEPSEEK_RATE_LIMITED",
     "DEEPSEEK_UPSTREAM_ERROR",
     "DEEPSEEK_REQUEST_REJECTED",
-    "DEEPSEEK_RESPONSE_INVALID"
+    "DEEPSEEK_RESPONSE_INVALID",
+    "AGENT_ATTEMPT_IMMUTABLE",
+    "AGENT_ATTEMPT_NOT_FOUND",
+    "AGENT_PROJECT_MISMATCH",
+    "AGENT_TURN_LIMIT",
+    "AGENT_CANCELLED",
+    "AGENT_PAYLOAD_INVALID",
+    "AGENT_RUNTIME_TOOL_MISSING",
+    "AGENT_EVIDENCE_STALE",
+    "AGENT_STATIC_GATE_FAILED",
+    "AGENT_ADOPTION_FAILED"
   ],
   "mock": {
     "requestKey": "mock",

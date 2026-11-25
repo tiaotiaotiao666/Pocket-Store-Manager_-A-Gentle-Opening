@@ -563,7 +563,7 @@ test('P5c 未在对话框确认的任意路径仍然被拒绝', async () => {
 
 // ---- B3：Workspace Agent preload 命名空间（只做加法断言，不改既有 preload 断言） ----
 
-test('B3/E0：preload workspaceAgent 暴露 22 个语义命令（含 runTurn/getAttempt/adoptAttempt）+ onProgress', () => {
+test('B3/E0/E1-A：preload workspaceAgent 暴露 24 个语义命令（含 runTurn/continueTurn/getAttempt/getCandidateView/adoptAttempt）+ onProgress', () => {
   const source = fs.readFileSync(path.join(REPO, 'desktop', 'preload.cjs'), 'utf8');
   const listenerSets = new Map();
   const invocations = [];
@@ -592,7 +592,8 @@ test('B3/E0：preload workspaceAgent 暴露 22 个语义命令（含 runTurn/get
   assert.strictEqual(Object.isFrozen(workspaceAgent), true);
 
   const methods = [
-    'runTurn', 'getAttempt', 'getContext', 'listFiles', 'readFile', 'searchFiles', 'writeFiles', 'deleteFiles',
+    'runTurn', 'continueTurn', 'getAttempt', 'getCandidateView',
+    'getContext', 'listFiles', 'readFile', 'searchFiles', 'writeFiles', 'deleteFiles',
     'addImageAsset', 'getDiff', 'runCheck', 'verifyWechat', 'readVerification', 'readArtifact',
     'submitCandidate', 'adoptAttempt', 'versions', 'adoptVersion', 'undo', 'redo', 'reopen', 'cancelRun',
   ];
@@ -610,9 +611,10 @@ test('B3/E0：preload workspaceAgent 暴露 22 个语义命令（含 runTurn/get
     assert.strictEqual(typeof api[legacy], 'function', '旧 API 丢失：' + legacy);
   }
 
-  // 22 个语义方法只映射到 agent:* channel；不暴露任意 channel/路径/命令。
+  // 24 个语义方法只映射到 agent:* channel；不暴露任意 channel/路径/命令。
   const expectedChannels = [
-    'agent:run-turn', 'agent:get-attempt', 'agent:get-context', 'agent:list-files', 'agent:read-file', 'agent:search-files',
+    'agent:run-turn', 'agent:continue-turn', 'agent:get-attempt', 'agent:get-candidate-view',
+    'agent:get-context', 'agent:list-files', 'agent:read-file', 'agent:search-files',
     'agent:write-files', 'agent:delete-files', 'agent:add-image-asset', 'agent:get-diff',
     'agent:run-check', 'agent:verify-wechat', 'agent:read-verification', 'agent:read-artifact',
     'agent:submit-candidate', 'agent:adopt-attempt', 'agent:versions', 'agent:adopt-version', 'agent:undo',
@@ -637,4 +639,121 @@ test('B3/E0：preload workspaceAgent 暴露 22 个语义命令（含 runTurn/get
   received = null;
   listenerSets.get('agent:progress')({}, { status: 'succeeded' });
   assert.strictEqual(received, null);
+});
+// ---- E1-A：契约冻结（platformCommands / errorCodes / limits） ----
+
+const WORKSPACE_AGENT_CONTRACT_FILE = path.join(REPO, 'contracts', 'workspace-agent.v1.json');
+const CONTRACT_FORBIDDEN_PAYLOAD_KEYS = ['messages', 'root', 'command', 'prompt', 'promptHistory', 'absolutePath'];
+/** 实现侧码表（唯一事实源）：契约里出现的命令级错误码必须真能返回。 */
+const IMPLEMENTED_CODES = require(path.join(REPO, 'desktop', 'agent-workspace', 'run-coordinator.cjs')).CODES;
+
+test('E1-A：contracts/workspace-agent.v1.json 冻结 continueTurn / getCandidateView 平台命令面', () => {
+  const contract = JSON.parse(fs.readFileSync(WORKSPACE_AGENT_CONTRACT_FILE, 'utf8'));
+  assert.ok(Array.isArray(contract.platformCommands), 'platformCommands 必须是数组');
+  const commands = new Map(contract.platformCommands.map((item) => [item.name, item]));
+  assert.deepStrictEqual([...commands.keys()], ['continueTurn', 'getCandidateView'], '平台命令只增这两条');
+
+  const continueTurn = commands.get('continueTurn');
+  const candidateView = commands.get('getCandidateView');
+  for (const [name, item] of [['continueTurn', continueTurn], ['getCandidateView', candidateView]]) {
+    assert.strictEqual(item.direction, 'renderer->main', name + ' 必须是 renderer->main');
+    assert.strictEqual(typeof item.description, 'string', name + ' 必须有 description');
+    assert.strictEqual(item.parameters.type, 'object', name);
+    assert.strictEqual(item.parameters.additionalProperties, false, name + ' 必须禁止未知键');
+    assert.strictEqual(item.returns.type, 'object', name);
+    assert.strictEqual(item.returns.additionalProperties, false, name + ' 返回字段必须严格');
+    for (const forbidden of CONTRACT_FORBIDDEN_PAYLOAD_KEYS) {
+      assert.ok(item.rejects.includes(forbidden), name + ' rejects 缺少 ' + forbidden);
+    }
+    assert.ok(typeof item.rejectNote === 'string' && item.rejectNote.length > 0, name + ' 必须有 rejectNote');
+    // 命令级错误码必须是实现码表里的真实码（契约不许凭空发明错误码）。
+    // 注意：顶层 errorCodes 只并入本轮新增的 4 个码，AGENT_CANCELLED / AGENT_PAYLOAD_INVALID /
+    // AGENT_RUNTIME_TOOL_MISSING / AGENT_EVIDENCE_STALE / AGENT_STATIC_GATE_FAILED /
+    // AGENT_ADOPTION_FAILED 仍只出现在命令级 errorCodes（已在交付里记为偏差，等 captain 裁决）。
+    assert.ok(item.errorCodes.length > 0, name + ' 必须声明 errorCodes');
+    for (const code of item.errorCodes) {
+      assert.match(code, /^AGENT_[A-Z_]+$/, name + ' 错误码必须形如 AGENT_*：' + code);
+      assert.ok(Object.values(IMPLEMENTED_CODES).includes(code), name + ' 引用了实现里不存在的错误码：' + code);
+    }
+  }
+
+  // 1) sideEffect 严格区分：写命令只能 write，只读视图只能 read。
+  assert.strictEqual(continueTurn.channel, 'agent:continue-turn');
+  assert.strictEqual(continueTurn.sideEffect, 'write');
+  assert.strictEqual(candidateView.channel, 'agent:get-candidate-view');
+  assert.strictEqual(candidateView.sideEffect, 'read');
+
+  // 2) 入参 required 精确 + utterance 边界（1..2000）。
+  const expectedRequired = {
+    continueTurn: ['projectId', 'runId', 'turnId', 'attemptId', 'utterance'],
+    getCandidateView: ['projectId', 'runId', 'turnId', 'attemptId'],
+  };
+  for (const [name, item] of [['continueTurn', continueTurn], ['getCandidateView', candidateView]]) {
+    const required = expectedRequired[name];
+    assert.deepStrictEqual([...item.parameters.required], required, name + ' required 必须精确');
+    assert.deepStrictEqual(Object.keys(item.parameters.properties).sort(), [...required].sort(),
+      name + ' properties 必须与 required 一一对应');
+    for (const [key, schema] of Object.entries(item.parameters.properties)) {
+      assert.strictEqual(schema.type, 'string', name + '.' + key + ' 只接受字符串');
+      if (key === 'utterance') continue;
+      assert.ok(typeof schema.pattern === 'string' && schema.pattern.length > 0, name + '.' + key + ' 必须有 pattern');
+    }
+  }
+  assert.strictEqual(continueTurn.parameters.properties.utterance.minLength, 1);
+  assert.strictEqual(continueTurn.parameters.properties.utterance.maxLength, 2000);
+  assert.strictEqual(continueTurn.parameters.properties.attemptId.pattern, '^attempt-([1-9][0-9]{0,3})$');
+
+  // 3) 返回面：字段集合精确（不许用宽泛 object 藏私货）。
+  assert.deepStrictEqual([...continueTurn.returns.required],
+    ['turnNumber', 'attempt', 'usage', 'checksRerunRequired', 'invalidatedChecks']);
+  assert.deepStrictEqual(Object.keys(continueTurn.returns.properties).sort(),
+    ['attempt', 'checksRerunRequired', 'invalidatedChecks', 'turnNumber', 'usage']);
+  assert.strictEqual(continueTurn.returns.properties.attempt.additionalProperties, false);
+  assert.deepStrictEqual([...continueTurn.returns.properties.attempt.required], ['revision', 'treeDigest']);
+  assert.strictEqual(continueTurn.returns.properties.usage.additionalProperties, false);
+  assert.deepStrictEqual([...continueTurn.returns.properties.usage.required], ['calls', 'ms']);
+  assert.strictEqual(continueTurn.returns.properties.invalidatedChecks.maxItems, 20);
+
+  assert.deepStrictEqual([...candidateView.returns.required], [
+    'projectId', 'runId', 'turnId', 'attemptId', 'status', 'revision', 'treeDigest',
+    'baseVersionId', 'baseTreeDigest', 'targetPage', 'files', 'filesTruncated', 'filesTruncatedCount',
+    'checks', 'issues', 'submission', 'partial', 'adopted', 'canAdopt', 'blockReasons', 'updatedAt',
+  ]);
+  // R01-T4/F4：两个字段升为恒存在 required，properties 必须与 required 一一对应（不许藏未声明字段）。
+  assert.deepStrictEqual(Object.keys(candidateView.returns.properties), [...candidateView.returns.required],
+    'returns.properties 必须与 required 顺序一致');
+  assert.strictEqual(candidateView.returns.properties.filesTruncated.type, 'boolean');
+  assert.strictEqual(candidateView.returns.properties.filesTruncatedCount.type, 'integer');
+  assert.strictEqual(candidateView.returns.properties.filesTruncatedCount.minimum, 0);
+  for (const forbidden of ['content', 'sourceText', 'messages', 'prompt', 'root', 'userDataDir', 'dataUrl', 'images']) {
+    assert.strictEqual(Object.prototype.hasOwnProperty.call(candidateView.returns.properties, forbidden), false,
+      'getCandidateView 不得返回 ' + forbidden);
+  }
+  const checksSchema = candidateView.returns.properties.checks;
+  assert.strictEqual(checksSchema.minItems, 4, 'checks 恒四项（下限）');
+  assert.strictEqual(checksSchema.maxItems, 4, 'checks 恒四项（上限）');
+  assert.deepStrictEqual([...checksSchema.items.properties.checkId.enum],
+    ['source.check', 'composer.dry-run', 'mini.check', 'output.consistency']);
+  assert.deepStrictEqual([...checksSchema.items.properties.status.enum], ['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']);
+  assert.deepStrictEqual([...checksSchema.items.required], ['checkId', 'status', 'stale', 'at']);
+  const fileSchema = candidateView.returns.properties.files.items;
+  assert.deepStrictEqual([...fileSchema.required], ['path', 'status', 'addedLines', 'removedLines']);
+  assert.strictEqual(candidateView.returns.properties.files.maxItems, 64);
+  assert.strictEqual(candidateView.returns.properties.issues.maxItems, 20);
+  assert.strictEqual(candidateView.returns.properties.issues.items.properties.message.maxLength, 240);
+
+  // 4) 顶层码表：新码保序追加（不改既有码的语义位置）。
+  for (const code of ['AGENT_ATTEMPT_IMMUTABLE', 'AGENT_ATTEMPT_NOT_FOUND', 'AGENT_PROJECT_MISMATCH', 'AGENT_TURN_LIMIT']) {
+    assert.ok(contract.errorCodes.includes(code), '顶层 errorCodes 缺少 ' + code);
+  }
+  assert.ok(continueTurn.errorCodes.includes('AGENT_TURN_LIMIT'), 'continueTurn 必须能返回 AGENT_TURN_LIMIT');
+  assert.ok(continueTurn.errorCodes.includes('AGENT_ATTEMPT_IMMUTABLE'), 'continueTurn 必须能返回 AGENT_ATTEMPT_IMMUTABLE');
+  assert.ok(continueTurn.errorCodes.includes('AGENT_PROJECT_MISMATCH'));
+  assert.ok(candidateView.errorCodes.includes('AGENT_EVIDENCE_STALE'));
+
+  // 5) limits：direct 回合上限与 repair 上下文边界必须与实现同值。
+  assert.strictEqual(contract.limits.maxDirectTurnsPerAttempt, 2);
+  assert.strictEqual(contract.limits.maxRepairIssues, 8);
+  assert.strictEqual(contract.limits.maxRepairIssueMessageChars, 200);
+  assert.strictEqual(contract.limits.maxRepairContextChars, 1200);
 });

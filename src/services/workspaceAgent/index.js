@@ -2,7 +2,7 @@
  * B3：Workspace Agent renderer facade（新增 renderer 代码中唯一允许触碰 `window.smartStore` 的地方）。
  *
  * 职责：
- * - 只调用 preload 暴露的 `window.smartStore.workspaceAgent` 19 个语义方法 + onProgress，不拼 channel；
+ * - 只调用 preload 暴露的 `window.smartStore.workspaceAgent` 24 个语义方法 + onProgress，不拼 channel；
  * - 把结果归一为 `{ok:true,data,issues,meta}` / `{ok:false,code,message,data:null,issues,meta}`；
  * - 桥缺失 / 超时 / 取消 / 异常都返回结构化 envelope，不向 UI 抛异常；
  * - 取消：`cancelRun(projectId, runId)` 语义由主进程决定（requested/cancelled/too-late）。
@@ -12,7 +12,9 @@
 
 export const WORKSPACE_AGENT_METHODS = Object.freeze([
   'runTurn',
+  'continueTurn',
   'getAttempt',
+  'getCandidateView',
   'getContext',
   'listFiles',
   'readFile',

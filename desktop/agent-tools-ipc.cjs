@@ -6,7 +6,7 @@
  * 冻结契约：`docs/handoff/Workspace-Agent-B阶段接口冻结.md` §3（rev5）。
  *
  * 边界：
- * - 只注册 `agent:*` 19 个命令 + `agent:progress` 进度通道；渲染进程拿不到 fs/child_process/任意 channel。
+ * - 只注册 `agent:*` 24 个命令 + `agent:progress` 进度通道；渲染进程拿不到 fs/child_process/任意 channel。
  * - 参数只接受 projectId/runId/turnId/attempt/versionId/revision/相对路径/有界参数；未知键直接拒绝。
  * - 路径一律由主进程按 projectId + 版本/attempt 派生；渲染进程永远不传目录。
  * - 版本命令只调用 B2 `versions.cjs`；工作区读写只调用 B1 模块；不复制任何版本/路径安全逻辑。
@@ -707,6 +707,43 @@ function createAgentToolsIpc(options) {
         });
       },
     },
+    // R01/E1-A：在既有 open attempt 上追加一次平台编排的修复回合。
+    // repair 上下文由 Coordinator 按落盘证据自建；渲染层只能给 5 个键，不能传 messages/root/命令/绝对路径。
+    'agent:continue-turn': {
+      keys: ['projectId', 'runId', 'turnId', 'attemptId', 'utterance'],
+      write: true,
+      timeoutMs: 600000,
+      async run(payload, startedAt) {
+        if (typeof payload.utterance !== 'string' || payload.utterance.trim() === '' || payload.utterance.length > 2000) {
+          return fail(CODES.PAYLOAD_INVALID, 'utterance 必须是非空字符串且不超过 2000 字');
+        }
+        const controller = requireCoordinator();
+        if (!controller.ok) return controller;
+        if (typeof controller.coordinator.continueTurn !== 'function') {
+          return fail(CODES.RUNTIME_TOOL_MISSING, 'WorkspaceRunCoordinator 未提供 continueTurn');
+        }
+        const outcome = await withRun(payload, { timeoutMs: 600000 }, () => controller.coordinator.continueTurn({
+          projectId: payload.projectId,
+          runId: payload.runId,
+          turnId: payload.turnId,
+          attemptId: payload.attemptId,
+          utterance: payload.utterance,
+        }));
+        if (!outcome || outcome.ok !== true) {
+          return failureEnvelope((outcome && outcome.code) || CODES.RUNTIME_TOOL_MISSING,
+            (outcome && outcome.message) || 'continueTurn 不可用', payload, startedAt,
+            { issues: outcome && outcome.issues });
+        }
+        // 字段严格按契约 returns：只透出这五项，不 spread（防止平台内部字段泄漏到渲染层）。
+        return success(payload, startedAt, {
+          turnNumber: outcome.turnNumber,
+          attempt: outcome.attempt,
+          usage: outcome.usage,
+          checksRerunRequired: outcome.checksRerunRequired === true,
+          invalidatedChecks: Array.isArray(outcome.invalidatedChecks) ? outcome.invalidatedChecks : [],
+        }, { truncated: Boolean(outcome.truncated) });
+      },
+    },
     'agent:get-attempt': {
       keys: ['projectId', 'runId', 'turnId', 'attemptId'],
       async run(payload, startedAt) {
@@ -717,6 +754,26 @@ function createAgentToolsIpc(options) {
         const attemptState = { ...state };
         delete attemptState.ok;
         return success(payload, startedAt, attemptState);
+      },
+    },
+    // R01/E1-A：只读候选视图（字段严格：无绝对路径/源码全文/data URL/prompt 原文）。
+    'agent:get-candidate-view': {
+      keys: ['projectId', 'runId', 'turnId', 'attemptId'],
+      async run(payload, startedAt) {
+        const controller = requireCoordinator();
+        if (!controller.ok) return controller;
+        if (typeof controller.coordinator.getCandidateView !== 'function') {
+          return fail(CODES.RUNTIME_TOOL_MISSING, 'WorkspaceRunCoordinator 未提供 getCandidateView');
+        }
+        const view = controller.coordinator.getCandidateView(payload);
+        if (!view || view.ok !== true) {
+          return failureEnvelope((view && view.code) || CODES.PAYLOAD_INVALID,
+            (view && view.message) || '候选视图不可用', payload, startedAt,
+            { issues: view && view.issues });
+        }
+        const data = { ...view };
+        delete data.ok;
+        return success(payload, startedAt, data);
       },
     },
     'agent:get-context': {

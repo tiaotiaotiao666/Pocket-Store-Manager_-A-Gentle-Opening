@@ -44,10 +44,14 @@ const {
 } = require('./multimodal.cjs');
 const {
   MAX_TRACKED_PATHS,
+  COMPONENT_PREFIX,
+  PAGE_PREFIX,
   normalizeRelativePath,
   summarizeComponentImpact,
+  summarizePageImpact,
   requiredAreasOf,
   missingAreasOf,
+  evaluateAreaHits,
   buildSystemPrompt,
   describeEditorPolicy,
 } = require('./editor-policy.cjs');
@@ -350,7 +354,12 @@ function createDirectWorkspaceRuntime(options) {
     /** E1/E2 影响摘要：只统计**成功写入**的相对路径（有界，只进 data，绝不进 trace）。 */
     const effects = { writeCalls: 0, deleteCalls: 0, checkCalls: 0, submitCalls: 0, readCalls: 0, okToolCalls: 0 };
     const changedPaths = new Set();
-    const requiredAreas = requiredAreasOf({ utterance: request.utterance, profile: request.profile });
+    const requiredAreas = requiredAreasOf({
+      utterance: request.utterance,
+      profile: request.profile,
+      // 目标页：请求优先（facade 可能带），否则用构造时的 targetPage（与 describe().editor 同源）。
+      targetPage: typeof request.targetPage === 'string' ? request.targetPage : opts.targetPage,
+    });
 
     /**
      * 失败体统一形状（§7）：code/message/images/multimodal/tool trace 摘要一律保留真实值，
@@ -876,13 +885,22 @@ function createDirectWorkspaceRuntime(options) {
     const stopReasonFinal = STOP_REASONS.includes(stopReason) ? stopReason : 'final_answer';
     /**
      * E1/E2 影响摘要（只来自成功工具调用的参数与 envelope，不读 reply，符合 X9）：
-     * - changedFiles / componentImpact：本轮真的改了哪些相对路径 / 哪些组件内部被动过；
-     * - requiredAreas / missingAreas：商品卡视觉请求是否真的落进 components/product-card 内部；
-     * - degraded：非 completed，或 direct-edit 回合一个文件都没改成（L1 业务能力缺失时必须如实降级）。
+     * - changedFiles / componentImpact / pageImpact：本轮真的改了哪些相对路径 / 组件内部 / 页面内部；
+     * - requiredAreas / missingAreas：**页面侧与组件侧并列核对**（t7-F2）——
+     *   视觉类请求要求 pages/<页>/** 与 components/product-card/** 都至少一处真实变化；
+     *   missingAreas 会同时报出未命中的页面项（如 'pages/menu'）与组件项，不再只核对组件侧；
+     * - areaChecks：逐区命中明细（kind/id/hit/files），供 UI 与验证器量化“页面+组件都要变”；
+     * - degraded：非 completed，或 direct-edit 回合一个文件都没改成，或仍有必改区域没命中。
      */
     const changedFiles = Array.from(changedPaths).sort().slice(0, MAX_TRACKED_PATHS);
     const componentImpact = summarizeComponentImpact(changedFiles);
+    const pageImpact = summarizePageImpact(changedFiles);
+    const areaChecks = evaluateAreaHits({ areas: requiredAreas, changedFiles });
     const missingAreas = missingAreasOf(requiredAreas, changedFiles);
+    const missingPageAreas = missingAreas.filter((area) => area.startsWith(PAGE_PREFIX));
+    const missingComponentAreas = missingAreas.filter((area) => area.startsWith(COMPONENT_PREFIX));
+    const pageHit = pageImpact.length > 0;
+    const componentHit = componentImpact.length > 0;
     const wroteAnything = changedFiles.length > 0 && (effects.writeCalls > 0 || effects.deleteCalls > 0);
     const degraded = status !== 'completed' || reply.length === 0
       || (profileIsEdit && !wroteAnything) || missingAreas.length > 0;
@@ -905,13 +923,19 @@ function createDirectWorkspaceRuntime(options) {
         images: imageMeta,
         multimodal: images.length > 0,
         imageEvidence: imageEvidence.kind,
-        // E1/E2：本轮真实影响（相对路径有界）；组件影响供 UI 做“组件影响”面板。
+        // E1/E2：本轮真实影响（相对路径有界）；组件/页面影响供 UI 做“影响”面板。
         effects,
         changed: wroteAnything,
         changedFiles,
         componentImpact,
+        pageImpact,
+        pageHit,
+        componentHit,
+        areaChecks,
         requiredAreas,
         missingAreas,
+        missingPageAreas,
+        missingComponentAreas,
       },
       issues: [],
     };

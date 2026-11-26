@@ -30,6 +30,8 @@ const { createRunCoordinator } = require(path.join(ROOT, 'desktop', 'agent-works
 const { makeProbePng, sha256Of } = require(path.join(ROOT, 'docs', 'evidence', 'workspace-agent', 'e0-r2', 'probe-tools.cjs'));
 
 const { describeEditorPolicy, PRODUCT_CARD_COMPONENT, missingGateMarkers, RUNTIME_CODES } = runtimeMod;
+/** t7-F2：页面侧必改区域（与 components/product-card 并列核对）。 */
+const PAGE_AREA = 'pages/menu';
 
 const PAGE_WXML = 'pages/menu/index.wxml';
 const PAGE_WXSS = 'pages/menu/index.wxss';
@@ -314,8 +316,14 @@ test('E1：读当前版本真实源码 → 页面 + product-card 内部真实写
     componentId: 'product-card',
     files: [CARD_WXML, CARD_WXSS],
   }]);
-  assert.deepEqual(result.data.requiredAreas, [PRODUCT_CARD_COMPONENT]);
+  // t7-F2：页面侧与组件侧并列要求，两侧都真命中才算完成
+  assert.deepEqual(result.data.requiredAreas, [PAGE_AREA, PRODUCT_CARD_COMPONENT]);
   assert.deepEqual(result.data.missingAreas, []);
+  assert.deepEqual(result.data.missingPageAreas, []);
+  assert.deepEqual(result.data.missingComponentAreas, []);
+  assert.deepEqual(result.data.pageImpact, [{ pageId: 'menu', files: [PAGE_WXML, PAGE_WXSS].sort() }]);
+  assert.equal(result.data.pageHit, true);
+  assert.equal(result.data.componentHit, true);
   assert.equal(result.data.changed, true);
   assert.equal(result.data.degraded, false);
   assert.ok(result.data.effects.writeCalls >= 1);

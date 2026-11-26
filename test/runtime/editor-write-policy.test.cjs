@@ -47,6 +47,8 @@ const PAGE_WXML = 'pages/menu/index.wxml';
 const PAGE_WXSS = 'pages/menu/index.wxss';
 const CARD_WXML = PRODUCT_CARD_COMPONENT + '/index.wxml';
 const CARD_WXSS = PRODUCT_CARD_COMPONENT + '/index.wxss';
+/** t7-F2：页面侧必改区域（与 components/product-card 并列核对）。 */
+const PAGE_AREA = 'pages/menu';
 
 /* ------------------------------ 夹具 ------------------------------ */
 
@@ -142,7 +144,13 @@ test('系统提示词写明：读当前版本真实源码、组件内部必改�
   assert.match(prompt, /绝不从空白重建/);
   assert.match(prompt, /pages\/<页>\/index\.wxml/);
   assert.ok(prompt.includes(PRODUCT_CARD_COMPONENT + '/index.wxml|wxss'));
-  assert.match(prompt, /至少改动一处 components\/product-card 内部文件/);
+  assert.match(prompt, /至少一处\*\*可见变化\*\*/);
+  // t7-F2：第 3 条必须**并列**写页面外壳与组件内部（两者同级、缺一不可）
+  assert.match(prompt, /页面外壳与组件内部同时动手，两者并列、缺一不可/);
+  assert.match(prompt, /\(a\) 页面侧 pages\/<页>\/index\.wxml 或 index\.wxss 至少一处\*\*可见变化\*\*（间距 \/ 标题 \/ 背景 \/ 排版等）/);
+  assert.match(prompt, /\(b\) 组件侧 components\/product-card 内部至少一处可见变化/);
+  assert.match(prompt, /只改组件内部 = 页面没命中/);
+  assert.match(prompt, /只改页面外壳 = 组件内部没命中/);
 
   // 2) 业务门禁不得删除
   assert.match(prompt, /不得删除业务门禁/);
@@ -169,6 +177,13 @@ test('系统提示词写明：读当前版本真实源码、组件内部必改�
   const described = run.describe().editor;
   assert.equal(described.productCardComponent, PRODUCT_CARD_COMPONENT);
   assert.equal(described.requiresComponentChangeForCardVisual, true);
+  // t7-F2：页面侧也与组件侧并列（只加不减：旧字段含义不变）
+  assert.equal(described.pageArea, PAGE_AREA);
+  assert.equal(described.componentArea, PRODUCT_CARD_COMPONENT);
+  assert.equal(described.requiresPageChangeForCardVisual, true);
+  assert.ok(described.pageVisualPattern.includes('菜单页'));
+  assert.ok(described.cardVisualCuePattern.includes('圆角'));
+  assert.match(described.missingAreaSemantics, /pages\/<页>/);
   assert.deepEqual(described.readTargetFiles, [
     PAGE_WXML, PAGE_WXSS, 'pages/menu/index.js', CARD_WXML, CARD_WXSS,
   ]);
@@ -226,7 +241,7 @@ test('页面 + product-card 内部同时写入 → changedFiles/componentImpact 
   assert.equal(result.ok, true, JSON.stringify(result));
   const data = result.data;
   assert.equal(data.status, 'completed');
-  assert.deepEqual(data.requiredAreas, [PRODUCT_CARD_COMPONENT]);
+  assert.deepEqual(data.requiredAreas, [PAGE_AREA, PRODUCT_CARD_COMPONENT]);
   assert.deepEqual(data.missingAreas, []);
   assert.equal(data.changed, true);
   assert.equal(data.degraded, false);
@@ -248,8 +263,12 @@ test('商品卡视觉请求只改页面外壳 → missingAreas 点名 components
     request: { utterance: '商品图更大、价格更突出、圆角更柔和' },
   });
   assert.equal(result.ok, true);
-  assert.deepEqual(result.data.requiredAreas, [PRODUCT_CARD_COMPONENT]);
+  assert.deepEqual(result.data.requiredAreas, [PAGE_AREA, PRODUCT_CARD_COMPONENT]);
   assert.deepEqual(result.data.missingAreas, [PRODUCT_CARD_COMPONENT]);
+  assert.deepEqual(result.data.missingPageAreas, [], '页面已命中');
+  assert.deepEqual(result.data.missingComponentAreas, [PRODUCT_CARD_COMPONENT]);
+  assert.equal(result.data.pageHit, true);
+  assert.equal(result.data.componentHit, false);
   assert.equal(result.data.changed, true);
   assert.equal(result.data.degraded, true, '只改页面外壳不算完成商品卡视觉请求');
 });
@@ -261,9 +280,89 @@ test('非视觉请求（无商品卡关键词）不额外要求组件改动，�
   ]);
   const run = makeRuntime({ coordinator: makeCoordinator(), modelChat });
   const result = await run.invoke({ context: CONTEXT, request: { utterance: '把菜单页的说明行改成一句话' } });
-  assert.deepEqual(result.data.requiredAreas, []);
+  // 页面级请求 → 页面侧必改；没有商品卡视觉信号 → 不额外要求组件
+  assert.deepEqual(result.data.requiredAreas, [PAGE_AREA]);
   assert.deepEqual(result.data.missingAreas, []);
+  assert.equal(result.data.pageHit, true);
+  assert.equal(result.data.componentHit, false);
   assert.equal(result.data.degraded, false);
+});
+
+/* ------------------ 2b. t7-F2：页面侧与组件侧并列核对 ------------------ */
+
+test('t7-F2 只改组件未改页面 → missingAreas 同时报出页面项 pages/menu', async () => {
+  // 真实链实测场景：模型把 product-card 内部改了一大片（+99/−97），pages/menu/** 零命中。
+  const modelChat = makeModelChat([
+    {
+      content: '',
+      toolCalls: [toolCall('c1', 'write_files', {
+        changes: [{ path: CARD_WXSS, content: '.product-card { border-radius: 28rpx; }\n.product-card__amount { font-size: 44rpx; }' }],
+      })],
+    },
+    { content: '商品卡内部已按参考图放大商品图并突出价格。', finishReason: 'stop' },
+  ]);
+  const run = makeRuntime({ coordinator: makeCoordinator(), modelChat });
+  const result = await run.invoke({ context: CONTEXT, request: { utterance: '把菜单页的商品卡改成两列' } });
+
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.deepEqual(result.data.requiredAreas, [PAGE_AREA, PRODUCT_CARD_COMPONENT], '页面侧与组件侧并列要求');
+  assert.ok(result.data.missingAreas.includes(PAGE_AREA), '页面侧未命中必须报出来：' + JSON.stringify(result.data.missingAreas));
+  assert.deepEqual(result.data.missingPageAreas, [PAGE_AREA]);
+  assert.deepEqual(result.data.missingComponentAreas, []);
+  assert.equal(result.data.pageHit, false);
+  assert.equal(result.data.componentHit, true);
+  assert.deepEqual(result.data.pageImpact, [], '页面影响为空就是页面没动');
+  assert.deepEqual(result.data.componentImpact, [{ componentId: 'product-card', files: [CARD_WXSS] }]);
+  const pageCheck = result.data.areaChecks.find((item) => item.area === PAGE_AREA);
+  assert.deepEqual(pageCheck, { area: PAGE_AREA, kind: 'page', id: 'menu', required: true, hit: false, files: [] });
+  assert.equal(result.data.degraded, true, '页面没命中 → 必须降级');
+});
+
+test('t7-F2 页面 + 组件都改 → missingAreas 为空、degraded=false', async () => {
+  const modelChat = makeModelChat([
+    {
+      content: '',
+      toolCalls: [toolCall('c1', 'write_files', {
+        changes: [
+          { path: PAGE_WXSS, content: '.menu__products { display: flex; flex-wrap: wrap; }' },
+          { path: CARD_WXSS, content: '.product-card { width: 48%; }' },
+        ],
+      })],
+    },
+    { content: '菜单页改成两列，商品卡内部同步收窄。', finishReason: 'stop' },
+  ]);
+  const run = makeRuntime({ coordinator: makeCoordinator(), modelChat });
+  const result = await run.invoke({ context: CONTEXT, request: { utterance: '把菜单页的商品卡改成两列' } });
+
+  assert.deepEqual(result.data.missingAreas, []);
+  assert.deepEqual(result.data.missingPageAreas, []);
+  assert.deepEqual(result.data.missingComponentAreas, []);
+  assert.equal(result.data.pageHit, true);
+  assert.equal(result.data.componentHit, true);
+  assert.deepEqual(result.data.pageImpact, [{ pageId: 'menu', files: [PAGE_WXSS] }]);
+  assert.equal(result.data.areaChecks.every((item) => item.hit), true);
+  assert.equal(result.data.degraded, false);
+});
+
+test('t7-F2 只改页面 → missingAreas 含组件项（组件侧核对没被放松）', async () => {
+  const modelChat = makeModelChat([
+    {
+      content: '',
+      toolCalls: [toolCall('c1', 'write_files', {
+        changes: [{ path: PAGE_WXSS, content: '.menu__products { display: flex; }' }],
+      })],
+    },
+    { content: '页面改成两列了。', finishReason: 'stop' },
+  ]);
+  const run = makeRuntime({ coordinator: makeCoordinator(), modelChat });
+  const result = await run.invoke({ context: CONTEXT, request: { utterance: '把菜单页的商品卡改成两列' } });
+
+  assert.ok(result.data.missingAreas.includes(PRODUCT_CARD_COMPONENT), '组件侧未命中必须报出来');
+  assert.deepEqual(result.data.missingPageAreas, []);
+  assert.deepEqual(result.data.missingComponentAreas, [PRODUCT_CARD_COMPONENT]);
+  assert.equal(result.data.pageHit, true);
+  assert.equal(result.data.componentHit, false);
+  assert.equal(result.data.degraded, true);
 });
 
 /* ------------------------- 3. L1 / L2 能力分层 ------------------------- */
@@ -292,28 +391,35 @@ test('L2 组件缺失：原生 WXML 与新组件都放行，不本地拦截，�
       toolCalls: [toolCall('c1', 'write_files', {
         changes: [
           { path: PAGE_WXML, content: '<view class="menu"><view class="menu__badge">招牌</view></view>' },
+          // 角标要落在商品卡内部（组件侧命中；t7-F2 起页面/组件两侧并列核对）
+          { path: CARD_WXML, content: '<view class="product-card"><view class="product-card__badge">招牌</view></view>' },
           { path: 'components/rating-badge/index.wxml', content: '<view class="rating-badge">{{score}}</view>' },
           { path: 'components/rating-badge/index.wxss', content: '.rating-badge { color: #e86a17; }' },
         ],
       })],
     },
-    { content: '基线没有评分组件，我用原生 WXML 写了一个新的 rating-badge。', finishReason: 'stop' },
+    { content: '基线没有评分组件，我用原生 WXML 写了一个新的 rating-badge 并接进商品卡。', finishReason: 'stop' },
   ]);
   const coordinator = makeCoordinator();
   const run = makeRuntime({ coordinator, modelChat });
-  const result = await run.invoke({ context: CONTEXT, request: { utterance: '在菜单页加评分小标签（没有现成组件就用原生）' } });
+  const result = await run.invoke({ context: CONTEXT, request: { utterance: '给商品卡加评分角标（没有现成组件就用原生写）' } });
 
   assert.equal(result.ok, true);
   assert.equal(result.data.changed, true);
+  assert.deepEqual(result.data.requiredAreas, [PRODUCT_CARD_COMPONENT], '只说商品卡 → 不强制页面外壳');
+  assert.deepEqual(result.data.missingAreas, []);
   assert.equal(result.data.degraded, false);
   // 新组件路径不被 runtime 本地拦截：全部原样下发 Coordinator（路径裁决归平台）
   assert.equal(coordinator.calls.length, 1);
   assert.equal(coordinator.calls[0].tool, 'write_files');
-  assert.equal(coordinator.calls[0].args.changes.length, 3);
-  assert.deepEqual(result.data.componentImpact, [{
-    componentId: 'rating-badge',
-    files: ['components/rating-badge/index.wxml', 'components/rating-badge/index.wxss'],
-  }]);
+  assert.equal(coordinator.calls[0].args.changes.length, 4);
+  assert.deepEqual(result.data.componentImpact, [
+    { componentId: 'product-card', files: [CARD_WXML] },
+    {
+      componentId: 'rating-badge',
+      files: ['components/rating-badge/index.wxml', 'components/rating-badge/index.wxss'],
+    },
+  ]);
   // 策略明确允许原生 WXML / 新组件（提示词与 describe 同源）
   assert.match(DEFAULT_SYSTEM_PROMPT, /原生 WXML/);
   assert.deepEqual(run.describe().editor.capabilityLayers.l2Missing, ['native-wxml', 'new-component']);

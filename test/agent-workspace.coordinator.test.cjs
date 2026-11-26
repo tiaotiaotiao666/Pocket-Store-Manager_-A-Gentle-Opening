@@ -2089,3 +2089,54 @@ test('t10-F1：字节预算先于文件数预算撞线时，getCandidateView 与
   assert.ok(viewSeq.slice(0, 3).every((entry) => entry.startsWith('pages/')), JSON.stringify(viewSeq.slice(0, 3)));
   h.assertNoPathLeak(view, [userDataDir]);
 });
+
+/* ------------- t14-F1：两出口的截断预算必须来自同一个 resolveDiffBudgets ------------- */
+
+test('t14-F1：limits 缺省/非法字段时两出口预算一致，且都不退化为 Infinity', () => {
+  const { resolveDiffBudgets, LIMITS } = coordinatorMod;
+  assert.strictEqual(typeof resolveDiffBudgets, 'function', 'resolveDiffBudgets 必须是可测的内部纯函数');
+
+  // 1) 默认常量在位：与契约默认逐字节一致（64 项 / 512 KiB），既有默认截断结果不变。
+  assert.deepStrictEqual(resolveDiffBudgets(LIMITS), { maxFiles: 64, maxBytes: 512 * 1024 });
+  assert.deepStrictEqual(resolveDiffBudgets({ ...LIMITS }), { maxFiles: 64, maxBytes: 512 * 1024 });
+
+  // 2) 缺省 / 非对象：回落到同一组默认值，绝不 Infinity。
+  for (const input of [undefined, null, {}, [], 'x', 0, true]) {
+    const budgets = resolveDiffBudgets(input);
+    assert.deepStrictEqual(budgets, { maxFiles: 64, maxBytes: 512 * 1024 }, 'input=' + JSON.stringify(input));
+    assert.ok(Number.isFinite(budgets.maxFiles) && Number.isFinite(budgets.maxBytes),
+      '不得退化为 Infinity：' + JSON.stringify(budgets));
+  }
+
+  // 3) 非法字段（0 / 负数 / 小数 / 字符串 / NaN / Infinity）：两个字段各自回落，互不牵连。
+  const invalid = [
+    { diffMaxFiles: 0, diffMaxBytes: 0 },
+    { diffMaxFiles: -5, diffMaxBytes: -1 },
+    { diffMaxFiles: 1.5, diffMaxBytes: '4096' },
+    { diffMaxFiles: Number.NaN, diffMaxBytes: Number.POSITIVE_INFINITY },
+  ];
+  for (const input of invalid) {
+    const budgets = resolveDiffBudgets(input);
+    assert.deepStrictEqual(budgets, { maxFiles: 64, maxBytes: 512 * 1024 }, JSON.stringify(input));
+    assert.ok(Number.isFinite(budgets.maxFiles) && Number.isFinite(budgets.maxBytes), '不得退化为 Infinity');
+  }
+
+  // 4) 合法覆盖原样透传；缺哪个就补哪个（仍是同一组默认值）。
+  assert.deepStrictEqual(resolveDiffBudgets({ diffMaxFiles: 8, diffMaxBytes: 1024 }), { maxFiles: 8, maxBytes: 1024 });
+  assert.deepStrictEqual(resolveDiffBudgets({ diffMaxFiles: 8 }), { maxFiles: 8, maxBytes: 512 * 1024 });
+  assert.deepStrictEqual(resolveDiffBudgets({ diffMaxBytes: 1024 }), { maxFiles: 64, maxBytes: 1024 });
+  // 5) 只认已知键：别的键不参与预算（防止「顺手多传一个键」放宽边界）。
+  assert.deepStrictEqual(resolveDiffBudgets({ maxCandidateViewFiles: 4, diffMaxBytes: 2048 }), { maxFiles: 64, maxBytes: 2048 });
+});
+
+test('t14-F1：两处 sliceChangedDiff 调用点只吃 resolveDiffBudgets 的预算（不得再各自取 limits.* 或 Infinity）', () => {
+  const file = path.join(h.AGENT_WORKSPACE_DIR, 'run-coordinator.cjs');
+  const source = fs.readFileSync(file, 'utf8');
+  const all = source.match(/sliceChangedDiff\([^)]*\)/g) || [];
+  // 真实调用点只认这一种形态（注释里提到的旧签名与函数定义都不算）。
+  const budgetSites = all.filter((site) => site === 'sliceChangedDiff(changed, budgets.maxFiles, budgets.maxBytes)');
+  assert.strictEqual(budgetSites.length, 2, '只应有两处真实调用（视图 + 模型面）：' + JSON.stringify(all));
+  // 预算来源只能有一处：不得再出现「limits.diffMaxFiles 直接进切片」或把 Infinity 当预算。
+  assert.strictEqual(/sliceChangedDiff\(changed, limits\./.test(source), false, '不得绕过 resolveDiffBudgets 直接取 limits.*');
+  assert.strictEqual(/sliceChangedDiff\([^)]*Infinity/.test(source), false, '不得把 Infinity 当预算');
+});

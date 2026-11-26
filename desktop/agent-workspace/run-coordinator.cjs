@@ -219,6 +219,24 @@ function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }
 
+/**
+ * 变更集截断预算的唯一事实源（t14-F1）：candidateFilesOf（视图）与 toolGetDiff（模型面）都必须经这里取预算。
+ * 旧版两处各自取：视图在 diffMaxFiles 非法时回落到 LIMITS_EXTRA.maxCandidateViewFiles，模型面则把
+ * 非法值原样交给 sliceChangedDiff（非正整数一律当 Infinity）→ 一旦 limits 不完整/被注入异常值，
+ * 「UI 截断、模型看全部」的裂缝会重新出现。这里统一回落到契约默认常量（64 项 / 512 KiB），
+ * 任何入参都不允许退化成 Infinity（不截断）。
+ */
+function resolveDiffBudgets(input) {
+  const source = isPlainObject(input) ? input : {};
+  const maxFiles = Number.isInteger(source.diffMaxFiles) && source.diffMaxFiles > 0
+    ? source.diffMaxFiles
+    : LIMITS.diffMaxFiles;
+  const maxBytes = Number.isInteger(source.diffMaxBytes) && source.diffMaxBytes > 0
+    ? source.diffMaxBytes
+    : LIMITS.diffMaxBytes;
+  return { maxFiles, maxBytes };
+}
+
 function parseAttemptNumber(value) {
   if (Number.isInteger(value)) return ATTEMPT_ID_PATTERN.test('attempt-' + value) ? value : null;
   if (typeof value !== 'string') return null;
@@ -1164,12 +1182,9 @@ function createRunCoordinator(options) {
     const diff = manifestMod.diffManifests(baseManifest.manifest, candidateManifest.manifest, {});
     if (!diff.ok) return none;
     const changed = changedDiffFilesOf(diff);
-    const maxFiles = Number.isInteger(limits.diffMaxFiles) && limits.diffMaxFiles > 0
-      ? limits.diffMaxFiles
-      : LIMITS_EXTRA.maxCandidateViewFiles;
-    // 选项 1（见本函数上方口径注释）：与 get_diff 共用同一对预算 + 同一个排序 + 同一次切片。
-    // 只按文件数截、不按字节截时，字节预算先撞线会让两出口切出不同变更集（UI 43 项 / 模型 24 项）。
-    const sliced = sliceChangedDiff(changed, maxFiles, limits.diffMaxBytes);
+    // 选项 1（见本函数上方口径注释）：与 get_diff 共用同一对预算 + 同一次切片（t14-F1：预算也只能有一个来源）。
+    const budgets = resolveDiffBudgets(limits);
+    const sliced = sliceChangedDiff(changed, budgets.maxFiles, budgets.maxBytes);
     const files = [];
     for (const item of sliced.files) {
       const beforeFile = item.status === 'added' ? null : path.join(baseSource.sourceRoot, ...item.path.split('/'));
@@ -2187,8 +2202,10 @@ function createRunCoordinator(options) {
     if (!diff.ok) return fromModuleFailure(diff, CODES.WORKSPACE_INVALID);
     const changed = changedDiffFilesOf(diff);
     // 选项 1（见 candidateFilesOf 上方口径注释）：与 getCandidateView 共用同一对预算与同一次切片；
+    // t14-F1：预算只从 resolveDiffBudgets 取，模型面不再把非法 diffMaxFiles 直接交给 sliceChangedDiff。
     // changedFileCount 是**截断前**的变更总数，视图侧用 files.length + filesTruncatedCount 得到同一个数。
-    const sliced = sliceChangedDiff(changed, limits.diffMaxFiles, limits.diffMaxBytes);
+    const budgets = resolveDiffBudgets(limits);
+    const sliced = sliceChangedDiff(changed, budgets.maxFiles, budgets.maxBytes);
     return success({
       baseVersionId,
       baseTreeDigest: baseManifest.manifest.treeDigest,
@@ -2904,5 +2921,7 @@ module.exports = {
   ATTEMPT_STATUSES,
   PROGRESS_STAGES,
   LIMITS,
+  // 内部纯函数：两出口的截断预算唯一事实源（t14-F1）。不新增 facade 方法，仅供实现与测试共用。
+  resolveDiffBudgets,
   createRunCoordinator,
 };

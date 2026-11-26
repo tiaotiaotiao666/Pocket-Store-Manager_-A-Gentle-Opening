@@ -173,7 +173,9 @@ test('参数校验：未知键/绝对路径/非法 id/超限 payload 全部拒�
   assert.strictEqual(traversal.ok, false);
 
   const badProject = await ipc.invoke('agent:versions', { projectId: '../evil' });
-  assert.strictEqual(badProject.code, CODES.PROJECT_INVALID);
+  // t5-F1：这里以前写 `CODES.PROJECT_INVALID`（码表里根本没有这个键 → undefined），
+  // 于是 `undefined === undefined` 恒真，把“失败信封没有 code”这个真缺陷盖住了。必须用字面量。
+  assert.strictEqual(badProject.code, 'AGENT_PROJECT_INVALID');
 
   const huge = await ipc.invoke('agent:write-files', {
     projectId: PROJECT_ID,
@@ -1093,4 +1095,171 @@ test('R01-F2/F3：IPC 层把“direct 在途冻结 + 回合预算”如实暴露
   const limited = await ipc.invoke('agent:continue-turn', { ...base, utterance: '第三轮' });
   assertEnvelopeShape(limited);
   assert.strictEqual(limited.code, 'AGENT_TURN_LIMIT', JSON.stringify(limited));
+});
+
+
+/* ------------------------- T11：targetPages 必须按真实文件树派发 ------------------------- */
+
+/** 递归复制一棵源树（沙箱里 fs.cpSync 会让进程直接崩，故手写）。 */
+function copyTreeForTest(source, target) {
+  fs.mkdirSync(target, { recursive: true });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(target, entry.name);
+    if (entry.isDirectory()) copyTreeForTest(from, to);
+    else if (entry.isFile()) fs.copyFileSync(from, to);
+  }
+}
+
+test('T11：无 attempt 上下文时 get-context 按当前版本真实文件树派发 targetPages（menu 必须可选）', async (t) => {
+  const { userDataDir, ipc } = setup(t);
+  const context = await ipc.invoke('agent:get-context', { projectId: PROJECT_ID });
+  assertEnvelopeShape(context);
+  assert.strictEqual(context.ok, true, JSON.stringify(context));
+  assert.strictEqual(context.data.currentVersionId, 'v1');
+  // 修复前这里是 `enumerateTargetPages({})`：8 页全 disabled + reason「候选树未提供」。
+  assert.strictEqual(context.data.targetPageEnumTree, 'version', '无 attempt 上下文必须按当前版本树派发');
+  assert.strictEqual(context.data.targetPages.length, 8);
+  const menu = context.data.targetPages.find((page) => page.id === 'menu');
+  assert.ok(menu, '必须有 menu：' + JSON.stringify(context.data.targetPages));
+  assert.strictEqual(menu.enabled, true, '真实基线里 pages/menu/index.json+wxml 都在，menu 必须可选：' + JSON.stringify(menu));
+  assert.deepStrictEqual(menu.reasons, []);
+  for (const page of context.data.targetPages) {
+    assert.strictEqual(page.enabled, true, page.id + ' 应可选：' + JSON.stringify(page.reasons));
+  }
+  assertNoAbsolutePath(context.data, [userDataDir]);
+});
+
+test('T11：项目还没有版本时用 Base 真源兜底派发（既不硬编 true，也不全禁）', async (t) => {
+  const userDataDir = tempUserData(t);
+  const ipc = toolsIpc.createAgentToolsIpc({ userDataDir });
+  const context = await ipc.invoke('agent:get-context', { projectId: PROJECT_ID });
+  assertEnvelopeShape(context);
+  assert.strictEqual(context.ok, true, JSON.stringify(context));
+  assert.strictEqual(context.data.currentVersionId, null);
+  assert.strictEqual(context.data.targetPageEnumTree, 'base', '没有版本时只能以 Base 真源为事实源');
+  const menu = context.data.targetPages.find((page) => page.id === 'menu');
+  assert.strictEqual(menu.enabled, true, 'Base 真源里 8 页齐全：' + JSON.stringify(context.data.targetPages));
+  assertNoAbsolutePath(context.data, [userDataDir]);
+});
+
+test('T11：有 attempt 上下文时以候选树为准（8 页齐全 → 全部可选）', async (t) => {
+  const { userDataDir, ipc } = setup(t);
+  const attempt = createAttempt(userDataDir, 1);
+  const payload = { projectId: PROJECT_ID, runId: RUN_ID, turnId: TURN_ID, attemptId: 'attempt-1' };
+  const context = await ipc.invoke('agent:get-context', payload);
+  assertEnvelopeShape(context);
+  assert.strictEqual(context.ok, true, JSON.stringify(context));
+  assert.strictEqual(context.data.targetPageEnumTree, 'attempt-candidate', '有 attempt 上下文时必须以候选树为准');
+  assert.strictEqual(context.data.targetPages.length, 8);
+  for (const page of context.data.targetPages) {
+    assert.strictEqual(page.enabled, true, page.id + '：' + JSON.stringify(page.reasons));
+  }
+  assertNoAbsolutePath(context.data, [userDataDir, attempt.candidateDir]);
+});
+
+test('T11：候选树真的缺 pages/menu/index.wxml 时 menu 必须如实禁用并带原因（不得硬编 true）', async (t) => {
+  const { userDataDir, ipc } = setup(t);
+  // 真实缺页的候选树：从「少了 menu 页面 wxml」的源目录建 attempt（meta 与树一致，可正常打开）。
+  const partialSource = path.join(userDataDir, 'partial-source');
+  copyTreeForTest(versionsMod.BASE_SOURCE_DIR, partialSource);
+  fs.rmSync(path.join(partialSource, 'pages', 'menu', 'index.wxml'));
+  const opened = workspaceMod.openWorkspace({ userDataDir, projectId: PROJECT_ID });
+  assert.strictEqual(opened.ok, true, JSON.stringify(opened));
+  const created = workspaceMod.createAttempt(opened.workspace, {
+    runId: RUN_ID,
+    turnId: TURN_ID,
+    attempt: 2,
+    source: { kind: 'version', versionId: 'v1', sourcePath: partialSource },
+  });
+  assert.strictEqual(created.ok, true, 'createAttempt 失败：' + JSON.stringify(created));
+  assert.strictEqual(fs.existsSync(path.join(created.attempt.candidateDir, 'pages', 'menu', 'index.wxml')), false);
+
+  const payload = { projectId: PROJECT_ID, runId: RUN_ID, turnId: TURN_ID, attemptId: 'attempt-2' };
+  const context = await ipc.invoke('agent:get-context', payload);
+  assertEnvelopeShape(context);
+  assert.strictEqual(context.ok, true, JSON.stringify(context));
+  assert.strictEqual(context.data.targetPageEnumTree, 'attempt-candidate');
+  const menu = context.data.targetPages.find((page) => page.id === 'menu');
+  assert.strictEqual(menu.enabled, false, '候选树缺 pages/menu/index.wxml 时 menu 必须不可选：' + JSON.stringify(menu));
+  assert.ok(
+    menu.reasons.some((reason) => String(reason).includes('pages/menu/index.wxml')),
+    '必须给出缺页原因：' + JSON.stringify(menu.reasons),
+  );
+  assert.strictEqual(context.data.targetPages.filter((page) => page.enabled === true).length, 7, '其余 7 页仍可选');
+
+  // 版本树仍然完好：候选的缺页不得污染版本级结论。
+  const versionLevel = await ipc.invoke('agent:get-context', { projectId: PROJECT_ID });
+  assert.strictEqual(versionLevel.data.targetPageEnumTree, 'version');
+  assert.strictEqual(
+    versionLevel.data.targetPages.find((page) => page.id === 'menu').enabled,
+    true,
+    '版本树里 menu 仍在，不应被候选树的缺页影响',
+  );
+});
+
+test('T11：attempt 打不开时退回版本树（不因 attemptId 未命中就判成 8 页全禁）', async (t) => {
+  const { ipc } = setup(t);
+  const fallen = await ipc.invoke('agent:get-context', {
+    projectId: PROJECT_ID, runId: 'frun-t11-miss', turnId: 'turn-t11-miss', attemptId: 'attempt-9',
+  });
+  assertEnvelopeShape(fallen);
+  assert.strictEqual(fallen.ok, true, '不存在的 attempt 不应让 get-context 失败：' + JSON.stringify(fallen));
+  assert.strictEqual(fallen.data.targetPageEnumTree, 'version', 'attempt 不可用时如实退回版本树');
+  assert.strictEqual(fallen.data.targetPages.find((page) => page.id === 'menu').enabled, true);
+});
+
+
+/* ------------------------- t5-F1：失败信封必须带码（CODES 引用一致性） ------------------------- */
+
+test('t5-F1：项目句柄非法时四个通道必须返回字面量 AGENT_PROJECT_INVALID（不是 undefined）', async (t) => {
+  const { ipc } = setup(t);
+  // 修复前 CODES.PROJECT_INVALID 在码表里不存在 → code 取到 undefined，UI 无法按码分支。
+  assert.strictEqual(CODES.PROJECT_ID_INVALID, 'AGENT_PROJECT_INVALID', '码表里只有 PROJECT_ID_INVALID');
+  assert.strictEqual(Object.prototype.hasOwnProperty.call(CODES, 'PROJECT_INVALID'), false, 'PROJECT_INVALID 从未在码表里');
+  const channels = ['agent:get-attempt', 'agent:get-candidate-view', 'agent:continue-turn', 'agent:submit-candidate'];
+  for (const channel of channels) {
+    const bad = await ipc.invoke(channel, { projectId: 'bad project id' });
+    assert.strictEqual(bad.ok, false, channel + ' 必须失败：' + JSON.stringify(bad));
+    assert.strictEqual(bad.code, 'AGENT_PROJECT_INVALID', channel + ' 的失败码必须是字面量：' + JSON.stringify(bad.code));
+    assertEnvelopeShape(bad);
+    assert.strictEqual(bad.data, null);
+    assert.ok(typeof bad.message === 'string' && bad.message.length > 0, channel + ' 必须带 message');
+  }
+});
+
+test('t5-F1：源码与测试里 CODES.* 引用必须全部在码表里声明（引用未声明常量一次都不许再漏）', () => {
+  /** 去掉注释再扫，避免注释里的示例名被当成真引用。 */
+  function stripComments(text) {
+    return text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/^\s*\/\/.*$/gm, ' ').replace(/\/\/[^\n]*$/gm, ' ');
+  }
+  function refsOf(file) {
+    const source = stripComments(fs.readFileSync(path.join(REPO, file), 'utf8'));
+    return [...new Set([...source.matchAll(/CODES\.([A-Z][A-Z0-9_]*)/g)].map((matched) => matched[1]))];
+  }
+  function missingIn(table, file, requireRefs) {
+    const refs = refsOf(file);
+    if (requireRefs) assert.ok(refs.length > 0, '扫描应覆盖到 CODES 引用：' + file);
+    return refs.filter((key) => !Object.prototype.hasOwnProperty.call(table, key));
+  }
+
+  // 1) agent-tools-ipc.cjs 及其测试对照它自己 import 的 CODES 表。
+  assert.deepStrictEqual(missingIn(CODES, 'desktop/agent-tools-ipc.cjs', true), [], 'agent-tools-ipc.cjs 引用了码表里不存在的键');
+  assert.deepStrictEqual(missingIn(CODES, 'test/agent-tools-ipc.test.cjs', true), [], 'agent-tools-ipc.test.cjs 引用了码表里不存在的键');
+
+  // 2) run-coordinator.cjs 的码表 = constants.CODES + 本地冻结项，同样逐个核对（含 t1/t9 新增码）。
+  const constantsMod = require(path.join(REPO, 'desktop', 'agent-workspace', 'constants.cjs'));
+  const coordinatorFile = 'desktop/agent-workspace/run-coordinator.cjs';
+  const coordinatorSource = fs.readFileSync(path.join(REPO, coordinatorFile), 'utf8');
+  const blockStart = coordinatorSource.indexOf('const CODES = Object.freeze({');
+  const blockEnd = coordinatorSource.indexOf('§14.9', blockStart);
+  assert.ok(blockStart >= 0 && blockEnd > blockStart, '必须能从源码里定位 Coordinator 的码表声明');
+  const coordinatorTable = new Set(Object.keys(constantsMod.CODES));
+  for (const matched of coordinatorSource.slice(blockStart, blockEnd).matchAll(/^\s{2}([A-Z][A-Z0-9_]*):/gm)) {
+    coordinatorTable.add(matched[1]);
+  }
+  const coordinatorTableObject = Object.fromEntries([...coordinatorTable].map((key) => [key, true]));
+  for (const file of [coordinatorFile, 'test/agent-workspace.coordinator.test.cjs', 'test/agent-workspace.vertical-chain.test.cjs']) {
+    assert.deepStrictEqual(missingIn(coordinatorTableObject, file), [], file + ' 引用了 Coordinator 码表里不存在的键');
+  }
 });

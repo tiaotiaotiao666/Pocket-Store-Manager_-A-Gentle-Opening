@@ -1135,6 +1135,17 @@ function createRunCoordinator(options) {
    * 于是排在 64 名之后的页面改动（pages/menu/index.wxml 之类）整体消失——候选视图因此对整页改动失明。
    * 现在 diff 不再传 maxFiles/maxBytes（全量取回，status 判定仍由 B1 manifest 负责），
    * 截断发生在过滤之后，且截断结果显式回传（filesTruncated/filesTruncatedCount），不静默丢文件。
+   *
+   * 【截断口径：选项 1 —— 两出口共用同一次切片（t10-F1 / R01 review 第三轮）】
+   * - 唯一实现是 sliceChangedDiff(changed, diffMaxFiles, diffMaxBytes)：先按 pages/** > components/** >
+   *   其它的顺序排好变更项，再按「文件数 64」与「总字节 512 KiB」两个预算切同一个前缀。
+   * - 视图（本函数）与模型面（toolGetDiff）**必须**各自调用同一个函数、传同一对预算，不许一个按文件数切、
+   *   一个按字节切：字节预算先撞线时那样会切出两份不同的变更集（现场证据：UI 43 项 / 模型 24 项），
+   *   用户看到的和模型看到的就不是同一份 diff 了。
+   * - 视图回报 filesTruncated / filesTruncatedCount（恒存在，未截断时 false/0）。getCandidateView 的返回面
+   *   在契约里是 additionalProperties:false 且 properties 与 required 一一对应（desktop-contract 用例逐键核对），
+   *   所以**不再往视图里加新字段**：总变更数用 files.length + filesTruncatedCount 精确可得（切片是无洞前缀切），
+   *   模型面 get_diff 则显式带 changedFileCount（= 截断前变更总数），三个数在字节预算场景下必须自洽。
    */
   function candidateFilesOf(attempt, baseVersionId) {
     const none = { files: [], filesTruncated: false, filesTruncatedCount: 0 };
@@ -1156,8 +1167,9 @@ function createRunCoordinator(options) {
     const maxFiles = Number.isInteger(limits.diffMaxFiles) && limits.diffMaxFiles > 0
       ? limits.diffMaxFiles
       : LIMITS_EXTRA.maxCandidateViewFiles;
-    // 视图只按文件数截断（行数统计在内存里算，不占字节预算），截断口径与 get_diff 完全一致。
-    const sliced = sliceChangedDiff(changed, maxFiles, Infinity);
+    // 选项 1（见本函数上方口径注释）：与 get_diff 共用同一对预算 + 同一个排序 + 同一次切片。
+    // 只按文件数截、不按字节截时，字节预算先撞线会让两出口切出不同变更集（UI 43 项 / 模型 24 项）。
+    const sliced = sliceChangedDiff(changed, maxFiles, limits.diffMaxBytes);
     const files = [];
     for (const item of sliced.files) {
       const beforeFile = item.status === 'added' ? null : path.join(baseSource.sourceRoot, ...item.path.split('/'));
@@ -2174,6 +2186,8 @@ function createRunCoordinator(options) {
     const diff = manifestMod.diffManifests(baseManifest.manifest, currentManifest.manifest, {});
     if (!diff.ok) return fromModuleFailure(diff, CODES.WORKSPACE_INVALID);
     const changed = changedDiffFilesOf(diff);
+    // 选项 1（见 candidateFilesOf 上方口径注释）：与 getCandidateView 共用同一对预算与同一次切片；
+    // changedFileCount 是**截断前**的变更总数，视图侧用 files.length + filesTruncatedCount 得到同一个数。
     const sliced = sliceChangedDiff(changed, limits.diffMaxFiles, limits.diffMaxBytes);
     return success({
       baseVersionId,

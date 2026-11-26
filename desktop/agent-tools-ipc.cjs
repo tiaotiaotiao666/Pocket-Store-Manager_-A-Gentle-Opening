@@ -183,7 +183,7 @@ const ATTEMPT_ID_RE = constants.ATTEMPT_ID_PATTERN;
 const VERSION_ID_RE = constants.VERSION_ID_PATTERN;
 
 function assertProjectId(payload) {
-  if (!PROJECT_ID_RE.test(payload.projectId || '')) return fail(CODES.PROJECT_INVALID, 'projectId 非法');
+  if (!PROJECT_ID_RE.test(payload.projectId || '')) return fail(CODES.PROJECT_ID_INVALID, 'projectId 非法');
   return ok();
 }
 
@@ -354,6 +354,57 @@ function listVersionFiles(context, versionId) {
   const built = manifestMod.buildManifest(resolved.sourceRoot, { limits: constants.LIMITS });
   if (!built.ok) return fail(built.code, '版本 source 清单不可用');
   return ok({ resolved, manifest: built.manifest });
+}
+
+/**
+ * T11：`agent:get-context` 的 targetPages 必须基于**真实文件树**派发 enabled/reasons。
+ * 修复前的现场是恒调用 `enumerateTargetPages({})`：8 个目标页全部 enabled=false
+ * （理由「候选树未提供（无法确认该页存在）」），真实窗口里连 menu 都选不了、runTurn 根本发不出去；
+ * 而模型面 `get_context`（Coordinator 用候选树派发）一直是好的，两个出口结论互相打脸。
+ *
+ * 树来源优先级（与 Coordinator 的 subject 一致；绝不为了放行硬编 enabled=true）：
+ *   1) 带 attemptId（且 runId/turnId 齐全）→ 该 attempt 的候选树（有 attempt 上下文时仍以候选树为准）；
+ *   2) 否则当前版本的 source 目录；
+ *   3) 项目还没有版本（或版本目录不可读）→ Base 真源；
+ *   4) 三层都读不出来 → 空树，各页如实 enabled=false 并带原因。
+ */
+function targetTreeCandidatesOf(context, payload) {
+  const candidates = [];
+  let attemptRoot = null;
+  try {
+    attemptRoot = attemptCandidateRoot(context, payload);
+  } catch (error) {
+    attemptRoot = null;
+  }
+  if (typeof attemptRoot === 'string' && attemptRoot !== '') candidates.push(['attempt-candidate', attemptRoot]);
+  let resolved = null;
+  try {
+    resolved = resolveVersion(context);
+  } catch (error) {
+    resolved = null;
+  }
+  if (resolved && resolved.ok && typeof resolved.sourceRoot === 'string') candidates.push(['version', resolved.sourceRoot]);
+  candidates.push(['base', versionsMod.BASE_SOURCE_DIR]);
+  return candidates;
+}
+
+/** 有 attempt 上下文（attemptId + runId + turnId）时，目标页以该 attempt 的候选树为准。 */
+function attemptCandidateRoot(context, payload) {
+  if (!payload || payload.attemptId === undefined) return null;
+  if (!RUN_ID_RE.test(payload.runId || '') || !TURN_ID_RE.test(payload.turnId || '')) return null;
+  const parsed = parseAttemptId(payload.attemptId);
+  if (!parsed.ok) return null;
+  const opened = openAttemptHandle(context, payload.runId, payload.turnId, parsed.attempt);
+  return opened.ok ? opened.attempt.candidateDir : null;
+}
+
+/** 返回 `{ targetPages, source }`；source 如实说明本次用的是哪棵树（诊断用，不含路径）。 */
+function targetPageEnumerationOf(context, payload) {
+  for (const [source, root] of targetTreeCandidatesOf(context, payload)) {
+    const read = sourceBundle.readTree(root);
+    if (read.ok) return { targetPages: sourceBundle.enumerateTargetPages({ files: read.files }), source };
+  }
+  return { targetPages: sourceBundle.enumerateTargetPages({}), source: 'unavailable' };
 }
 
 function isBinaryBuffer(buffer, relative) {
@@ -777,12 +828,13 @@ function createAgentToolsIpc(options) {
       },
     },
     'agent:get-context': {
-      keys: ['projectId', 'runId', 'turnId'],
+      keys: ['projectId', 'runId', 'turnId', 'attemptId'],
       async run(payload, startedAt) {
         const context = contextOf(payload);
         const versionState = currentVersionState(context);
         const stateResult = readProjectState(context);
         const state = stateResult.ok ? stateResult.state : null;
+        const enumeration = targetPageEnumerationOf(context, payload);
         return success(payload, startedAt, {
           projectId: context.projectId,
           versionState,
@@ -791,8 +843,11 @@ function createAgentToolsIpc(options) {
           versionCount: state && Array.isArray(state.versions) ? state.versions.length : 0,
           checks: [...CHECK_IDS],
           // X5：8 页枚举 + enabled/reasons 与 source.check 同一来源（SourceFacts），不再是 v1 的 home/menu。
-          targetPages: sourceBundle.enumerateTargetPages({}),
+          targetPages: enumeration.targetPages,
           targetPageEnumSource: 'scripts/agent-source-facts.cjs#PAGE_IDS/PAGE_CONTRACTS',
+          // T11：本次派发用的是哪棵树 —— attempt-candidate（有 attempt 上下文，仍以候选树为准）
+          // / version（当前版本）/ base（项目还没有版本时用 Base 真源）/ unavailable（都拿不到 → 各页如实 disabled）。
+          targetPageEnumTree: enumeration.source,
           storeDraft: null,
           verification: { static: 'unknown', runtime: 'NOT_RUN' },
         }, { versionState });
@@ -1690,7 +1745,7 @@ function createAgentToolsIpc(options) {
     const allowed = ['projectId', 'runId', 'turnId', 'attemptId', 'phase', 'stage', 'status', 'at', 'message'];
     const unknown = rejectUnknownKeys(payload, allowed, 'progress');
     if (!unknown.ok) return unknown;
-    if (!PROJECT_ID_RE.test(payload.projectId || '')) return fail(CODES.PROJECT_INVALID, 'projectId 非法');
+    if (!PROJECT_ID_RE.test(payload.projectId || '')) return fail(CODES.PROJECT_ID_INVALID, 'projectId 非法');
     const status = payload.status;
     if (!['running', 'succeeded', 'failed', 'cancelled'].includes(status)) {
       return fail(CODES.PAYLOAD_INVALID, 'progress.status 非法');

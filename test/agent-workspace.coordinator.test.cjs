@@ -1999,3 +1999,93 @@ test('R01-R2/F2：采用前派生导出树被篡改 → adopt 判 AGENT_EVIDENCE
     '状态视图仍只报提交时的（未被篡改的）导出摘要');
   assert.strictEqual(coordinator.getRun({ projectId: PROJECT_ID, runId: run.runId }).state, 'submitted');
 });
+
+/* ------------------- T11：模型面 get_context 仍以候选树为准 ------------------- */
+
+test('T11：模型面 get_context 仍以候选树为准 —— 候选缺页必须如实禁用（不得硬编 true）', async (t) => {
+  const { userDataDir } = setup(t);
+  const coordinator = createRunCoordinator({ userDataDir, checks: fakeChecks().registry });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '缺页也要如实',
+  });
+  const ctx = ctxOf(run);
+
+  const before = await coordinator.invokeTool({ ...ctx, tool: 'get_context', args: {} });
+  assert.strictEqual(before.ok, true, JSON.stringify(before));
+  assert.strictEqual(before.data.targetPages.length, 8);
+  for (const page of before.data.targetPages) {
+    assert.strictEqual(page.enabled, true, page.id + '：' + JSON.stringify(page.reasons));
+  }
+
+  // 候选树里真的删掉 menu 页的 wxml：模型面结论必须跟着变（候选树是唯一事实源）。
+  const removed = await coordinator.invokeTool({
+    ...ctx, tool: 'delete_files', args: { paths: [{ path: 'pages/menu/index.wxml' }] },
+  });
+  assert.strictEqual(removed.ok, true, JSON.stringify(removed));
+
+  const after = await coordinator.invokeTool({ ...ctx, tool: 'get_context', args: {} });
+  assert.strictEqual(after.ok, true, JSON.stringify(after));
+  const menu = after.data.targetPages.find((page) => page.id === 'menu');
+  assert.strictEqual(menu.enabled, false, '候选缺 pages/menu/index.wxml 时菜单页必须禁用：' + JSON.stringify(menu));
+  assert.ok(
+    menu.reasons.some((reason) => String(reason).includes('pages/menu/index.wxml')),
+    '必须给出缺页原因：' + JSON.stringify(menu.reasons),
+  );
+  assert.strictEqual(after.data.targetPages.filter((page) => page.enabled === true).length, 7, '其余 7 页仍可选');
+});
+
+/* ------------- t10-F1：字节预算先撞线时两出口（getCandidateView / get_diff）必须同口径 ------------- */
+
+test('t10-F1：字节预算先于文件数预算撞线时，getCandidateView 与 get_diff 的变更集必须逐项一致', async (t) => {
+  const { userDataDir } = setup(t);
+  const coordinator = createRunCoordinator({ userDataDir, checks: fakeChecks().registry });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '大文件预算',
+  });
+  const ctx = ctxOf(run);
+
+  // 40 个 ~24 KiB 组件（合计 ~960 KiB，必然先撞 diffMaxBytes=512 KiB）+ 3 个页面改动，文件数预算(64)还没到。
+  const body = 'x'.repeat(24 * 1024);
+  const changes = [];
+  for (let index = 0; index < 40; index += 1) {
+    changes.push({
+      path: 'components/big-' + String(index).padStart(2, '0') + '/index.js',
+      content: 'module.exports = "' + body + '";\n',
+    });
+  }
+  for (let index = 0; index < 3; index += 1) {
+    changes.push({ path: 'pages/menu/big' + index + '.wxml', content: '<view>' + index + '</view>\n' });
+  }
+  // write_files 单批上限 32 个文件，故分批写。
+  for (let start = 0; start < changes.length; start += 20) {
+    const batch = changes.slice(start, start + 20);
+    const written = await coordinator.invokeTool({ ...ctx, tool: 'write_files', args: { changes: batch } });
+    assert.strictEqual(written.ok, true, JSON.stringify(written));
+  }
+
+  const view = coordinator.getCandidateView(ctx);
+  const diff = await coordinator.invokeTool({ ...ctx, tool: 'get_diff', args: {} });
+  assert.strictEqual(diff.ok, true, JSON.stringify(diff));
+
+  const viewSeq = view.files.map((item) => item.path + ':' + item.status);
+  const diffSeq = diff.data.files.map((item) => item.path + ':' + item.status);
+  assert.deepStrictEqual(diffSeq, viewSeq, '两出口的变更集必须逐项相同（顺序也相同）：修复前 view 43 项 / diff 24 项');
+  // 字节预算生效：既不是全量 43 项，也不至于只剩页面（pages 3 项 + 若干 components）。
+  assert.ok(view.files.length >= 4 && view.files.length < 43, '字节预算必须生效：' + view.files.length);
+  assert.strictEqual(view.filesTruncated, true, '被截断必须如实回报');
+  assert.strictEqual(diff.meta.truncated, true);
+  assert.strictEqual(diff.data.filesTruncatedCount, view.filesTruncatedCount, '两出口回报的截断数必须一致');
+  assert.strictEqual(view.filesTruncatedCount, 43 - view.files.length);
+  // 三数自洽（选项 1 的口径）：模型面显式给截断前总数，视图侧同值可用 files.length + filesTruncatedCount 得到。
+  assert.strictEqual(diff.data.changedFileCount, 43, '截断前的变更总数必须如实给出（43 项）');
+  assert.strictEqual(
+    view.files.length + view.filesTruncatedCount,
+    diff.data.changedFileCount,
+    '视图（files + filesTruncatedCount）与模型面 changedFileCount 必须同一个数',
+  );
+  // counts 是全树事实，不因截断失真。
+  assert.strictEqual(diff.data.counts.added, 43, '全树变更数不因截断而少报：' + JSON.stringify(diff.data.counts));
+  // 页面改动优先占预算（pages/** 排序在前）。
+  assert.ok(viewSeq.slice(0, 3).every((entry) => entry.startsWith('pages/')), JSON.stringify(viewSeq.slice(0, 3)));
+  h.assertNoPathLeak(view, [userDataDir]);
+});

@@ -15,16 +15,23 @@ export default function LifecyclePanel({
   onReopen,
   onExport,
   onRefreshVerification,
+  onRefreshVersions,
+  onOpenProjectExport,
+  exportSupport = null,
 }) {
   const lifecycle = (state && state.lifecycle) || { last: null };
   const adopt = (state && state.adopt) || { status: 'NOT_RUN', data: null };
   const exportState = (state && state.export) || { status: 'NOT_RUN', note: '' };
   const verification = (state && state.verification) || { status: 'NOT_RUN', screenshots: [], note: '' };
+  const projectVersion = (state && state.projectVersion) || { status: 'NOT_RUN', currentVersionId: null, versionCount: 0, note: '' };
   const busyLifecycle = Boolean(state && state.busy && state.busy.lifecycle);
   const busyExport = Boolean(state && state.busy && state.busy.export);
   const busyVerification = Boolean(state && state.busy && state.busy.verification);
+  const busyVersions = Boolean(state && state.busy && state.busy.versions);
   const adopted = adopt.status === 'ADOPTED';
   const hasRun = Boolean(state && state.run && state.run.runId);
+  // 宿主导出执行器没接上（或 core 还没提供版本级导出）→ 显式 BLOCKED，绝不显示“已导出”
+  const hostExportBlocked = Boolean(exportSupport && exportSupport.available === false);
 
   return (
     <section className="ws-field" id="ws-lifecycle-panel" role="region" aria-label="撤销、重做、重开与导出">
@@ -68,10 +75,20 @@ export default function LifecyclePanel({
         </button>
         <button
           type="button"
+          id="ws-refresh-versions-button"
+          className="ws-button ws-button-ghost"
+          aria-label="刷新项目当前版本指针"
+          disabled={disabled || busyVersions}
+          onClick={() => { if (typeof onRefreshVersions === 'function') onRefreshVersions(); }}
+        >
+          {busyVersions ? '读取中…' : '刷新版本'}
+        </button>
+        <button
+          type="button"
           id="ws-export-button"
           className="ws-button"
           aria-label="导出候选（需先采用）"
-          disabled={disabled || busyExport || !adopted}
+          disabled={disabled || busyExport || !adopted || hostExportBlocked}
           onClick={() => { if (typeof onExport === 'function') onExport(); }}
         >
           {busyExport ? '核对中…' : '导出候选'}
@@ -87,6 +104,39 @@ export default function LifecyclePanel({
           {busyVerification ? '读取中…' : '读取微信截图'}
         </button>
       </div>
+
+      <p
+        className="ws-field-hint"
+        role="status"
+        aria-label="项目当前版本"
+        id="ws-project-version"
+        data-project-version-status={projectVersion.status}
+      >
+        项目当前版本：{projectVersion.currentVersionId || '无（MISSING）'}
+        {projectVersion.previousVersionId ? ` · 旧版本 ${projectVersion.previousVersionId}` : ''}
+        {` · 版本数 ${projectVersion.versionCount || 0}`}
+        {projectVersion.note ? `｜${projectVersion.note}` : ''}
+        <span>（指针只读自主进程 `agent:versions`，面板不另存一份）</span>
+      </p>
+
+      {hostExportBlocked ? (
+        <div className="ws-field-hint ws-field-hint-warn" role="note" aria-label="候选版本导出 BLOCKED" id="ws-export-blocked">
+          <span>
+            候选版本导出：BLOCKED｜{exportSupport && exportSupport.reason ? exportSupport.reason : '宿主未接导出执行器'}
+          </span>
+          {typeof onOpenProjectExport === 'function' ? (
+            <button
+              type="button"
+              id="ws-open-project-export-button"
+              className="ws-button ws-button-ghost"
+              aria-label="改用项目既有导出入口"
+              onClick={() => onOpenProjectExport()}
+            >
+              去项目的导出入口
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       {adopted ? null : (
         <p className="ws-field-hint" role="note" aria-label="导出禁用原因">

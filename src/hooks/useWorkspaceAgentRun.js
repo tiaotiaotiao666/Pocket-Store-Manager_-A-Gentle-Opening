@@ -38,6 +38,8 @@ export function useWorkspaceAgentRun({ projectId, facade = workspaceAgent, onExp
   useEffect(() => {
     if (!autoRefreshContext || !controller) return;
     controller.actions.refreshContext();
+    // 项目当前版本指针只读自 `agent:versions`（不复制版本状态），挂载时读一次
+    controller.actions.refreshVersions();
   }, [controller, autoRefreshContext]);
 
   return { state, actions: controller ? controller.actions : null, controller };

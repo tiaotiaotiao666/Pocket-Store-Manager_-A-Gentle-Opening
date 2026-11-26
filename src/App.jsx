@@ -149,6 +149,7 @@ import ImageReview from './components/build/ImageReview.jsx';
 import DeployStep from './components/build/DeployStep.jsx';
 import ImportDiffCard from './components/build/ImportDiffCard.jsx';
 import AgentIntakePanel from './components/agent/AgentIntakePanel.jsx';
+import WorkspacePanel from './components/agent/workspace/WorkspacePanel.jsx';
 import VisionImageUploader from './components/agent/VisionImageUploader.jsx';
 import ScreenReferencePanel from './components/screenRef/ScreenReferencePanel.jsx';
 import FrontendCandidatePanel from './components/screenRef/FrontendCandidatePanel.jsx';
@@ -183,6 +184,19 @@ const COMPOSER_PHASES = [PHASES.ONBOARDING, PHASES.STORE_INFO, PHASES.TEMPLATE_P
  * 只有这一处定义回退值，避免两条链路写入不同身份。
  */
 const DEFAULT_PREVIEW_APPID = 'wx3b1c04f63cf6cfd0';
+
+/**
+ * T4：工作区面板的导出**支持度**是宿主事实，不是面板自选。
+ *
+ * 核心（facade 的 24 个方法）里只有 `versions` 这类版本/证据读取，没有
+ * 「把 adopted 版本导出成可交付目录」的 IPC；Composer 导出链（exportProject）
+ * 导出的是项目组合计划，不是 agent-workspace 的 adopted 版本树。
+ * 因此面板如实标 BLOCKED，并把用户送到项目既有导出入口，绝不显示「已导出」。
+ */
+const WORKSPACE_EXPORT_SUPPORT = Object.freeze({
+  available: false,
+  reason: '核心未提供「按 adopted 版本导出」的入口（facade 只有 versions 等读取）；候选版本导出 BLOCKED，导出请走项目既有「部署与导出」',
+});
 
 function resolvePreviewAppId(project) {
   return String((project && project.appid) || '').trim() || DEFAULT_PREVIEW_APPID;
@@ -1290,10 +1304,40 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [phase, state.store.name]);
 
-  const panelCards = useMemo(
-    () => buildPanelCards(state, promptTips, imageBusy, previewViewModels.selected),
-    [state, promptTips, imageBusy, previewViewModels.selected],
-  );
+  // E1-D（T4）：工作区面板作为既有右栏的一张卡片挂上去，不另起第二套会话主链。
+  // 版本指针只读自 `agent:versions`（面板不复制 currentVersion），导出复用项目既有入口。
+  //
+  // 顺序要求：`handleWorkspaceOpenExport` 必须在 `panelCards` 之前定义。
+  // 曾经把它放在下面，导致 useMemo 依赖数组求值时访问未初始化的 const（TDZ
+  // `Cannot access 'handleWorkspaceOpenExport' before initialization`），整棵 React 树白屏。
+  // `test/e-all-workspace-ui.test.cjs` 里有一条静态顺序断言守着这个回归点。
+  const handleWorkspaceOpenExport = () => {
+    goToStage(PHASES.DEPLOY);
+    setNotice('已切到「部署与导出」：导出由项目既有入口真实执行；工作区面板不自称已导出（候选版本导出 BLOCKED）');
+  };
+
+  const panelCards = useMemo(() => {
+    const cards = buildPanelCards(state, promptTips, imageBusy, previewViewModels.selected);
+    const workspaceProjectId = state.project.activeId || '';
+    if (!workspaceProjectId) return cards;
+    return [
+      ...cards,
+      {
+        id: 'workspace-agent',
+        type: 'node',
+        icon: 'image',
+        title: '参考图改源码（工作区）',
+        body: '选目标页 → 传参考图并同意 → 写设想 → 运行/取消 → 看候选 diff 与四项检查 → 提交/采用',
+        node: (
+          <WorkspacePanel
+            projectId={workspaceProjectId}
+            exportSupport={WORKSPACE_EXPORT_SUPPORT}
+            onOpenProjectExport={handleWorkspaceOpenExport}
+          />
+        ),
+      },
+    ];
+  }, [state, promptTips, imageBusy, previewViewModels.selected, handleWorkspaceOpenExport]);
 
   const refreshProjectList = async () => {
     const service = projectServiceRef.current;

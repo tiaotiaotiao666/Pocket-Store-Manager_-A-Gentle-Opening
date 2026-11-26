@@ -59,6 +59,17 @@ export default function TargetPageField({ pages, value = null, disabled = false,
       {note ? (
         <p className="ws-field-hint" role="note" aria-label="页面事实来源说明">{note}</p>
       ) : null}
+      {pages && pages.blockedNote ? (
+        <p
+          className="ws-field-hint ws-field-hint-warn"
+          role="note"
+          aria-label="目标页全部被平台禁用"
+          id="ws-target-page-blocked"
+          data-all-disabled="true"
+        >
+          {pages.blockedNote}
+        </p>
+      ) : null}
     </section>
   );
 }

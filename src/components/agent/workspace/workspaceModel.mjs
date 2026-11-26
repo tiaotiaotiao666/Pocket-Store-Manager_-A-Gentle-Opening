@@ -272,10 +272,22 @@ export function normalizeERoundTargetPages(raw) {
       reason,
     });
   });
+  const allDisabled = !pages.some((page) => page.enabled);
+  const blockedReasons = readStringList(
+    pages.find((page) => page.allowedInRound && !page.enabled)
+      ? (byId.get(WS_E_ROUND_ALLOWED_TARGET_PAGES[0]) || {}).reasons
+      : null,
+  );
   return Object.freeze({
     pages: Object.freeze(pages),
     rejected: Object.freeze(rejected),
     factsLoaded,
+    allDisabled,
+    // 全部页面都被平台禁用时的**如实说明**：这是平台事实（例如 getContext 没带候选树），
+    // UI 不替平台盖章去放开菜单页，只把平台给的原因原样说清楚。
+    blockedNote: allDisabled
+      ? `目标页全部被平台禁用（BLOCKED）：平台 getContext 返回的 8 页 enabled 都是 false${blockedReasons.length ? `，首个原因：${blockedReasons[0]}` : ''}；UI 不替平台放开菜单页，需平台提供候选树事实`
+      : '',
     note: factsLoaded
       ? '页面事实来自平台 getContext；本轮只开放菜单页。'
       : '尚未读到平台页面事实（getContext 未返回）：按本轮策略先开放菜单页，平台仍会在运行时复核。',

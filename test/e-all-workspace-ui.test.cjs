@@ -1086,3 +1086,65 @@ test('状态机覆盖关键 facade 链路（run/continue/candidate/attempt/submi
   // 不允许出现“自己写盘 / 自己建目录 / 自己读文件”的痕迹
   assert.doesNotMatch(source, /readFileSync|writeFileSync|mkdirSync/, '前端状态机不得读写文件系统');
 });
+
+/* ------------------------------------------------------------------ */
+/* 5. App 级集成（T4）：挂载在既有右栏、不另起会话主链、无 TDZ 白屏    */
+/* ------------------------------------------------------------------ */
+
+const APP_FILE = path.join(REPO, 'src', 'App.jsx');
+
+test('App 集成：工作区面板挂进既有右栏卡片，不另起第二套会话主链', () => {
+  const source = fs.readFileSync(APP_FILE, 'utf8');
+  assert.match(source, /import WorkspacePanel from '\.\/components\/agent\/workspace\/WorkspacePanel\.jsx'/, 'App 必须直接挂 WorkspacePanel');
+  // 必须作为既有 panelCards 的一张卡片（node 槽）出现，而不是另建右栏
+  assert.match(source, /id: 'workspace-agent'/, '工作区面板要作为既有右栏卡片出现');
+  assert.match(source, /node: \(\s*<WorkspacePanel/, '卡片要用既有 node 槽渲染面板');
+  // 版本指针只读自 agent:versions（state.project.activeId 决定当前项目），不复制版本状态
+  assert.match(source, /const workspaceProjectId = state\.project\.activeId \|\| '';/, 'projectId 必须来自既有项目状态');
+  assert.match(source, /exportSupport=\{WORKSPACE_EXPORT_SUPPORT\}/, '导出支持度必须是宿主事实');
+  assert.match(source, /onOpenProjectExport=\{handleWorkspaceOpenExport\}/, '导出入口必须复用项目既有入口');
+  assert.match(source, /核心未提供「按 adopted 版本导出」的入口/, '导出 BLOCKED 理由必须写在源码里（不伪造已导出）');
+  // 不能出现第二套会话 store / 第二个 reducer 承载工作区会话
+  assert.doesNotMatch(source, /createWorkspaceAgentRun|useWorkspaceAgentRun/, 'App 不得自己造第二套工作区状态机（只经面板）');
+});
+
+test('App 集成：panelCards 依赖的 handleWorkspaceOpenExport 必须先定义（防 TDZ 白屏回归）', () => {
+  const source = fs.readFileSync(APP_FILE, 'utf8');
+  const panelCardsAt = source.indexOf('const panelCards = useMemo(');
+  const handlerAt = source.indexOf('const handleWorkspaceOpenExport =');
+  assert.ok(panelCardsAt > 0, 'App 里必须存在 panelCards 的 useMemo');
+  assert.ok(handlerAt > 0, 'App 里必须存在 handleWorkspaceOpenExport');
+  assert.ok(
+    handlerAt < panelCardsAt,
+    'handleWorkspaceOpenExport 必须在 panelCards 之前定义：否则 useMemo 依赖数组求值会命中 TDZ（白屏）',
+  );
+  // 依赖数组里出现的标识符，如果在本文件里是 `const X = ` 定义的，就必须先定义再使用
+  const block = source.slice(panelCardsAt, source.indexOf('\n\n', source.indexOf('}, [', panelCardsAt)));
+  const depsMatch = block.match(/\}, \[([^\]]*)\]\)/);
+  assert.ok(depsMatch, 'panelCards 必须有依赖数组');
+  const deps = depsMatch[1].split(',').map((item) => item.trim()).filter(Boolean);
+  for (const dep of deps) {
+    const declared = source.indexOf(`const ${dep} = `);
+    const declaredFn = source.indexOf(`function ${dep}(`);
+    const at = declared >= 0 ? declared : declaredFn;
+    if (at < 0) continue; // props / 解构变量 / import：不在这里判定
+    assert.ok(at < panelCardsAt, `依赖 ${dep} 在 panelCards 之后才定义 → useMemo 依赖求值会 TDZ 白屏`);
+  }
+});
+
+test('App 集成：工作区卡片 + 面板在 react-dom/server 下能真渲染（不抛错、文案可见）', async () => {
+  const { model } = await loadModules();
+  const html = renderPanel({ projectId: 'proj-app', facade: createFakeFacade().bridge, autoRefreshContext: false });
+  assert.match(html, /ws-workspace-panel/);
+  // 面板自身的如实口径：导出 BLOCKED 与项目版本指针都在
+  assert.match(html, /ws-project-version/);
+  assert.match(html, /项目当前版本/);
+  const withSupport = renderView({
+    state: buildState(model, {}),
+    actions: {},
+    exportSupport: { available: false, reason: '核心未提供「按 adopted 版本导出」的入口' },
+    onOpenProjectExport: () => {},
+  });
+  assert.match(withSupport, /候选版本导出：BLOCKED/);
+  assert.match(withSupport, /去项目的导出入口/);
+});

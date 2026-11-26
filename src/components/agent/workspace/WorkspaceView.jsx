@@ -25,7 +25,14 @@ const RUN_STATE_LABELS = Object.freeze({
   failed: '失败',
 });
 
-export default function WorkspaceView({ state, actions, className = '', title = '参考图改源码（Workspace Agent）' }) {
+export default function WorkspaceView({
+  state,
+  actions,
+  className = '',
+  title = '参考图改源码（Workspace Agent）',
+  exportSupport = null,
+  onOpenProjectExport = null,
+}) {
   const safeState = state || {};
   const safeActions = actions || {};
   const run = safeState.run || null;
@@ -108,6 +115,9 @@ export default function WorkspaceView({ state, actions, className = '', title = 
         onReopen={safeActions.reopen}
         onExport={safeActions.exportCandidate}
         onRefreshVerification={safeActions.refreshVerification}
+        onRefreshVersions={safeActions.refreshVersions}
+        onOpenProjectExport={onOpenProjectExport}
+        exportSupport={exportSupport}
       />
 
       {Array.isArray(safeState.turns) && safeState.turns.length > 0 ? (

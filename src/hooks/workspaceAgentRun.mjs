@@ -78,7 +78,17 @@ function initialState(projectId, bridgeAvailable) {
       lifecycle: false,
       export: false,
       verification: false,
+      versions: false,
     }),
+    projectVersion: {
+      status: 'NOT_RUN',
+      currentVersionId: null,
+      previousVersionId: null,
+      versionCount: 0,
+      versions: [],
+      note: '',
+      at: null,
+    },
     progress: { steps: [], hiddenCount: 0 },
     candidate: null,
     candidateStatus: 'NOT_RUN',
@@ -561,6 +571,58 @@ export function createWorkspaceAgentRun(options = {}) {
     return envelope;
   }
 
+  /**
+   * 读**项目当前版本指针**（`agent:versions`，已在 facade 的 24 个方法里）。
+   *
+   * 为什么单独抽出来：面板不自己记版本状态（不复制 `currentVersion`），
+   * 只把主进程认定的指针与既有版本列表读回来显示；undo/redo/reopen 之后也靠它刷新。
+   */
+  async function refreshVersions() {
+    if (state.busy.versions) return null;
+    if (!guardBridge()) return null;
+    setBusy('versions', true);
+    const envelope = await facade.versions({ projectId });
+    setBusy('versions', false);
+    if (!envelope || envelope.ok !== true) {
+      const described = describeFailure(envelope);
+      setState({
+        projectVersion: {
+          ...state.projectVersion,
+          status: 'FAILED',
+          note: `${described.code || '读取失败'}：${described.message}`,
+          at: now(),
+        },
+      });
+      setError(envelope);
+      return envelope;
+    }
+    const data = envelope.data || {};
+    const listed = Array.isArray(data.versions) ? data.versions : [];
+    const versions = listed
+      .filter((entry) => entry && typeof entry.versionId === 'string')
+      .slice(0, 20)
+      .map((entry) => ({
+        versionId: entry.versionId,
+        parentVersionId: typeof entry.parentVersionId === 'string' ? entry.parentVersionId : null,
+        isCurrent: entry.isCurrent === true,
+        treeDigest: typeof entry.treeDigest === 'string' ? entry.treeDigest : null,
+        fileCount: Number.isInteger(entry.fileCount) ? entry.fileCount : null,
+      }));
+    const currentVersionId = typeof data.currentVersionId === 'string' ? data.currentVersionId : null;
+    setState({
+      projectVersion: {
+        status: currentVersionId ? 'READY' : 'MISSING',
+        currentVersionId,
+        previousVersionId: typeof data.previousVersionId === 'string' ? data.previousVersionId : null,
+        versionCount: versions.length,
+        versions,
+        note: currentVersionId ? '' : '项目还没有任何版本（MISSING）：先跑一次候选并采用',
+        at: now(),
+      },
+    });
+    return envelope;
+  }
+
   function recordGuardRejection(reason) {
     setState({
       candidateGuards: {
@@ -758,6 +820,7 @@ export function createWorkspaceAgentRun(options = {}) {
     pushNotice('adopted', `已采用：当前版本 ${adoption.currentVersionId || '未知'}（旧版本 ${adoption.previousVersionId || '无'}）`);
     await refreshAttempt();
     await refreshCandidate();
+    await refreshVersions();
     return envelope;
   }
 
@@ -798,6 +861,8 @@ export function createWorkspaceAgentRun(options = {}) {
     });
     pushNotice('lifecycle', `${LIFECYCLE_LABELS[action]}完成：当前版本 ${typeof data.currentVersionId === 'string' ? data.currentVersionId : '未知'}`);
     if (state.run && state.run.runId) await refreshCandidate();
+    // 版本指针以主进程为准：撤销/重做/重开后重新读一次，面板不自己算
+    await refreshVersions();
     return envelope;
   }
 
@@ -946,6 +1011,7 @@ export function createWorkspaceAgentRun(options = {}) {
     cancel,
     refreshCandidate,
     refreshAttempt,
+    refreshVersions,
     submit,
     confirmPartial,
     adopt,

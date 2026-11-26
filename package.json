@@ -19,6 +19,7 @@
     "agent:type": "node scripts/agent-debug.cjs type",
     "agent:verify": "node scripts/agent-debug.cjs verify",
     "agent:smoke": "node scripts/agent-smoke.cjs",
+    "workspace:ui:verify": "node scripts/workspace-ui-verify.cjs",
     "app:assistant:smoke": "node scripts/app-assistant-smoke.cjs",
     "agent:run:smoke": "node scripts/agent-run-smoke.cjs",
     "build": "vite build",

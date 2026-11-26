@@ -118,6 +118,19 @@ function waitForFrontendPanel(windowId, timeoutMs) {
 }
 
 /**
+ * 挑一张**名称唯一**的项目卡片。
+ *
+ * 工作台允许重名项目（本机就有两个「朝花里」）；同名按钮在 UIA 里无法证明唯一，
+ * 直接点名会 AMBIGUOUS_TARGET。这里只用「只出现一次」的卡片，都没有就如实跳过。
+ */
+function pickUniqueProjectCard(snap) {
+  const cards = snap.nodes.filter((node) => node.name && node.name.startsWith('打开项目：'));
+  const counts = new Map();
+  for (const card of cards) counts.set(card.name, (counts.get(card.name) || 0) + 1);
+  return { card: cards.find((card) => counts.get(card.name) === 1) || null, all: cards.map((card) => card.name) };
+}
+
+/**
  * P4 UIA 断言：候选前端主链的控件必须能被无障碍树读到。
  *
  * 该面板挂在「开店资料」阶段。工作台里如果有项目卡片，就打开第一个项目再看；
@@ -128,9 +141,19 @@ function assertFrontendPanel(win, waitTimeoutMs) {
   let snap = snapshot({ windowId: win.id });
   let openedProject = false;
   if (!hasText(snap, '识别并生成候选方案')) {
-    const card = snap.nodes.find((node) => node.name && node.name.startsWith('打开项目：'));
-    if (!card) return { visible: false, reason: '工作台里没有可打开的项目' };
-    clickByQuery(win.id, card.name);
+    const picked = pickUniqueProjectCard(snap);
+    const card = picked.card;
+    if (!card) {
+      return {
+        visible: false,
+        reason: picked.all.length
+          ? `项目卡片重名，无法在 UIA 里唯一定位：${picked.all.join('、')}`
+          : '工作台里没有可打开的项目',
+      };
+    }
+    // 项目卡片在无障碍树里可能出现同名包装 + 内层按钮两层：直接点快照里那一层的 ref，
+    // 不要用名称再查一次（同名会 AMBIGUOUS_TARGET）。
+    clickByQuery(win.id, card.ref);
     openedProject = true;
     // 「我的项目」在侧边栏始终存在，不能拿它当出现信号：只等面板本身。
     snap = waitForFrontendPanel(win.id, Math.min(waitTimeoutMs, 8000)) || snapshot({ windowId: win.id });
@@ -158,6 +181,71 @@ function assertFrontendPanel(win, waitTimeoutMs) {
   return { visible, reason };
 }
 
+/**
+ * E1-D（T4）UIA 断言：工作区面板（参考图改源码）必须能被无障碍树读到。
+ *
+ * 面板挂在既有右栏「项目信息」卡片里：先打开一个项目，再切「项目信息」。
+ * 面板本身不可见（没有项目/不在项目页）就如实标 NOT_VISIBLE，不伪造通过；
+ * 详细逐控件断言由 `npm run workspace:ui:verify`（scripts/workspace-ui-verify.cjs）负责。
+ */
+const WORKSPACE_PANEL_TEXTS = [
+  '参考图改源码',
+  '目标页面（一次只改一个页面）',
+  '设想内容',
+  '运行一次',
+  '候选视图',
+  '项目当前版本',
+  '读取真实微信验证截图',
+];
+
+function assertWorkspacePanel(win, waitTimeoutMs) {
+  let snap = snapshot({ windowId: win.id });
+  let openedProject = false;
+  let switchedTab = false;
+
+  if (!hasText(snap, '参考图改源码')) {
+    const card = pickUniqueProjectCard(snap).card;
+    if (card) {
+      clickByQuery(win.id, card.ref);
+      openedProject = true;
+      const deadline = Date.now() + Math.min(waitTimeoutMs, 12000);
+      while (Date.now() < deadline && !hasText(snap, '参考图改源码')) {
+        sleep(400);
+        snap = snapshot({ windowId: win.id });
+      }
+    }
+  }
+  if (!hasText(snap, '参考图改源码') && hasText(snap, '项目信息')) {
+    const tab = snap.nodes.find((node) => node.name === '项目信息');
+    clickByQuery(win.id, tab ? tab.ref : '项目信息');
+    switchedTab = true;
+    const deadline = Date.now() + Math.min(waitTimeoutMs, 10000);
+    while (Date.now() < deadline && !hasText(snap, '参考图改源码')) {
+      sleep(400);
+      snap = snapshot({ windowId: win.id });
+    }
+  }
+
+  let visible = false;
+  let reason = '';
+  if (hasText(snap, '参考图改源码')) {
+    assertSnap(snap, WORKSPACE_PANEL_TEXTS, '工作区面板关键控件');
+    visible = true;
+  } else {
+    reason = '无障碍树里没有「参考图改源码」面板（没有打开项目或不在项目页）';
+  }
+
+  if (openedProject) {
+    try {
+      clickByQuery(win.id, '我的项目：打开工作台');
+      waitForWorkbench(win.id, waitTimeoutMs);
+    } catch (error) {
+      line(`  ! 从项目页返回工作台失败：${error.message}`);
+    }
+  }
+  return { visible, reason, switchedTab };
+}
+
 function main(argv) {
   const flags = parseArgs(argv);
   if (flags.help) {
@@ -175,15 +263,15 @@ function main(argv) {
   if (accessibilityState !== 'granted') {
     throw new AgentDesktopError(`无障碍权限不可用：${accessibilityState || 'unknown'}`, { code: 'PERMISSION' });
   }
-  line(`[1/7] agent-desktop ${status.version || ''} | 平台 ${status.platform} | 无障碍权限 granted`);
+  line(`[1/8] agent-desktop ${status.version || ''} | 平台 ${status.platform} | 无障碍权限 granted`);
 
   record('window');
   const win = findWindow(flags.windowId);
-  line(`[2/7] 窗口 ${win.id} | ${win.app_name} | ${win.title} | accessible=${win.accessible}`);
+  line(`[2/8] 窗口 ${win.id} | ${win.app_name} | ${win.title} | accessible=${win.accessible}`);
 
   record('snapshot');
   let snap = snapshot({ windowId: win.id, timeoutMs: flags.timeoutMs || undefined });
-  line(`[3/7] 初始快照 ${snap.snapshotId} | refs=${snap.refCount} | ${elapsedSinceLast()}ms`);
+  line(`[3/8] 初始快照 ${snap.snapshotId} | refs=${snap.refCount} | ${elapsedSinceLast()}ms`);
 
   if (hasText(snap, '模型与 API')) {
     line('  检测到当前停在设置页，先点击「返回项目」。');
@@ -197,11 +285,11 @@ function main(argv) {
 
   record('open-settings');
   const { target } = clickByQuery(win.id, '设置与自检');
-  line(`[4/7] 点击「设置与自检」→ ${target.ref}（语义 Click 已投递）`);
+  line(`[4/8] 点击「设置与自检」→ ${target.ref}（语义 Click 已投递）`);
 
   record('settings-verify');
   const settings = waitForText(win.id, '模型与 API', { timeoutMs: waitTimeoutMs });
-  line(`[5/7] 复查设置页 ${settings.snapshotId} | refs=${settings.refCount} | ${elapsedSinceLast()}ms`);
+  line(`[5/8] 复查设置页 ${settings.snapshotId} | refs=${settings.refCount} | ${elapsedSinceLast()}ms`);
   assertSnap(settings, SETTINGS_TEXTS, '设置页');
 
   record('back');
@@ -210,12 +298,20 @@ function main(argv) {
   assertSnap(back, WORKBENCH_TEXTS, '返回后的项目工作台');
 
   record('frontend-panel');
-  line(`[6/7] 最终快照 ${back.snapshotId} | refs=${back.refCount} | ${elapsedSinceLast()}ms`);
+  line(`[6/8] 最终快照 ${back.snapshotId} | refs=${back.refCount} | ${elapsedSinceLast()}ms`);
   const frontend = assertFrontendPanel(win, waitTimeoutMs);
   if (frontend.visible) {
-    line('[7/7] 两分区与候选前端主链控件已通过 UIA 断言（识别/补充要求/目标页面）');
+    line('[7/8] 两分区与候选前端主链控件已通过 UIA 断言（识别/补充要求/目标页面）');
   } else {
-    line(`[7/7] 候选前端主链 NOT_VISIBLE：${frontend.reason}（未在「开店资料」阶段，未伪造断言）`);
+    line(`[7/8] 候选前端主链 NOT_VISIBLE：${frontend.reason}（未在「开店资料」阶段，未伪造断言）`);
+  }
+
+  record('workspace-panel');
+  const workspace = assertWorkspacePanel(win, waitTimeoutMs);
+  if (workspace.visible) {
+    line('[8/8] 工作区面板（参考图改源码）关键控件已通过 UIA 断言');
+  } else {
+    line(`[8/8] 工作区面板 NOT_VISIBLE：${workspace.reason}（未伪造断言）`);
   }
 
   line('');

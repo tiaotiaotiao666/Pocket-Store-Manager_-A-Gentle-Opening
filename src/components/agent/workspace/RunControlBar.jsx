@@ -3,12 +3,13 @@
  *
  * 禁用必须**带原因文字**（不是只置灰）：
  * - 桥缺失（AGENT_RUNTIME_TOOL_MISSING）；
- * - 设想为空、参考图 BLOCKED、选了图但未勾选 consent；
+ * - 设想为空；参考图 BLOCKED / **选了图但没有项目资产 assetId**（UI_IMAGE_ASSET_REQUIRED，
+ *   E-F1：这时禁止运行，且没有“确认纯文本运行”的绕过口子）；有 assetId 但未勾选 consent；
  * - `turnBudget.inFlight=true` → 继续/提交/采用都不可发（AGENT_ATTEMPT_BUSY）；
  * - `turnBudget.turnLimitReached=true` → 继续回合禁用（AGENT_TURN_LIMIT）。
  */
 
-import { describeReferenceImage } from './workspaceModel.mjs';
+import { WS_IMAGE_NOT_BOUND_RUN_TEXT, WS_UI_ERROR_CODES, describeReferenceImage } from './workspaceModel.mjs';
 
 export default function RunControlBar({
   state,
@@ -27,11 +28,23 @@ export default function RunControlBar({
   const budget = (state && state.turnBudget) || { inFlight: false, turnLimitReached: false, text: '' };
   const hasRun = Boolean(state && state.run && state.run.runId);
 
+  const imageAssetId = image && typeof image.assetId === 'string' ? image.assetId : '';
+  // 类型/大小不合格（AGENT_IMAGE_INVALID）与“没绑定项目资产”（UI_IMAGE_ASSET_REQUIRED）是两回事，原因要分开写。
+  const imageInvalid = Boolean(image)
+    && imageState.state === 'BLOCKED'
+    && image.code !== WS_UI_ERROR_CODES.imageAssetRequired;
+  const imageUnbound = Boolean(image) && !imageAssetId && !imageInvalid;
+
   const runBlockers = [];
   if (bridgeMissing) runBlockers.push('桥不可用（AGENT_RUNTIME_TOOL_MISSING）');
   if (!utterance) runBlockers.push('设想为空（BLOCKED）');
-  if (image && imageState.state === 'BLOCKED') runBlockers.push('参考图不合格（BLOCKED）');
-  if (image && !consentGranted) runBlockers.push('未勾选同意把参考图发给模型（BLOCKED）');
+  if (imageInvalid) {
+    runBlockers.push(`参考图不可用（${image.code || WS_UI_ERROR_CODES.imageBlocked}）：${image.reason || imageState.text}`);
+  } else if (imageUnbound) {
+    // E-F1：硬禁用 —— 没有 assetId 就发不出图，也不许悄悄改成纯文本（没有确认绕过的口子）。
+    runBlockers.push(`参考图未绑定项目资产（${WS_UI_ERROR_CODES.imageAssetRequired}）：${WS_IMAGE_NOT_BOUND_RUN_TEXT}`);
+  }
+  if (imageAssetId && !consentGranted) runBlockers.push('未勾选同意把参考图发给模型（BLOCKED）');
 
   const runDisabled = disabled || busyRun || runBlockers.length > 0;
   const cancelDisabled = disabled || busyCancel || !hasRun;

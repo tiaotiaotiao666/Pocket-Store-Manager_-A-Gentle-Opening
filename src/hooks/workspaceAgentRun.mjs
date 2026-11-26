@@ -19,8 +19,14 @@ import {
   WS_VERIFICATION_EMPTY_TEXT,
   WS_EXPORT_HOST_MISSING_TEXT,
   WS_EXPORT_NOT_ADOPTED_TEXT,
+  WS_IMAGE_ASSET_REQUIRED_TEXT,
+  WS_IMAGE_DESKTOP_REQUIRED_TEXT,
+  WS_IMAGE_NOT_BOUND_RUN_TEXT,
+  WS_IMAGE_PICK_FAILED_TEXT,
+  WS_IMAGE_NOT_RUN_NOTICE,
   appendWorkspaceProgress,
   describeFailure,
+  describeReferenceImage,
   evaluateCandidateAcceptance,
   formatBytes,
   normalizeCandidateView,
@@ -28,6 +34,7 @@ import {
   normalizeTurnBudget,
   pickERoundTargetPage,
   selectCandidateRejectionText,
+  shortAssetId,
   windowWorkspaceProgress,
 } from '../components/agent/workspace/workspaceModel.mjs';
 
@@ -81,6 +88,7 @@ function initialState(projectId, bridgeAvailable) {
       verification: false,
       versions: false,
       exportBinding: false,
+      image: false,
     }),
     projectVersion: {
       status: 'NOT_RUN',
@@ -136,6 +144,9 @@ export function createWorkspaceAgentRun(options = {}) {
   const projectId = typeof opts.projectId === 'string' ? opts.projectId : '';
   const now = typeof opts.now === 'function' ? opts.now : () => new Date().toISOString();
   const onExport = typeof opts.onExport === 'function' ? opts.onExport : null;
+  // T20：桌面资产链（pickImages → attachImages → assetId）由 App 以 factory 注入，
+  // 面板/hook 自己不碰 window.smartStore、不碰 Electron。
+  const pickImageAsset = typeof opts.pickReferenceImage === 'function' ? opts.pickReferenceImage : null;
   const bridgeAvailable = Boolean(facade)
     && (facade.bridgeAvailable === undefined ? true : facade.bridgeAvailable !== false);
 
@@ -246,8 +257,9 @@ export function createWorkspaceAgentRun(options = {}) {
 
   /**
    * 选参考图：只做**本地校验 + 预览**（不上送、不落盘）。
-   * 真正的 assetId 由既有附件链登记（`facade.addImageAsset`，需要既有 run），
-   * 本方法也接受外部已登记好的 `assetId`。
+   * 真正的 assetId 只能来自桌面既有资产链（`pickReferenceImage` → App 注入的
+   * pickImages → attachImages → assetId）。没有 assetId 的图一律 READY 不了，
+   * `run()` 也会再拦一次（E-F1：不许静默降级为纯文本）。
    */
   function selectReferenceImage(file) {
     if (!file || typeof file !== 'object') {
@@ -268,20 +280,29 @@ export function createWorkspaceAgentRun(options = {}) {
     };
     let image;
     if (mime && !WS_LIMITS.imageMimeTypes.includes(mime)) {
-      image = { ...base, state: 'BLOCKED', reason: `只接受 ${WS_LIMITS.imageMimeTypes.join('/')}（当前 ${mime}）：视觉分析 BLOCKED` };
+      image = {
+        ...base,
+        state: 'BLOCKED',
+        code: WS_UI_ERROR_CODES.imageBlocked,
+        reason: `只接受 ${WS_LIMITS.imageMimeTypes.join('/')}（当前 ${mime}）：视觉分析 BLOCKED`,
+      };
     } else if (Number.isFinite(bytes) && bytes > WS_LIMITS.maxReferenceImageBytes) {
       image = {
         ...base,
         state: 'BLOCKED',
+        code: WS_UI_ERROR_CODES.imageBlocked,
         reason: `参考图 ${formatBytes(bytes)} 超过 ${formatBytes(WS_LIMITS.maxReferenceImageBytes)} 上限：视觉分析 BLOCKED`,
       };
+    } else if (!base.assetId) {
+      // T20：只有本地 File 预览、没有资产 id 时**不许** READY（否则就是静默降级为纯文本）
+      image = { ...base, state: 'BLOCKED', code: WS_UI_ERROR_CODES.imageAssetRequired, reason: WS_IMAGE_ASSET_REQUIRED_TEXT };
     } else {
-      image = { ...base, state: 'READY', reason: '' };
+      image = { ...base, state: 'READY', code: null, reason: '' };
     }
-    setState({ image, consent: { granted: state.consent.granted, required: true } });
+    setState({ image, consent: { granted: state.consent.granted, required: Boolean(image.assetId) } });
     if (image.state === 'BLOCKED') {
-      setError({ code: WS_UI_ERROR_CODES.imageBlocked, message: image.reason });
-      return { ok: false, reason: 'blocked', image };
+      setError({ code: image.code || WS_UI_ERROR_CODES.imageBlocked, message: image.reason });
+      return { ok: false, reason: image.code === WS_UI_ERROR_CODES.imageAssetRequired ? 'asset-required' : 'blocked', image };
     }
     setError(null);
     return { ok: true, image };
@@ -295,7 +316,7 @@ export function createWorkspaceAgentRun(options = {}) {
   /** 外部附件链登记好的受控资产（如 T2 的 attachments 线）可直接绑上。 */
   function attachReferenceAsset(assetId, extra = {}) {
     if (typeof assetId !== 'string' || !assetId) {
-      setError({ code: WS_UI_ERROR_CODES.imageBlocked, message: 'assetId 必须是既有资产 id（不是路径/base64）' });
+      setError({ code: WS_UI_ERROR_CODES.imageAssetRequired, message: 'assetId 必须是既有资产 id（不是路径/base64）' });
       return { ok: false };
     }
     const image = {
@@ -307,6 +328,88 @@ export function createWorkspaceAgentRun(options = {}) {
     };
     setState({ image, consent: { granted: state.consent.granted, required: true } });
     return { ok: true, image };
+  }
+
+  /**
+   * T20：走**既有资产链**选参考图。
+   *
+   * 桌面模式由 App 注入 `pickReferenceImage`（内部是
+   * `projectService.pickImages(1)` → `attachImages(projectId,[token])` → `assets[0].assetId`
+   * → `readAsset` 回读预览），本函数只负责把它落成显式状态：
+   * - 成功 → `selectReferenceImage({name,bytes,mime,assetId})`，状态 READY 且带资产短引用；
+   * - 用户取消 → 保持现状（旧图有 assetId 仍是 READY；旧图没 assetId 仍是 BLOCKED）；
+   * - 失败/浏览器模式 → BLOCKED + 明确原因，绝不假装 READY，也不静默降级为纯文本。
+   */
+  async function pickReferenceImage() {
+    if (state.busy.image) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (!pickImageAsset) {
+      const reason = WS_IMAGE_DESKTOP_REQUIRED_TEXT;
+      setState({
+        image: state.image
+          ? { ...state.image, state: 'BLOCKED', code: WS_UI_ERROR_CODES.imageAssetRequired, reason }
+          : {
+            name: '参考图',
+            bytes: 0,
+            mime: '',
+            previewUrl: '',
+            assetId: null,
+            selectedAt: now(),
+            state: 'BLOCKED',
+            code: WS_UI_ERROR_CODES.imageAssetRequired,
+            reason,
+          },
+        consent: { granted: state.consent.granted, required: false },
+      });
+      setError({ code: WS_UI_ERROR_CODES.imageAssetRequired, message: reason });
+      return { ok: false, reason: 'desktop-required' };
+    }
+    setBusy('image', true);
+    let result = null;
+    try {
+      result = await pickImageAsset({ projectId });
+    } finally {
+      setBusy('image', false);
+    }
+    if (!result || result.ok !== true) {
+      if (result && result.cancelled === true) {
+        // 用户取消：保持现状（不把旧图升级成 READY，也不清空已登记资产）
+        return { ok: false, cancelled: true };
+      }
+      const message = (result && result.message) || WS_IMAGE_PICK_FAILED_TEXT;
+      const keepAsset = Boolean(state.image && state.image.assetId);
+      setState({
+        image: keepAsset
+          ? state.image
+          : {
+            name: (result && result.name) || '参考图',
+            bytes: 0,
+            mime: '',
+            previewUrl: '',
+            assetId: null,
+            selectedAt: now(),
+            state: 'BLOCKED',
+            code: WS_UI_ERROR_CODES.imageAssetRequired,
+            reason: message,
+          },
+        consent: { granted: state.consent.granted, required: keepAsset },
+      });
+      setError({ code: WS_UI_ERROR_CODES.imageAssetRequired, message });
+      return { ok: false, reason: (result && result.reason) || 'pick-failed' };
+    }
+    const asset = (result && result.asset) || {};
+    const applied = selectReferenceImage({
+      name: asset.name,
+      bytes: asset.bytes,
+      mime: asset.mime,
+      assetId: asset.assetId,
+      previewUrl: typeof result.previewUrl === 'string' ? result.previewUrl : '',
+    });
+    if (applied && applied.ok) {
+      pushNotice('image-asset', `参考图已绑定项目资产（${shortAssetId(asset.assetId)}），平台只认这个 assetId`);
+    }
+    return applied;
   }
 
   /* ---------------------------------------------------------------- */
@@ -388,22 +491,40 @@ export function createWorkspaceAgentRun(options = {}) {
       setError({ code: WS_UI_ERROR_CODES.utteranceRequired, message: '设想为空：先写一句“想怎么改”，空白设想不发起模型调用' });
       return null;
     }
-    if (state.image && state.image.state === 'BLOCKED') {
-      setError({ code: WS_UI_ERROR_CODES.imageBlocked, message: state.image.reason || '参考图不可用（BLOCKED）' });
-      return null;
-    }
-    if (state.image && !state.consent.granted) {
-      setError({
-        code: WS_UI_ERROR_CODES.consentRequired,
-        message: '已选参考图但未勾选同意：不允许把图发给模型（UI_CONSENT_REQUIRED）',
-      });
-      return null;
+    // T20/E-F1：已选参考图但没拿到项目资产 assetId → **一律拦下**（不再「界面 READY、实际发纯文本」）。
+    // 这里没有「确认本轮纯文本运行」这类绕过口子：要跑纯文本，先「移除已选参考图」，
+    // 那时 `image=null`，视觉分析如实标 NOT_RUN（见下方 notice）。
+    if (state.image) {
+      const assetId = typeof state.image.assetId === 'string' ? state.image.assetId : '';
+      const blocked = state.image.state === 'BLOCKED';
+      const assetReason = !assetId && (!blocked || state.image.code === WS_UI_ERROR_CODES.imageAssetRequired);
+      if (blocked || !assetId) {
+        setError({
+          code: assetReason
+            ? WS_UI_ERROR_CODES.imageAssetRequired
+            : (state.image.code || WS_UI_ERROR_CODES.imageBlocked),
+          message: assetReason
+            ? WS_IMAGE_NOT_BOUND_RUN_TEXT
+            : (state.image.reason || '参考图不可用（BLOCKED）'),
+        });
+        return null;
+      }
+      if (!state.consent.granted) {
+        setError({
+          code: WS_UI_ERROR_CODES.consentRequired,
+          message: '已选参考图但未勾选同意：不允许把图发给模型（UI_CONSENT_REQUIRED）',
+        });
+        return null;
+      }
     }
 
     const token = ++runToken;
     const payload = { projectId, targetPage: state.targetPage, utterance };
-    if (state.image && state.image.assetId) payload.imageAssetIds = [state.image.assetId];
+    const imageAssetId = state.image && typeof state.image.assetId === 'string' ? state.image.assetId : '';
+    if (imageAssetId) payload.imageAssetIds = [imageAssetId];
     const dispatchedImage = Boolean(payload.imageAssetIds);
+    // 完全没选图 → 允许纯文本运行，但必须如实留痕「视觉分析 NOT_RUN」，不许声称按图修改。
+    if (!dispatchedImage) pushNotice('image-not-run', WS_IMAGE_NOT_RUN_NOTICE);
 
     if (state.run && state.run.runId) ignoreProgressRun(state.run.runId);
     setBusy('run', true);
@@ -447,12 +568,6 @@ export function createWorkspaceAgentRun(options = {}) {
         startedAt: now(),
       },
     });
-    if (state.image && !dispatchedImage) {
-      pushNotice(
-        'image-not-dispatched',
-        '参考图还没登记为受控资产（BLOCKED）：本次运行没有携带图片，不得声称“按图改源码”',
-      );
-    }
     await refreshAttempt();
     await refreshCandidate();
     return envelope;
@@ -1142,6 +1257,7 @@ export function createWorkspaceAgentRun(options = {}) {
     setSummary,
     setConsent,
     selectReferenceImage,
+    pickReferenceImage,
     removeReferenceImage,
     attachReferenceAsset,
     run,

@@ -47,6 +47,7 @@ export const WS_LIMITS = Object.freeze({
 export const WS_UI_ERROR_CODES = Object.freeze({
   targetPageLocked: 'AGENT_TARGET_PAGE_UNSUPPORTED',
   imageBlocked: 'AGENT_IMAGE_INVALID',
+  imageAssetRequired: 'UI_IMAGE_ASSET_REQUIRED',
   consentRequired: 'UI_CONSENT_REQUIRED',
   utteranceRequired: 'UI_UTTERANCE_REQUIRED',
   notRun: 'UI_NOT_RUN',
@@ -131,6 +132,11 @@ export const WS_ERROR_PRESENTATION = Object.freeze({
     label: '参考图不可用（BLOCKED）',
     hint: '参考图类型/大小不合格：视觉分析 BLOCKED，本轮不得声称为按图修改。',
   },
+  UI_IMAGE_ASSET_REQUIRED: {
+    kind: 'blocked',
+    label: '参考图未绑定项目资产（BLOCKED）',
+    hint: '平台只认既有资产链登记的 assetId：本地预览/data URL/绝对路径都不算。重新「选择一张参考图」走项目资产链；不想发图就先「移除已选参考图」，此时视觉分析如实标 NOT_RUN。',
+  },
   AGENT_CANCELLED: {
     kind: 'cancelled',
     label: '已取消（AGENT_CANCELLED）',
@@ -189,6 +195,24 @@ export const WS_ATTEMPT_STATUS_LABELS = Object.freeze({
 export const WS_CANDIDATE_EMPTY_TEXT =
   '还没有候选视图（NOT_RUN）：先运行一次，候选 diff / 四检查 / issues 才有事实可看';
 
+/* ------------------------------------------------------------------ */
+/* 四检查的触发归属（E-F2）：Agent/Runtime 触发，UI 只读                 */
+/*                                                                     */
+/* 四项冻结检查（source.check / composer.dry-run / mini.check /         */
+/* output.consistency）只能由运行时里模型调用 `run_check` 工具产生，     */
+/* 绑定当前 attempt + treeDigest。工作区面板没有任何检查触发入口，       */
+/* `runCheck/verifyWechat` 只是 facade 方法名，不是 UI 入口。            */
+/* 因此本轮不新增「重跑检查」按钮，只把归属写在面板上。                   */
+/* ------------------------------------------------------------------ */
+
+export const WS_CHECKS_OWNERSHIP_TEXT =
+  '四项检查由 Agent / Runtime 在运行与修复回合里触发（模型调用 run_check 工具，绑定当前 attempt + treeDigest）；'
+  + '本面板只读展示，不提供「重跑检查」入口，用户不能单独重跑任何检查';
+
+/** 没有任何检查事实时的显式口径：空 checks 一律读作 NOT_RUN，不得当成 PASS。 */
+export const WS_CHECKS_NOT_RUN_TEXT =
+  '四项检查：NOT_RUN（本轮还没有任何检查事实）。空 checks 不是 PASS：只有 Runtime 在运行/修复回合里真正跑过并回写状态，才可能显示 PASS';
+
 export const WS_VERIFICATION_EMPTY_TEXT =
   '还没有真实微信截图（BLOCKED）：微信验证不可用时如实标 BLOCKED，不得用 React 预览截图顶替';
 
@@ -225,6 +249,24 @@ export const WS_EXPORT_DIGEST_SEMANTICS_TEXT =
 
 export const WS_EXPORT_HOST_MISSING_LINE =
   '宿主导出执行器：MISSING（本应用未接 Composer 导出执行器）｜点击不产生导出物，也不会显示「已导出」';
+
+/* ------------------------------------------------------------------ */
+/* E-F3：adopted 版本树 → 可交付目录的导出执行器未接（如实降级）          */
+/*                                                                     */
+/* 本轮**不实现**新的导出执行器，也不新扩 Composer/IPC 导出链。          */
+/* 面板只做两件事：                                                      */
+/*   1) 展示同源判据（adoptedVersionId + treeDigest + exportTreeDigest）； */
+/*   2) 指向项目既有「部署与导出」入口 —— 那个入口导出的是**项目组合计划**  */
+/*      （Composer plan），不是这里展示的 adopted 版本树，两者不是同一对象。*/
+/* 任何分支都不许出现「已导出」或暗示版本树导出已完成。                    */
+/* ------------------------------------------------------------------ */
+
+export const WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT =
+  'adopted 版本树 → 可交付目录的导出执行器：MISSING / NOT_RUN（本轮未实现；判据可核对，导出物不存在）';
+
+export const WS_EXPORT_PROJECT_ENTRY_TEXT =
+  '「去项目的导出入口」打开的是项目既有的「部署与导出」：它导出项目组合计划（Composer plan），'
+  + '不是本面板展示的 adopted 版本树；两者不是同一对象，不能用它冒充版本树导出';
 
 /** 控制器产出的只读导出判据 → 展示层口径（有界、去噪、不回传任何路径）。 */
 export function normalizeExportBinding(raw) {
@@ -401,7 +443,51 @@ export function pickERoundTargetPage(pageState, id) {
   return { ok: true, page };
 }
 
-/** 参考图描述：缺图必须同时露出 MISSING 与 BLOCKED，不许悄悄退化成纯文本生成。 */
+/* ------------------------------------------------------------------ */
+/* T20：参考图必须绑定项目资产（assetId），不许静默降级为纯文本           */
+/* ------------------------------------------------------------------ */
+
+/** 没有 assetId 时的如实口径：本地预览不算“能被模型看到的图”。 */
+export const WS_IMAGE_ASSET_REQUIRED_TEXT =
+  '参考图未绑定项目资产（BLOCKED）：平台只认既有资产链登记的 assetId（data URL / 绝对路径一律被拒），本轮默认不发图';
+
+/** 浏览器模式（没有桌面资产链）时的如实口径。 */
+export const WS_IMAGE_DESKTOP_REQUIRED_TEXT =
+  '浏览器模式不会把参考图写进项目资产（DESKTOP_REQUIRED）：视觉分析 BLOCKED，本轮不能声称“按图改源码”';
+
+/** 选图失败 / 取消但旧图没有 assetId 时的如实口径。 */
+export const WS_IMAGE_PICK_FAILED_TEXT = '参考图选择或资产登记失败（BLOCKED）：本轮不会发送图片';
+
+/**
+ * run() 在没有 assetId 时的拦截文案：**没有绕过口子**（不接受“确认本轮纯文本运行”勾选）。
+ * 要跑纯文本，必须先「移除已选参考图」，那时视觉分析如实标 NOT_RUN。
+ */
+export const WS_IMAGE_NOT_BOUND_RUN_TEXT =
+  '参考图没有绑定项目资产（UI_IMAGE_ASSET_REQUIRED）：本轮不发送图片，也不允许运行。'
+  + '请重新「选择一张参考图」走项目资产链（pickImages → attachImages → assetId），或先「移除已选参考图」再以纯文本运行（此时视觉分析 NOT_RUN）';
+
+/** 完全未选图的普通文本运行：允许，但必须明示视觉分析 NOT_RUN（不得声称按图修改）。 */
+export const WS_IMAGE_NOT_RUN_NOTICE =
+  '本轮没有选择参考图：视觉分析 NOT_RUN（MISSING），只按文字设想改源码，不得声称「按图修改」';
+
+/**
+ * assetId 的短引用（UI 只显示尾 8 位，绝不展示完整 id 之外的路径/data URL）。
+ * 空值返回 ''，调用方负责显示 BLOCKED 原因。
+ */
+export function shortAssetId(assetId) {
+  if (typeof assetId !== 'string') return '';
+  const value = assetId.trim();
+  if (!value) return '';
+  const tail = value.length <= 8 ? value : value.slice(-8);
+  return `asset …${tail}`;
+}
+
+/**
+ * 参考图描述：缺图必须同时露出 MISSING 与 BLOCKED，不许悄悄退化成纯文本生成。
+ *
+ * T20 起新增一条硬规则：**只有拿到 assetId 才允许 READY**；
+ * 只有本地 File 预览（无 assetId）一律 BLOCKED，并给出该走哪条资产链的原因。
+ */
 export function describeReferenceImage(image) {
   if (!image || typeof image !== 'object') {
     return Object.freeze({
@@ -409,26 +495,43 @@ export function describeReferenceImage(image) {
       visionStatus: 'BLOCKED',
       canRunVision: false,
       consentRequired: false,
+      assetBound: false,
+      assetShortId: '',
       text: '未选择参考图（MISSING）：视觉分析 BLOCKED，本轮不能声称“按图改源码”',
     });
   }
+  const assetShortId = shortAssetId(image.assetId);
   if (image.state === 'BLOCKED') {
     return Object.freeze({
       state: 'BLOCKED',
       visionStatus: 'BLOCKED',
       canRunVision: false,
       consentRequired: true,
+      assetBound: Boolean(assetShortId),
+      assetShortId,
       text: image.reason || '参考图不合格（BLOCKED）：换一张 PNG/JPEG/WebP 且不超过 2 MiB 的图',
+    });
+  }
+  if (!assetShortId) {
+    // 只做了本地预览：不许 READY，也不许静默降级
+    return Object.freeze({
+      state: 'BLOCKED',
+      visionStatus: 'BLOCKED',
+      canRunVision: false,
+      consentRequired: false,
+      assetBound: false,
+      assetShortId: '',
+      text: `${WS_IMAGE_ASSET_REQUIRED_TEXT}（当前：${image.name || '参考图'} 只有本地预览）`,
     });
   }
   return Object.freeze({
     state: 'READY',
-    visionStatus: image.assetId ? 'NOT_RUN' : 'BLOCKED',
+    visionStatus: 'NOT_RUN',
     canRunVision: true,
     consentRequired: true,
-    text: image.assetId
-      ? `参考图已登记为受控资产（${image.assetId}），尚待模型读取像素（视觉分析 NOT_RUN）`
-      : '参考图已选中，但还没登记为受控资产（BLOCKED）：本次运行不会携带图片',
+    assetBound: true,
+    assetShortId,
+    text: `参考图已登记为项目资产（${assetShortId}），尚待模型读取像素（视觉分析 NOT_RUN）`,
   });
 }
 

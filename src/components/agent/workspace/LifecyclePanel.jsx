@@ -5,13 +5,18 @@
  * - 全部复用既有 facade 方法（undo/redo/reopen/versions/getAttempt/readVerification），不新增 IPC；
  * - 导出不再整体 BLOCKED：未采用 → 「尚未采用，无导出判据」；已采用 → 显示
  *   adoptedVersionId + 源码树 treeDigest + 派生导出树 exportTreeDigest，并说明“导出走项目既有入口”；
+ * - **E-F3（本轮如实降级）**：adopted 版本树 → 可交付目录的导出执行器固定写 `MISSING / NOT_RUN`；
+ *   面板只提供「核对导出判据」与「去项目既有导出入口」，并明示后者导出的是**项目组合计划**，
+ *   不是 adopted 版本树 —— 两者不是同一对象；
  * - 任何分支都不出现「已导出」；宿主执行器缺失时如实写 MISSING，不伪造导出结果；
  * - 真实微信截图只认 `readVerification.screenshots`；没有就 BLOCKED，**不得用 React 预览截图顶替**。
  */
 
 import {
   WS_EXPORT_DIGEST_SEMANTICS_TEXT,
+  WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT,
   WS_EXPORT_HOST_MISSING_LINE,
+  WS_EXPORT_PROJECT_ENTRY_TEXT,
   describeExportBinding,
   exportBindingLabels,
 } from './workspaceModel.mjs';
@@ -175,12 +180,30 @@ export default function LifecyclePanel({
             type="button"
             id="ws-open-project-export-button"
             className="ws-button ws-button-ghost"
-            aria-label="改用项目既有导出入口"
+            aria-label="改用项目既有导出入口（导出项目组合计划，不是 adopted 版本树）"
             onClick={() => onOpenProjectExport()}
           >
             去项目的导出入口
           </button>
         ) : null}
+        {typeof onOpenProjectExport === 'function' ? (
+          <p className="ws-field-hint ws-field-hint-warn" role="note" aria-label="项目既有导出入口的边界" id="ws-export-project-entry-note">
+            {WS_EXPORT_PROJECT_ENTRY_TEXT}
+          </p>
+        ) : null}
+        {/*
+          E-F3：本轮**不实现** adopted 版本树 → 可交付目录的导出执行器。
+          这一行固定如实写 MISSING / NOT_RUN，任何分支都不许出现「已导出」。
+        */}
+        <p
+          className="ws-field-hint ws-field-hint-warn"
+          role="note"
+          aria-label="版本树导出执行器状态"
+          id="ws-export-executor-not-implemented"
+          data-export-executor-state="NOT_RUN"
+        >
+          {WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT}
+        </p>
       </div>
 
       {adopted ? null : (

@@ -71,7 +71,9 @@ export default function WorkspaceView({
         image={safeState.image}
         consent={safeState.consent}
         disabled={bridgeMissing || Boolean(busy.run)}
+        busy={Boolean(busy.image)}
         onSelect={safeActions.selectReferenceImage}
+        onPick={safeActions.pickReferenceImage}
         onRemove={safeActions.removeReferenceImage}
         onConsentChange={safeActions.setConsent}
       />

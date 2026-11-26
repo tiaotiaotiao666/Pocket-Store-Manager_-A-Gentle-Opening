@@ -23,7 +23,14 @@ const path = require('node:path');
 const { REPO, createRealWiring, sha256File } = require('./lib/real-wiring.cjs');
 
 const REFERENCE_IMAGE = path.join(REPO, 'docs', 'evidence', 'm7', 'wechat', 'classic-noblock-menu.png');
-const OUT_DIR = path.join(REPO, 'docs', 'evidence', 'e-all', 'real');
+const DEFAULT_OUT_DIR = path.join(REPO, 'docs', 'evidence', 'e-all', 'real');
+/**
+ * 证据输出目录：默认写仓库内的 `docs/evidence/e-all/real`；
+ * `--out <dir>` 可改写到证据仓外（例如 `.tmp/loop/rounds/<round>/evidence/real`）。
+ * 这是「在最终 head 上复跑真实链、又不弄脏最终树」的受控出口 —— 只换落盘位置，
+ * 不改任何判定逻辑，也不接受模型/渲染进程提供的路径（只来自命令行）。
+ */
+let OUT_DIR = DEFAULT_OUT_DIR;
 const IDEA = '商品图更大、价格更突出、卡片圆角更柔和，保留分类与加购逻辑';
 const BUDGET_LIMIT = 24;
 
@@ -94,13 +101,14 @@ function fileDigestOf(file) {
 }
 
 function parseArgs(argv) {
-  const options = { mode: null, budget: BUDGET_LIMIT, keepData: false, verbose: false };
+  const options = { mode: null, budget: BUDGET_LIMIT, keepData: false, verbose: false, outDir: null };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
     if (arg === '--wiring-selftest') { options.mode = 'stub-wiring'; continue; }
     if (arg === '--chain') { options.mode = 'real-chain'; continue; }
     if (arg === '--vision-only') { options.mode = 'real-vision'; continue; }
     if (arg === '--budget') { options.budget = Number(argv[index + 1]); index += 1; continue; }
+    if (arg === '--out') { options.outDir = argv[index + 1] || null; index += 1; continue; }
     if (arg === '--keep-data') { options.keepData = true; continue; }
     if (arg === '--verbose') { options.verbose = true; continue; }
     if (arg === '--help' || arg === '-h') { options.mode = 'help'; continue; }
@@ -611,9 +619,14 @@ async function main() {
       '  --vision-only       真实上游：只做场景 1（视觉最小确认），**只花 1 次调用**',
       '  --chain             真实上游：完整链（场景 1–3 + submit/adopt/undo/导出 + 微信判定）',
       '  --budget <n>        上游调用上限（默认 24）',
+      '  --out <dir>         证据输出目录（默认 docs/evidence/e-all/real；可指到证据仓外）',
       '  --keep-data         保留临时 userData 便于排查（默认清理）',
     ].join('\n'));
     return 0;
+  }
+
+  if (options.outDir) {
+    OUT_DIR = path.resolve(REPO, options.outDir);
   }
 
   const report = {
@@ -623,6 +636,10 @@ async function main() {
       ? 'real-chain（真实上游调用，逐次记账）'
       : 'stub-wiring（桩模型接线自检，零上游，不是真实链证据）',
     head: headCommitFromGitDir(),
+    // 证据落盘位置（只写口径，不写本机绝对路径）：默认在仓库内，`--out` 则标注 external
+    evidenceDir: OUT_DIR.startsWith(REPO)
+      ? path.relative(REPO, OUT_DIR).split(path.sep).join('/')
+      : 'external（命令行 --out 指定的仓库外证据目录）',
     generatedAt: nowIso(),
     budgetLimit: options.budget,
     referenceImage: { path: 'docs/evidence/m7/wechat/classic-noblock-menu.png', ...fileDigestOf(REFERENCE_IMAGE) },

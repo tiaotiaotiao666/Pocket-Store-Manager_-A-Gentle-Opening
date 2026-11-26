@@ -18,6 +18,7 @@ export default function WorkspacePanel({
   facade,
   onExport = null,
   onOpenProjectExport = null,
+  onPickReferenceImage = null,
   exportHost = null,
   autoRefreshContext = true,
   title,
@@ -27,6 +28,7 @@ export default function WorkspacePanel({
     projectId,
     ...(facade ? { facade } : {}),
     onExport,
+    onPickReferenceImage,
     autoRefreshContext,
   });
 

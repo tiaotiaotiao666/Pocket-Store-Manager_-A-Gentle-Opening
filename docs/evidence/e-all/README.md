@@ -142,6 +142,48 @@ node scripts/e-all-verify/run.cjs --mode real      # 真实能力探测（本轮
 - `V04` 自检：探测只暴露存在性/字节数（无 Key、无路径），且 real 组**不含任何替身构造**，
   结构上保证"没有真实能力就 BLOCKED，绝不静默退化成 fake"。
 
+## 设计归属（E-ALL-FIX：E-F1 / E-F2 / E-F3）
+
+这一节单独写清三条产品口径，避免「方法名/按钮名」被读成「UI 已有能力」。
+
+### E-F1 · 参考图必须真的进首轮 run（选图 = 受控资产登记）
+
+- 选图只有一条产品路径：桌面 App 注入的 picker =
+  `projectService.pickImages(1)` → `attachImages(projectId,[token])` → `assets[0].assetId`
+  → `readAsset` 回读本地预览。面板/hook **不碰** `window.smartStore`、不拼路径、不造 id。
+- 拿到 `assetId` 之前，图**永远不是 READY**：只有本地预览（`File`/data URL）一律 `BLOCKED`
+  （码 `UI_IMAGE_ASSET_REQUIRED`），运行按钮禁用并写明原因，hook 的 `run()` 再拦一次
+  （`facade.runTurn` 调用 0 次、上游 0 次）。登记失败、用户取消登记、浏览器模式没有宿主资产链
+  全部按同一口径处理。
+- **没有「确认本轮纯文本运行」这类绕过勾选**：要跑纯文本必须先「移除已选参考图」，
+  那时 `image=null`，视觉分析如实标 `NOT_RUN` 并在通知里留痕，且不得声称「按图修改」。
+- 固定探针：`scripts/e-all-verify/probes/ui-image-asset.probe.mjs`
+  （正例 = 真资产链 → 真 Runtime 资产解析器 → 真 controller payload；负例 A = 无 assetId；
+  负例 B = pick/attach 失败或浏览器无资产链；外加 RunControlBar 层 disabled + 可读原因）。
+  探针里的**模型/微信**都是 stub，证据标 `stub-wiring`，不冒充真实上游。
+
+### E-F2 · 四项检查由 Agent/Runtime 触发，UI 只读（本轮不新增触发入口）
+
+- `source.check` / `composer.dry-run` / `mini.check` / `output.consistency` 只能由运行时里
+  **模型调用 `run_check` 工具**产生，绑定当前 `attempt` + `treeDigest`。
+- 工作区面板只读展示四态（PASS/FAIL/BLOCKED/NOT_RUN）+ `stale` 标记；**不提供「重跑检查」入口**，
+  用户不能单独重跑任何检查。本轮**刻意不新增**按钮，避免扩范围。
+- 没有任何检查事实时（`checks` 为空）面板显式显示 `NOT_RUN`（`ws-checks-not-run`），
+  **空 checks 不等于 PASS**。
+- `facade` 里保留 `runCheck/verifyWechat` 方法名 **不等于** UI 有入口：hook 里没有任何
+  `facade.runCheck(...)` / `facade.verifyWechat(...)` 调用（`test/e-all-workspace-ui.test.cjs` 有静态断言守着）。
+- 回归：`test/e-all-workspace-ui.test.cjs` 的「E-F2 候选面板」「E-F2 空 checks」两条。
+
+### E-F3 · adopted 版本树导出执行器未接（本轮如实降级，不新扩导出链）
+
+- 保留的**判据**：`adoptedVersionId + treeDigest + exportTreeDigest`（同源判据可核对）。
+- **未实现**：adopted 版本树 → 可交付目录的导出执行器。面板固定写
+  `MISSING / NOT_RUN`（`ws-export-executor-not-implemented`，`data-export-executor-state="NOT_RUN"`）。
+- 面板只提供两个动作：①「核对导出判据」；②「去项目的导出入口」——
+  后者打开的是项目既有「部署与导出」，导出的是**项目组合计划（Composer plan）**，
+  **不是** adopted 版本树（`ws-export-project-entry-note`）。任何分支都不出现「已导出」。
+- 本轮不为消 finding 去新扩 Composer/IPC 大导出链；该执行器如实列入 RESULT 的 `notDone`。
+
 ## 未覆盖（诚实声明）
 
 - 真实模型/微信运行时链路的**结果质量**（模型是否真改对页面、微信截图是否还原参考图）——那是 t7 的真实链，本轮不发起。

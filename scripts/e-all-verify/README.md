@@ -48,6 +48,26 @@ node scripts/e-all-verify/run.cjs --mode offline --no-write --verbose # 只看�
 | `W` | 接线自检（零上游） | 缺凭据 → RUNTIME_TOOL_MISSING、上游断网 → TXN_ABORTED、参考图资产缺失 → IMAGE_INVALID、微信不可用 → BLOCKED（每种都必须如实失败） |
 | `G` | 验证器守卫 | 断言工具确实会失败、临时根自清、证据卫生 |
 
+### UI 级固定探针：参考图必须真的进首轮 run（E-ALL-FIX / E-F1）
+
+```powershell
+node scripts/e-all-verify/probes/ui-image-asset.probe.mjs          # 18 条断言；退出码 0 / 1 / 2
+node scripts/e-all-verify/probes/ui-image-asset.probe.mjs --json   # 机器可读（含逐条 detail）
+```
+
+它不是 `run.cjs` 的离线用例（不注册进 `PROBES`），而是**单独入口**，专门压 E-F1 的 UI 层：
+
+- 正例：走**真实产品资产链**（`desktop/asset-store.cjs` 的 `pickImages → attachImages`，只有系统对话框是 double）
+  拿 `assetId` → 用**真实 Runtime 资产解析器**（`desktop/agent-runtime/images.cjs#resolveAssetImage`）
+  证明 bytes/sha256 与输入图逐字节一致 → 用**真实 UI controller** 跑 `run()`，断言
+  `runTurn` payload 带同一个 `imageAssetIds:[assetId]`、`runDispatchedImage=true`；
+- 负例 A：只有 `{name,bytes,mime,previewUrl}`、没有 `assetId` → BLOCKED，`run()` 二次拦截，`runTurn` **0 次**；
+- 负例 B：登记失败 / 浏览器无宿主资产链 / 用户取消登记 → 一律 BLOCKED，`runTurn` **0 次**；
+- RunControlBar 层：未登记时「运行一次」真的 `disabled` 且有可读原因；已登记 + consent 时可点（反例防恒禁用）。
+
+模型与上游在这里是**受控 facade double**，所以结论只标 `stub-wiring`：它证明「产品的 UI 路径会把
+同一个 assetId 送进首轮 run」，**不**冒充真实模型/微信证据（那部分只看 `real-chain.cjs`）。
+
 ### 真实链（E4，独立入口）
 
 ```powershell

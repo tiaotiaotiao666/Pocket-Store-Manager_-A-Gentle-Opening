@@ -1,7 +1,7 @@
 # E-ALL 独立验证摘要（mode=offline）
 
-* 生成时间：2026-11-26T08:01:43.782Z
-* 被测提交：`0ea53f3`｜node v24.14.0｜耗时 92201ms
+* 生成时间：2026-11-26T12:20:35.085Z
+* 被测提交：`713e8a2`｜node v24.14.0｜耗时 77060ms
 * 结论：**PASS**（PASS=55 / FAIL=0 / BLOCKED=0 / NOT_RUN=0，退出码 0）
 * 原始日志：`docs/evidence/e-all/offline/raw.log`｜机器可读报告：`run-report.json`
 

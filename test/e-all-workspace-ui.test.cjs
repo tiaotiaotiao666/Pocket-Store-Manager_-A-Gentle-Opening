@@ -364,7 +364,8 @@ test('consent 未勾选：runTurn 一次都不发（参考图选了也不许发�
   const { bridge, calls } = createFakeFacade();
   const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
   run.actions.setUtterance('把菜单页顶部换成大图');
-  run.actions.selectReferenceImage({ name: 'ref.png', bytes: 2048, mime: 'image/png' });
+  // T20：图必须绑定项目资产（assetId）才谈得上 consent
+  run.actions.selectReferenceImage({ name: 'ref.png', bytes: 2048, mime: 'image/png', assetId: 'a_0123456789abcdef' });
   assert.equal(run.getState().consent.required, true);
   await run.actions.run();
   assert.equal(findCall(calls, 'runTurn').length, 0);
@@ -1457,10 +1458,11 @@ test('UIA 脚本（T18）：脚本源码里不再出现 whenLabel / 前置不成
   const source = FS.readFileSync(VERIFY_SCRIPT_FILE, 'utf8');
   assert.doesNotMatch(source, /whenLabel/, '旧的 whenLabel 写法必须清除');
   assert.doesNotMatch(source, /前置不成立[：:]/, '不许再用“前置不成立：…”这种反读措辞');
-  // T19 口径：必需控件 30（27 + 3 个「读值」状态节点） + 条件控件 5 + 如实口径 6 + 禁止口径 4
-  assert.equal(verifyScript.REQUIRED_CONTROLS.length, 30, '必需控件 30 条（27 原有 + headline/explain/host 三个读值节点）');
+  // T19 口径：必需控件 30（27 + 3 个「读值」状态节点） + 条件控件 5 + 如实口径 7 + 禁止口径 4
+  // E-ALL-FIX：+2 必需控件（版本树导出执行器 NOT_RUN 读值 / 四检查触发归属）→ 32
+  assert.equal(verifyScript.REQUIRED_CONTROLS.length, 32, '必需控件 32 条（30 + E-F3 执行器读值 + E-F2 检查归属）');
   assert.equal(verifyScript.CONDITIONAL_CONTROLS.length, 5, '条件控件 5 条（上限 5）');
-  assert.equal(verifyScript.REQUIRED_TRUTHFUL_TEXTS.length, 6, '如实口径 6 条（导出 4 + 微信 1 + 版本 1）');
+  assert.equal(verifyScript.REQUIRED_TRUTHFUL_TEXTS.length, 7, '如实口径 7 条（导出 4 + 微信 1 + 版本 1 + 参考图资产绑定 1）');
   assert.equal(verifyScript.FORBIDDEN_TEXTS.length, 4, '禁止口径 4 条');
   // require 不得触发 UIA 调用（必须保留 require.main 守卫，测试才能安全引入）
   assert.match(source, /if \(require\.main === module\)/, '脚本必须有 require.main 守卫');
@@ -1570,4 +1572,354 @@ test('T19 脚本：如实口径里导出三项改成直接读值（pattern 断�
   // observeExportBinding 首选直接读值，不再只靠反推
   const directRead = fakeSnap([{ automationId: 'ws-export-binding-headline', name: '导出同源判据：STALE' }]);
   assert.equal(verifyScript.observeExportBinding(directRead), '导出同源判据：STALE');
+});
+
+/* ------------------------------------------------------------------ */
+/* 8. T20：参考图必须经既有资产链拿 assetId，禁止静默降级为纯文本        */
+/* ------------------------------------------------------------------ */
+
+const PICKED_ASSET_ID = 'a_0123456789abcdef';
+
+function fakePicker(result) {
+  const calls = [];
+  const fn = async (context) => {
+    calls.push(context);
+    return typeof result === 'function' ? result(context) : result;
+  };
+  fn.calls = calls;
+  return fn;
+}
+
+test('T20 资产链：pickReferenceImage 走 picker → assetId 落到 image，状态 READY 且带短引用', async () => {
+  const { controller, model } = await loadModules();
+  const picker = fakePicker({
+    ok: true,
+    asset: { assetId: PICKED_ASSET_ID, name: 'classic-noblock-menu.png', bytes: 104327, mime: 'image/png' },
+    previewUrl: '',
+  });
+  const { bridge, calls } = createFakeFacade();
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1', pickReferenceImage: picker });
+
+  const result = await run.actions.pickReferenceImage();
+  assert.equal(result.ok, true);
+  assert.deepEqual(picker.calls, [{ projectId: 'proj-1' }], 'picker 只收 projectId（不传路径/base64）');
+  const image = run.getState().image;
+  assert.equal(image.assetId, PICKED_ASSET_ID);
+  assert.equal(image.state, 'READY');
+  assert.equal(image.name, 'classic-noblock-menu.png');
+  assert.equal(run.getState().consent.required, true);
+
+  const described = model.describeReferenceImage(image);
+  assert.equal(described.state, 'READY', '有 assetId 才允许 READY');
+  assert.equal(described.assetBound, true);
+  assert.match(described.assetShortId, /^asset …/);
+  assert.match(described.text, /已登记为项目资产（asset …/);
+  // 只暴露尾 8 位，不暴露完整 id 之外的任何路径/data URL
+  assert.ok(!described.text.includes(PICKED_ASSET_ID), '文案只给短引用，不给完整 assetId');
+  assert.equal(findCall(calls, 'runTurn').length, 0, '选图本身不发起 runTurn');
+});
+
+test('T20 payload：选图后 run() 的 runTurn payload 真的带 imageAssetIds:[assetId]', async () => {
+  const { controller } = await loadModules();
+  const picker = fakePicker({ ok: true, asset: { assetId: PICKED_ASSET_ID, name: 'ref.png', bytes: 2048, mime: 'image/png' }, previewUrl: '' });
+  const { bridge, calls } = createFakeFacade({
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    getAttempt: () => ({ ok: true, data: { turnBudget: turnBudgetData() } }),
+    getCandidateView: () => ({ ok: true, data: candidateData() }),
+  });
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1', pickReferenceImage: picker });
+  run.actions.setUtterance('把菜单页顶部换成大图');
+  await run.actions.pickReferenceImage();
+  run.actions.setConsent(true);
+  await run.actions.run();
+
+  const runCalls = findCall(calls, 'runTurn');
+  assert.equal(runCalls.length, 1);
+  const payload = runCalls[0].payload;
+  assert.deepEqual(payload, {
+    projectId: 'proj-1',
+    targetPage: 'menu',
+    utterance: '把菜单页顶部换成大图',
+    imageAssetIds: [PICKED_ASSET_ID],
+  });
+  assert.deepEqual(Object.keys(payload).sort(), ['imageAssetIds', 'projectId', 'targetPage', 'utterance']);
+  assert.equal(run.getState().runDispatchedImage, true, '带图运行必须记账为 true');
+  // 不允许把 data URL / 绝对路径塞进 payload
+  const serialized = JSON.stringify(payload);
+  assert.doesNotMatch(serialized, /data:image/);
+  assert.doesNotMatch(serialized, /[A-Za-z]:\\\\/);
+});
+
+test('T20 不静默降级：没有 assetId 时状态 BLOCKED，run() 不发 runTurn 也不声称带图', async () => {
+  const { controller, model } = await loadModules();
+  const { bridge, calls } = createFakeFacade({ runTurn: () => ({ ok: true, data: runTurnData() }) });
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  run.actions.setUtterance('把菜单页顶部换成大图');
+  run.actions.setConsent(true);
+  const selected = run.actions.selectReferenceImage({ name: 'ref.png', bytes: 2048, mime: 'image/png', previewUrl: 'data:image/png;base64,AAAA' });
+
+  assert.equal(selected.ok, false);
+  assert.equal(selected.reason, 'asset-required');
+  assert.equal(run.getState().image.state, 'BLOCKED');
+  assert.equal(run.getState().consent.required, false, '没绑定资产就不谈 consent');
+  assert.equal(model.describeReferenceImage(run.getState().image).state, 'BLOCKED', '只有本地预览 → BLOCKED，绝不 READY');
+
+  await run.actions.run();
+  assert.equal(findCall(calls, 'runTurn').length, 0, '没有 assetId 时一次都不许发 runTurn');
+  assert.equal(run.getState().run, null);
+  assert.equal(run.getState().runDispatchedImage, false);
+  assert.equal(run.getState().error.code, 'UI_IMAGE_ASSET_REQUIRED');
+  assert.equal(run.getState().error.kind, 'blocked');
+});
+
+test('E-F1 不许绕过：没有 assetId 时不存在「确认纯文本运行」勾选，run() 恒被拦（runTurn=0）', async () => {
+  const { controller, model } = await loadModules();
+  const { bridge, calls } = createFakeFacade({
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    getAttempt: () => ({ ok: true, data: { turnBudget: turnBudgetData() } }),
+    getCandidateView: () => ({ ok: true, data: candidateData() }),
+  });
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  // 1) controller 不得再暴露“纯文本确认”动作（那是 E-F1 明确禁止的绕过口子）
+  assert.equal(typeof run.actions.setImageTextOnlyConfirmed, 'undefined', '不许存在 setImageTextOnlyConfirmed 绕过口子');
+  assert.equal('imageTextOnlyConfirmed' in run.getState(), false, '状态里不许再留 imageTextOnlyConfirmed');
+
+  run.actions.setUtterance('把菜单页顶部换成大图');
+  run.actions.selectReferenceImage({ name: 'ref.png', bytes: 2048, mime: 'image/png' });
+  run.actions.setConsent(true);
+  await run.actions.run();
+  assert.equal(findCall(calls, 'runTurn').length, 0, '未绑定资产的参考图 → 一次 runTurn 都不许发');
+  assert.equal(run.getState().error.code, 'UI_IMAGE_ASSET_REQUIRED');
+  assert.match(run.getState().error.message, /不允许运行/);
+
+  // 2) 用户若不想要图，只能先「移除」：那时 image=null，纯文本运行才允许，且明示视觉分析 NOT_RUN
+  run.actions.removeReferenceImage();
+  await run.actions.run();
+  const runCalls = findCall(calls, 'runTurn');
+  assert.equal(runCalls.length, 1, '移除参考图后纯文本运行可以发');
+  assert.deepEqual(Object.keys(runCalls[0].payload).sort(), ['projectId', 'targetPage', 'utterance'], '纯文本 payload 不含 imageAssetIds');
+  assert.equal(run.getState().runDispatchedImage, false);
+  const notice = run.getState().notices.find((item) => item.kind === 'image-not-run');
+  assert.ok(notice, '纯文本运行必须留痕');
+  assert.match(notice.message, /视觉分析 NOT_RUN/);
+  assert.match(notice.message, /不得声称「按图修改」/);
+  assert.equal(model.describeReferenceImage(run.getState().image).state, 'MISSING');
+});
+
+test('E-F1 RunControlBar：未绑定资产时按钮 disabled，且禁用原因可读（不是只置灰）', async () => {
+  const { model } = await loadModules();
+  const unboundState = buildState(model, {
+    utterance: '把菜单页顶部换成大图',
+    image: {
+      name: 'ref.png', bytes: 2048, mime: 'image/png', assetId: null, state: 'BLOCKED', code: 'UI_IMAGE_ASSET_REQUIRED', reason: '参考图未绑定项目资产（BLOCKED）',
+    },
+    consent: { granted: false, required: false },
+  });
+  const html = renderView({ state: unboundState, actions: {}, onRun: () => {} });
+  assert.match(html, /id="ws-run-button"[^>]*disabled/, 'RunControlBar 的运行按钮必须 disabled');
+  assert.match(html, /aria-label="运行禁用原因"/);
+  assert.match(html, /参考图未绑定项目资产（UI_IMAGE_ASSET_REQUIRED）/);
+  assert.match(html, /不允许运行/);
+  assert.doesNotMatch(html, /ws-image-text-only-confirm/, '面板不得提供“确认纯文本运行”勾选');
+  assert.match(html, /id="ws-image-asset-required-note"/, '必须给出可读的登记路径说明');
+
+  // 反例：登记好资产并同意后按钮才可点（否则上面的断言可能一直靠 disabled 通过）
+  const readyState = buildState(model, {
+    utterance: '把菜单页顶部换成大图',
+    image: { name: 'ref.png', bytes: 2048, mime: 'image/png', assetId: PICKED_ASSET_ID, state: 'READY' },
+    consent: { granted: true, required: true },
+  });
+  const readyHtml = renderView({ state: readyState, actions: {}, onRun: () => {} });
+  assert.doesNotMatch(readyHtml, /id="ws-run-button"[^>]*disabled/, '已绑定资产 + consent → 运行按钮可点');
+  assert.match(readyHtml, /可以运行：/);
+});
+
+test('T20 picker 失败/取消/未注入：都不许变 READY，且如实报原因', async () => {
+  const { controller } = await loadModules();
+
+  // 1) 失败
+  const failPicker = fakePicker({ ok: false, reason: 'ATTACH_FAILED', message: '把参考图存进项目资产失败，请重试' });
+  const failRun = controller.createWorkspaceAgentRun({ facade: createFakeFacade().bridge, projectId: 'proj-1', pickReferenceImage: failPicker });
+  await failRun.actions.pickReferenceImage();
+  assert.equal(failRun.getState().image.state, 'BLOCKED');
+  assert.match(failRun.getState().image.reason, /存进项目资产失败/);
+  assert.equal(failRun.getState().error.code, 'UI_IMAGE_ASSET_REQUIRED');
+
+  // 2) 用户取消（没有旧图）→ 保持没有图，不许伪造 READY
+  const cancelPicker = fakePicker({ ok: false, cancelled: true });
+  const cancelRun = controller.createWorkspaceAgentRun({ facade: createFakeFacade().bridge, projectId: 'proj-1', pickReferenceImage: cancelPicker });
+  const cancelled = await cancelRun.actions.pickReferenceImage();
+  assert.equal(cancelled.cancelled, true);
+  assert.equal(cancelRun.getState().image, null, '取消不改已有状态');
+  assert.equal(cancelRun.getState().error, null);
+
+  // 3) 输入框兜底选出的旧图（无 assetId）+ 取消换图 → 仍是 BLOCKED
+  cancelRun.actions.selectReferenceImage({ name: 'old.png', bytes: 1024, mime: 'image/png' });
+  await cancelRun.actions.pickReferenceImage();
+  assert.equal(cancelRun.getState().image.state, 'BLOCKED', '取消换图不许把旧的未绑定图升级成 READY');
+
+  // 4) 没注入 picker（浏览器模式）→ 明确 DESKTOP_REQUIRED，不静默降级
+  const plainRun = controller.createWorkspaceAgentRun({ facade: createFakeFacade().bridge, projectId: 'proj-1' });
+  await plainRun.actions.pickReferenceImage();
+  assert.equal(plainRun.getState().image.state, 'BLOCKED');
+  assert.match(plainRun.getState().image.reason, /浏览器模式/);
+  assert.equal(plainRun.getState().error.code, 'UI_IMAGE_ASSET_REQUIRED');
+});
+
+test('T20 渲染：状态徽标带资产短引用或 BLOCKED，且不提供任何纯文本绕过勾选', async () => {
+  const { model } = await loadModules();
+
+  const bound = renderView({
+    state: buildState(model, {
+      image: { name: 'ref.png', bytes: 2048, mime: 'image/png', assetId: PICKED_ASSET_ID, state: 'READY', previewUrl: '' },
+      consent: { granted: false, required: true },
+    }),
+    actions: {},
+  });
+  assert.match(bound, /id="ws-reference-image-state"[^>]*data-image-state="READY"/);
+  assert.match(bound, /aria-label="参考图状态：READY（asset …89abcdef，已绑定项目资产）"/);
+  assert.match(bound, /已登记为项目资产（asset …89abcdef）/);
+  assert.doesNotMatch(bound, new RegExp(PICKED_ASSET_ID), 'UI 不给完整 assetId');
+  assert.doesNotMatch(bound, /ws-image-text-only-confirm/, '已绑定资产时不需要纯文本确认');
+
+  const unbound = renderView({
+    state: buildState(model, {
+      image: { name: 'ref.png', bytes: 2048, mime: 'image/png', assetId: null, state: 'BLOCKED', code: 'UI_IMAGE_ASSET_REQUIRED', reason: '参考图未绑定项目资产（BLOCKED）' },
+      consent: { granted: false, required: false },
+    }),
+    actions: {},
+  });
+  assert.match(unbound, /id="ws-reference-image-state"[^>]*data-image-state="BLOCKED"/);
+  assert.match(unbound, /aria-label="参考图状态：BLOCKED（未绑定项目资产，见下方原因）"/);
+  // E-F1 第 5 条：未绑定资产时**不许**提供“确认纯文本运行”的绕过勾选
+  assert.doesNotMatch(unbound, /ws-image-text-only-confirm/, '不许提供确认纯文本运行的绕过口子');
+  assert.doesNotMatch(unbound, /确认本轮以纯文本运行/, '不许出现纯文本确认文案');
+  assert.match(unbound, /id="ws-image-asset-required-note"/, '未绑定资产必须给出可读原因与登记路径');
+  assert.match(unbound, /data-asset-bound="false"/);
+});
+
+test('T20 脚本：新增「参考图必须绑定项目资产」读值口径（裸 READY 不算通过）', () => {
+  const entry = verifyScript.REQUIRED_TRUTHFUL_TEXTS.find((item) => item.automationId === 'ws-reference-image-state');
+  assert.ok(entry, '必须有参考图状态读值口径');
+  assert.ok(entry.pattern instanceof RegExp);
+  assert.match('参考图状态：READY（asset …89abcdef，已绑定项目资产）', entry.pattern, '注入资产后 READY 必须带短引用');
+  assert.match('参考图状态：BLOCKED（未绑定项目资产，见下方原因）', entry.pattern, '无资产必须能读成 BLOCKED');
+  assert.match('参考图状态：MISSING（还没有选图）', entry.pattern);
+  assert.doesNotMatch('参考图状态：READY', entry.pattern, '裸 READY（没有资产短引用）不算通过');
+  // 必需控件里那个状态节点必须带稳定 id（UIA automation_id）
+  const control = verifyScript.REQUIRED_CONTROLS.find((item) => item.automationId === 'ws-reference-image-state');
+  assert.ok(control, '必需控件必须包含 ws-reference-image-state');
+});
+
+test('T20 App 集成：参考图选图接到既有资产链（pickImages → attachImages → assetId）', () => {
+  const source = fs.readFileSync(APP_FILE, 'utf8');
+  assert.match(source, /const handleWorkspacePickReferenceImage = useCallback\(async/, 'App 必须提供资产链 picker（且用 useCallback 固定 identity）');
+  assert.match(source, /service\.pickImages\(1\)/, 'picker 必须调既有 pickImages(1)');
+  assert.match(source, /service\.attachImages\(targetProjectId, \[item\.token\]\)/, 'picker 必须调既有 attachImages 落盘');
+  assert.match(source, /assetId: asset\.assetId/, 'picker 必须把附着返回的 assetId 交回面板');
+  assert.match(source, /onPickReferenceImage=\{handleWorkspacePickReferenceImage\}/, '面板必须拿注入的 picker');
+  assert.match(source, /service\.mode !== 'desktop'/, '浏览器模式必须显式拒绝（不静默降级）');
+  // picker 也必须在 panelCards 之前定义（同 TDZ 回归点）
+  const panelCardsAt = source.indexOf('const panelCards = useMemo(');
+  const pickerAt = source.indexOf('const handleWorkspacePickReferenceImage =');
+  assert.ok(pickerAt > 0 && pickerAt < panelCardsAt, 'handleWorkspacePickReferenceImage 必须在 panelCards 之前定义（防 TDZ 白屏）');
+  // T20 回归：picker 必须 useCallback 稳定 identity；hook 必须用 ref 兜住 picker，
+  // 否则 controller 每次渲染重建 → 挂载 effect 反复 setState → 无限渲染（窗口 a11y 树建不出来）
+  assert.match(source, /const handleWorkspacePickReferenceImage = useCallback\(async/, 'picker 必须用 useCallback 固定 identity');
+  const wrapperSource = fs.readFileSync(path.join(REPO, 'src', 'hooks', 'useWorkspaceAgentRun.js'), 'utf8');
+  assert.match(wrapperSource, /useRef\(onPickReferenceImage\)/, 'hook 必须把 picker 放进 ref（不参与 useMemo 依赖）');
+  assert.match(wrapperSource, /\[facade, projectId, onExport, hasPicker\]/, 'controller 依赖必须是稳定的 hasPicker 布尔值');
+  assert.doesNotMatch(wrapperSource, /\[facade, projectId, onExport, onPickReferenceImage\]/, 'controller 依赖里不许直接放 picker 本体（否则每次渲染重建 → 无限渲染）');
+  // 面板/hook 不得直接碰 window.smartStore（只经 App 注入）
+  // 面板/hook 不得直接碰 window.smartStore，也不得自己调资产链（只吃 App 注入的 picker）。
+  // 只检查**代码**：注释里说明这套链路的文字不算违规。
+  const stripComments = (text) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  const panelSource = stripComments(fs.readFileSync(path.join(REPO, 'src', 'components', 'agent', 'workspace', 'WorkspacePanel.jsx'), 'utf8'));
+  const hookSource = stripComments(fs.readFileSync(path.join(REPO, 'src', 'hooks', 'workspaceAgentRun.mjs'), 'utf8'));
+  for (const text of [panelSource, hookSource]) {
+    assert.doesNotMatch(text, /window\.smartStore/, '面板/hook 不得直接读 window.smartStore（只能吃 App 注入）');
+    assert.doesNotMatch(text, /\.(pickImages|attachImages)\(/, '面板/hook 不自己调资产链，只吃注入的 picker');
+  }
+});
+
+/* ------------------------------------------------------------------ */
+/* 9. E-F2：四检查由 Agent/Runtime 触发，UI 只读（不新增触发入口）        */
+/* ------------------------------------------------------------------ */
+
+test('E-F2 候选面板：明示四检查由 Agent/Runtime 触发、UI 只读，且没有任何检查触发入口', async () => {
+  const { model } = await loadModules();
+  const candidate = model.normalizeCandidateView(candidateData());
+  const html = renderView({ state: buildState(model, { candidate, candidateStatus: 'READY' }), actions: {} });
+
+  assert.match(html, /id="ws-checks-ownership"/, '必须有检查触发归属说明');
+  assert.match(html, /四项检查由 Agent \/ Runtime 在运行与修复回合里触发/);
+  assert.match(html, /本面板只读展示/);
+  assert.match(html, /不提供「重跑检查」入口/);
+  // UI 侧不能出现任何“重跑/触发检查”的控件
+  assert.doesNotMatch(html, /id="ws-rerun-checks/, '不许新增重跑检查按钮');
+  assert.doesNotMatch(html, />重跑检查</, '不许出现“重跑检查”按钮文案');
+
+  // facade 方法名不等于 UI 入口：controller 里不得调用 runCheck/verifyWechat
+  const controllerSource = fs.readFileSync(CONTROLLER_FILE, 'utf8');
+  assert.doesNotMatch(controllerSource, /facade\.(runCheck|verifyWechat)/, 'hook 不得直接调用 runCheck/verifyWechat（检查只能在 Runtime 内触发）');
+});
+
+test('E-F2 空 checks：一律读作 NOT_RUN，不得显示成 PASS', async () => {
+  const { model } = await loadModules();
+  const empty = model.normalizeCandidateView(candidateData({ checks: [] }));
+  assert.equal(empty.checks.length, 0);
+  const html = renderView({ state: buildState(model, { candidate: empty, candidateStatus: 'READY' }), actions: {} });
+  assert.match(html, /id="ws-checks-not-run"[^>]*data-checks-state="NOT_RUN"/);
+  assert.match(html, /四项检查：NOT_RUN/);
+  assert.match(html, /空 checks 不是 PASS/);
+  assert.doesNotMatch(html, /ws-checks-list/, '没有检查事实时不许渲染检查列表');
+
+  // 没有候选视图时同样只能读 NOT_RUN
+  const noCandidate = renderView({ state: buildState(model, { candidate: null, candidateStatus: 'NOT_RUN' }), actions: {} });
+  assert.match(noCandidate, /还没有候选视图（NOT_RUN）/);
+  assert.match(noCandidate, /id="ws-checks-not-run"/);
+  assert.match(noCandidate, /id="ws-checks-ownership"/);
+});
+
+/* ------------------------------------------------------------------ */
+/* 10. E-F3：adopted 版本树导出执行器 MISSING / NOT_RUN（如实降级）        */
+/* ------------------------------------------------------------------ */
+
+test('E-F3 版本面板：版本树导出执行器固定 MISSING / NOT_RUN，且说明项目入口导出的是组合计划', async () => {
+  const { model } = await loadModules();
+  const exported = model.normalizeExportBinding({
+    status: 'READY',
+    adoptedVersionId: 'v2',
+    currentVersionId: 'v2',
+    sourceTreeDigest: 'sha256:0394b74079564a5f',
+    exportTreeDigest: 'sha256:f818dd6b58de69ba',
+    exportRelative: 'verification/dry-run',
+    hostExecutor: 'MISSING',
+    at: '2026-11-26T00:00:00.000Z',
+  });
+  const html = renderView({
+    state: buildState(model, {
+      adopt: { status: 'ADOPTED', data: { adoptedVersionId: 'v2' }, at: null },
+      exportBinding: exported,
+      run: { runId: 'frun-1', turnId: 'turn-1', attemptId: 'attempt-1', state: 'succeeded', imageDispatched: true },
+    }),
+    actions: {},
+    onOpenProjectExport: () => {},
+  });
+
+  // 判据继续展示（adoptedVersionId + treeDigest + exportTreeDigest）
+  assert.match(html, /adoptedVersionId/);
+  assert.match(html, /源码树 treeDigest/);
+  assert.match(html, /派生导出树 exportTreeDigest/);
+  // 执行器如实降级
+  assert.match(html, /id="ws-export-executor-not-implemented"[^>]*data-export-executor-state="NOT_RUN"/);
+  assert.match(html, /adopted 版本树 → 可交付目录的导出执行器：MISSING \/ NOT_RUN/);
+  // 项目既有入口的边界必须写清（导出的不是 adopted 版本树）
+  assert.match(html, /id="ws-export-project-entry-note"/);
+  assert.match(html, /导出项目组合计划（Composer plan）/);
+  assert.match(html, /不是本面板展示的 adopted 版本树/);
+  // 任何分支都不许出现「已导出」这类完成态
+  assert.doesNotMatch(html, /已导出成功/);
+  assert.doesNotMatch(html, /导出完成/);
+  assert.doesNotMatch(html, /已导出：/);
 });

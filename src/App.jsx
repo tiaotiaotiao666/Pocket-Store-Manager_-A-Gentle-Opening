@@ -1315,8 +1315,74 @@ export default function App() {
   // `test/e-all-workspace-ui.test.cjs` 里有一条静态顺序断言守着这个回归点。
   const handleWorkspaceOpenExport = () => {
     goToStage(PHASES.DEPLOY);
-    setNotice('已切到「部署与导出」：导出物由项目既有入口执行；工作区面板只给同源判据（adoptedVersionId + treeDigest + exportTreeDigest），不显示「已导出」');
+    // E-F3：这里打开的是项目既有「部署与导出」——它导出项目组合计划（Composer plan），
+    // 不是工作区面板里的 adopted 版本树；版本树导出执行器仍是 MISSING / NOT_RUN。
+    setNotice('已切到「部署与导出」：本入口导出项目组合计划（Composer plan），不是工作区面板里的 adopted 版本树；面板只给同源判据（adoptedVersionId + treeDigest + exportTreeDigest），版本树导出执行器仍为 MISSING / NOT_RUN，不显示「已导出」');
   };
+
+  // T20：参考图必须走**既有资产链**，否则面板只能给本地预览 → 平台不认（静默降级成纯文本）。
+  // 沿用 UX0b 海报素材的写法：pickImages(1) → attachImages(projectId,[token]) → assets[0].assetId
+  // → readAsset 回读预览。渲染进程不读磁盘、不拼路径；面板只拿到 assetId + 预览。
+  // 顺序要求：必须在 `panelCards` 之前定义（同 `handleWorkspaceOpenExport`，防 TDZ 白屏）。
+  // 另外必须 `useCallback` 包起来：它是 `panelCards`/面板 hook 的依赖，普通函数每次渲染都是新
+  // identity，会让 controller 每次渲染重建 → 挂载 effect 反复 setState → 无限渲染（窗口白屏/超时）。
+  const handleWorkspacePickReferenceImage = useCallback(async ({ projectId: requestedProjectId } = {}) => {
+    const service = projectServiceRef.current;
+    const targetProjectId = requestedProjectId || state.project.activeId || '';
+    if (!service || service.mode !== 'desktop') {
+      return {
+        ok: false,
+        reason: 'DESKTOP_REQUIRED',
+        message: '浏览器模式不会把参考图写进项目资产（DESKTOP_REQUIRED）：视觉分析 BLOCKED，本轮不能声称「按图改源码」',
+      };
+    }
+    if (!targetProjectId) {
+      return { ok: false, reason: 'PROJECT_REQUIRED', message: '请先打开项目，再选择参考图（参考图要落到项目资产里）' };
+    }
+    try {
+      const picked = await service.pickImages(1);
+      if (!picked || picked.status !== 'ok') {
+        return { ok: false, reason: 'PICK_FAILED', message: (picked && picked.message) || '选择图片失败，请重试' };
+      }
+      const item = Array.isArray(picked.items) ? picked.items[0] : null;
+      // 用户取消：保持现状（既不假装成功，也不清掉已有资产）
+      if (!item) return { ok: false, cancelled: true };
+      const attached = await service.attachImages(targetProjectId, [item.token]);
+      if (!attached || attached.status !== 'ok') {
+        return { ok: false, reason: 'ATTACH_FAILED', message: (attached && attached.message) || '把参考图存进项目资产失败，请重试' };
+      }
+      const asset = Array.isArray(attached.assets) ? attached.assets[0] : null;
+      if (!asset || !asset.assetId) {
+        return { ok: false, reason: 'ATTACH_FAILED', message: '图片没有拿到资产 id（assetId），本轮不会发送图片' };
+      }
+      // 预览只用于本地显示；拿不到预览不影响资产绑定（如实降级为空预览）
+      let previewUrl = '';
+      try {
+        const preview = await service.readAsset(targetProjectId, asset.assetId, 480);
+        if (preview && preview.status === 'ok' && preview.asset && typeof preview.asset.dataUrl === 'string') {
+          previewUrl = preview.asset.dataUrl;
+        }
+      } catch (error) {
+        previewUrl = '';
+      }
+      return {
+        ok: true,
+        asset: {
+          assetId: asset.assetId,
+          name: asset.name || item.name || '参考图',
+          bytes: Number.isFinite(asset.bytes) ? asset.bytes : (Number.isFinite(item.bytes) ? item.bytes : 0),
+          mime: asset.mime || item.mime || '',
+        },
+        previewUrl,
+      };
+    } catch (error) {
+      return {
+        ok: false,
+        reason: 'PICK_FAILED',
+        message: error instanceof Error ? `选择参考图失败：${error.message}` : '选择参考图失败',
+      };
+    }
+  }, [state.project.activeId]);
 
   const panelCards = useMemo(() => {
     const cards = buildPanelCards(state, promptTips, imageBusy, previewViewModels.selected);
@@ -1335,11 +1401,12 @@ export default function App() {
             projectId={workspaceProjectId}
             exportHost={WORKSPACE_EXPORT_HOST}
             onOpenProjectExport={handleWorkspaceOpenExport}
+            onPickReferenceImage={handleWorkspacePickReferenceImage}
           />
         ),
       },
     ];
-  }, [state, promptTips, imageBusy, previewViewModels.selected, handleWorkspaceOpenExport]);
+  }, [state, promptTips, imageBusy, previewViewModels.selected, handleWorkspaceOpenExport, handleWorkspacePickReferenceImage]);
 
   const refreshProjectList = async () => {
     const service = projectServiceRef.current;

@@ -1,10 +1,14 @@
 /**
- * E1-C（T3）：参考图选择 / 预览 / 移除 + 明确 consent 勾选。
+ * E1-C（T3）+ T20：参考图选择 / 预览 / 移除 + 明确 consent 勾选。
  *
  * 边界：
- * - 只在渲染进程读**用户自己选的 File**（做本地预览与大小/类型校验），不上送、不落盘、不调 IPC；
- * - 未勾选同意时**不能运行**（运行按钮的禁用原因由 `RunControlBar` 如实展示，`workspaceAgentRun.mjs` 也会拦一次）；
+ * - **T20：选图必须走既有资产链**（`pickImages` → `attachImages` → `assetId`），
+ *   由 App 注入 `onPick`（面板不直接碰 `window.smartStore`）；没有资产链时只留浏览器兜底，
+ *   兜底选出来的图只有本地预览、**永远不是 READY**（BLOCKED + 原因）；
+ * - 本地预览用 `FileReader`（不上送、不落盘）；UI 只显示资产**短引用**，绝不显示 data URL 或绝对路径；
+ * - 未勾选同意时**不能运行**（`RunControlBar` 会如实展示禁用原因，`workspaceAgentRun.mjs` 再拦一次）；
  * - 缺图必须同时露出 `MISSING` 与 `BLOCKED`，不许悄悄退化成纯文本生成；
+ *   选了图但没拿到 assetId 时**没有绕过勾选**（E-F1）：要跑纯文本必须先「移除已选参考图」；
  * - 复选框用原生 `<input type="checkbox">`（UIA 可见），带 `aria-label` 与稳定 `id`。
  */
 
@@ -21,10 +25,22 @@ function readPreview(file) {
   });
 }
 
-export default function ReferenceImageField({ image, consent, disabled = false, onSelect, onRemove, onConsentChange }) {
+export default function ReferenceImageField({
+  image,
+  consent,
+  disabled = false,
+  busy = false,
+  onSelect,
+  onPick,
+  onRemove,
+  onConsentChange,
+}) {
   const inputRef = useRef(null);
   const described = describeReferenceImage(image);
   const granted = Boolean(consent && consent.granted);
+  const hasHostPicker = typeof onPick === 'function';
+  // 只有拿到项目资产 id 才算“图真的能进模型”；只有本地预览的一律 BLOCKED
+  const assetBound = described.assetBound;
 
   async function handleFileChange(event) {
     const input = event && event.target ? event.target : null;
@@ -32,13 +48,19 @@ export default function ReferenceImageField({ image, consent, disabled = false, 
     if (!file) return;
     const previewUrl = await readPreview(file);
     if (typeof onSelect === 'function') {
+      // 浏览器兜底：只有本地预览，没有 assetId → 状态会落成 BLOCKED（不静默降级）
       onSelect({ name: file.name, bytes: file.size, mime: file.type, previewUrl });
     }
     if (input) input.value = '';
   }
 
   function requestPick() {
-    if (disabled) return;
+    if (disabled || busy) return;
+    if (hasHostPicker) {
+      // 桌面模式：走既有资产链（pickImages → attachImages → assetId）
+      onPick();
+      return;
+    }
     if (inputRef.current && typeof inputRef.current.click === 'function') inputRef.current.click();
   }
 
@@ -50,11 +72,13 @@ export default function ReferenceImageField({ image, consent, disabled = false, 
         </span>
         <span
           className="ws-field-meta ws-image-state"
+          id="ws-reference-image-state"
           data-image-state={described.state}
+          data-asset-bound={assetBound ? 'true' : 'false'}
           role="status"
-          aria-label={`参考图状态：${described.state}`}
+          aria-label={`参考图状态：${described.state}${assetBound ? `（${described.assetShortId}，已绑定项目资产）` : (image ? '（未绑定项目资产，见下方原因）' : '（还没有选图）')}`}
         >
-          {described.state}
+          {described.state}{assetBound ? `（${described.assetShortId}）` : ''}
         </span>
       </div>
 
@@ -77,7 +101,7 @@ export default function ReferenceImageField({ image, consent, disabled = false, 
           <span className="ws-image-name">{image.name}</span>
           <span className="ws-image-meta">
             {formatBytes(image.bytes)} · {image.mime || 'MIME 未知'} ·{' '}
-            {image.assetId ? `受控资产 ${image.assetId}` : '未登记为受控资产（BLOCKED）'}
+            {assetBound ? `项目资产 ${described.assetShortId}` : '未绑定项目资产（BLOCKED）'}
           </span>
         </div>
       ) : (
@@ -90,16 +114,23 @@ export default function ReferenceImageField({ image, consent, disabled = false, 
         {described.text}
       </p>
 
+      {image && !assetBound ? (
+        <p className="ws-field-hint ws-field-hint-warn" role="note" aria-label="未绑定资产的说明" id="ws-image-asset-required-note">
+          这张参考图没有绑定项目资产：运行按钮会被禁用（UI_IMAGE_ASSET_REQUIRED），不发送任何图片。
+          要么重新「选择一张参考图」走项目资产链，要么「移除」后以纯文本运行（那时视觉分析如实标 NOT_RUN，不得声称为按图修改）。
+        </p>
+      ) : null}
+
       <div className="ws-field-actions">
         <button
           type="button"
           id="ws-reference-image-pick"
           className="ws-button"
           aria-label="选择一张参考图"
-          disabled={disabled}
+          disabled={disabled || busy}
           onClick={requestPick}
         >
-          {image ? '换一张参考图' : '选择参考图'}
+          {busy ? '正在登记资产…' : (image ? '换一张参考图' : '选择参考图')}
         </button>
         {image ? (
           <button
@@ -121,7 +152,7 @@ export default function ReferenceImageField({ image, consent, disabled = false, 
           type="checkbox"
           aria-label="同意把参考图发给模型"
           checked={granted}
-          disabled={disabled || !image}
+          disabled={disabled || !assetBound}
           onChange={(event) => {
             if (typeof onConsentChange === 'function') onConsentChange(Boolean(event.target.checked));
           }}
@@ -132,7 +163,7 @@ export default function ReferenceImageField({ image, consent, disabled = false, 
         {granted
           ? '已记录用户同意（只表示同意发图给模型）'
           : '未同意（BLOCKED）：没有 consent 不允许把图发给模型'}
-        {image ? '' : '；当前没有参考图，视觉分析 NOT_RUN'}
+        {assetBound ? '' : '；当前没有绑定项目资产的参考图，视觉分析 BLOCKED'}
       </p>
     </section>
   );

@@ -38,7 +38,7 @@ const REQUIRED_CONTROLS = [
   { label: '目标页选择字段', text: '目标页面选择', automationId: 'ws-target-page-field' },
   { label: '目标页单选组', text: '目标页面（一次只改一个页面）', automationId: '' },
   { label: '菜单页单选', text: '菜单页（menu）', automationId: 'ws-target-page-menu' },
-  { label: '参考图状态字段', text: '参考图状态', automationId: '' },
+  { label: '参考图状态字段（读值：READY 带资产短引用 / BLOCKED 带原因）', text: '参考图状态', automationId: 'ws-reference-image-state' },
   { label: '参考图选择按钮', text: '选择一张参考图', automationId: 'ws-reference-image-pick' },
   { label: '参考图同意勾选', text: '同意把参考图发给模型', automationId: 'ws-consent-checkbox' },
   { label: '设想输入框', text: '设想内容', automationId: 'ws-utterance-input' },
@@ -63,6 +63,10 @@ const REQUIRED_CONTROLS = [
   { label: '宿主导出执行器（读值 MISSING/READY）', text: '宿主导出执行器：', automationId: 'ws-export-host-status' },
   { label: '导出状态说明', text: '导出状态', automationId: 'ws-export-status' },
   { label: '去既有导出入口按钮', text: '改用项目既有导出入口', automationId: 'ws-open-project-export-button' },
+  // E-F3：adopted 版本树 → 可交付目录的导出执行器本轮未接，面板必须如实写 MISSING / NOT_RUN
+  { label: '版本树导出执行器状态（读值 MISSING / NOT_RUN）', text: '版本树导出执行器状态', automationId: 'ws-export-executor-not-implemented' },
+  // E-F2：四项检查由 Agent/Runtime 触发、UI 只读（不新增触发入口）
+  { label: '四项检查触发归属说明', text: '四项检查触发归属', automationId: 'ws-checks-ownership' },
   { label: '读取微信截图按钮', text: '读取真实微信验证截图', automationId: 'ws-verification-button' },
   { label: '微信截图状态', text: '微信截图状态', automationId: 'ws-verification-status' },
 ];
@@ -241,6 +245,12 @@ const REQUIRED_TRUTHFUL_TEXTS = [
   },
   { label: '微信截图状态必须落在 BLOCKED/READY 口径', text: '微信截图状态', automationId: 'ws-verification-status' },
   { label: '项目当前版本必须是 MISSING/READY 口径', text: '项目当前版本', automationId: 'ws-project-version' },
+  {
+    // T20：参考图必须绑定项目资产。READY 后面必须紧跟资产短引用；没资产只能 MISSING / BLOCKED。
+    label: '参考图状态必须绑定项目资产（没 assetId 不许 READY）',
+    automationId: 'ws-reference-image-state',
+    pattern: /参考图状态：(MISSING（还没有选图）|BLOCKED（未绑定项目资产，见下方原因）|READY（asset …[0-9A-Za-z_-]+)/,
+  },
 ];
 
 /** 明确禁止的伪造口径：面板绝不能出现“已导出”的正向结论。 */
@@ -568,7 +578,24 @@ function main(argv) {
     if (hit) missing.push(`禁止出现的伪造口径：「${forbidden}」（面板不得显示已导出/笼统 BLOCKED）`);
   }
 
-  line(`[4/4] 断言 ${REQUIRED_CONTROLS.length} 个必需控件 + ${report.conditional.length} 个条件控件（SKIPPED ${skippedCount}，上限 5） + ${report.truthfulTexts.length} 条如实口径（导出 3 项直接读状态值） + ${FORBIDDEN_TEXTS.length} 条禁止口径`);
+  // T20：选区（ws-* 节点）里不得出现 data URL 或绝对路径（平台只认 assetId）
+  const wsNodes = full.nodes.filter((node) => /^ws-/.test(node.automationId || '') || /^ws-/.test(node.ref || ''));
+  const leaked = wsNodes
+    .map((node) => `${node.name || ''} ${node.value || ''}`)
+    .filter((text) => /data:image|data:application|[A-Za-z]:\\\\|file:\/\//.test(text));
+  report.imageLeaks = { checked: wsNodes.length, leaked: leaked.length };
+  if (leaked.length) missing.push(`工作区面板里出现了 data URL / 绝对路径（${leaked.length} 处）：平台只认 assetId，UI 不得暴露本机路径`);
+
+  // T20 一致性：已经选了图（有「移除」按钮）时，状态不许还是 MISSING
+  const imageStateNode = findControl(full, { automationId: 'ws-reference-image-state' });
+  const imageRemoveNode = findControl(full, { automationId: 'ws-reference-image-remove' });
+  const imageStateName = imageStateNode ? (imageStateNode.name || '') : '';
+  report.imageState = { name: imageStateName, hasRemoveButton: Boolean(imageRemoveNode) };
+  if (imageRemoveNode && /：MISSING/.test(imageStateName)) {
+    missing.push(`参考图状态不一致：面板已有「移除已选参考图」按钮，但状态读作 ${JSON.stringify(imageStateName)}`);
+  }
+
+  line(`[4/4] 断言 ${REQUIRED_CONTROLS.length} 个必需控件 + ${report.conditional.length} 个条件控件（SKIPPED ${skippedCount}，上限 5） + ${report.truthfulTexts.length} 条如实口径（导出 3 项直接读值 + 参考图资产绑定） + ${FORBIDDEN_TEXTS.length} 条禁止口径`);
   line(`  目标页单选 ${radios.length} 个，其中平台禁用 ${disabledRadios.length} 个`);
   for (const entry of report.controls) {
     line(`  ${entry.found ? '✓' : '✗'} ${entry.label}${entry.found ? ` → ${entry.role} "${entry.name || ''}"${entry.automationId ? ` id=${entry.automationId}` : ''}` : ''}`);

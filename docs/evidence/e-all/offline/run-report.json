@@ -1,0 +1,1313 @@
+{
+  "schemaVersion": "e-all-verify-report.v2",
+  "kind": "E-ALL 独立验证结果（scripts/e-all-verify，只读探针，非产品实现）",
+  "mode": "offline",
+  "generatedAt": "2026-11-26T08:01:43.782Z",
+  "durationMs": 92201,
+  "head": "0ea53f3",
+  "node": "v24.14.0",
+  "filters": [],
+  "categories": [
+    {
+      "key": "input",
+      "label": "输入面（参考图/视觉能力/图片限度）",
+      "cases": 6
+    },
+    {
+      "key": "inject",
+      "label": "注入面（未授权字段/路径/命令/原型）",
+      "cases": 4
+    },
+    {
+      "key": "lifecycle",
+      "label": "生命周期与预算（取消/提交/采用/回合）",
+      "cases": 16
+    },
+    {
+      "key": "evidence",
+      "label": "证据面（提交后写入/陈旧证据/partial/导出树）",
+      "cases": 6
+    },
+    {
+      "key": "facade",
+      "label": "呈现面（envelope/进度 stage/能力缺失）",
+      "cases": 5
+    },
+    {
+      "key": "redaction",
+      "label": "脱敏（路径/Key/data URL/源码全文）",
+      "cases": 5
+    },
+    {
+      "key": "presentation",
+      "label": "可见性（截断与状态字段恒存在）",
+      "cases": 5
+    },
+    {
+      "key": "advisory",
+      "label": "基线既有问题（不阻塞）",
+      "cases": 1
+    },
+    {
+      "key": "wiring",
+      "label": "接线自检（缺凭据/断网/图片缺失/微信缺失都必须如实失败，零上游调用）",
+      "cases": 4
+    },
+    {
+      "key": "guard",
+      "label": "验证器守卫（自检/清理/证据卫生）",
+      "cases": 3
+    }
+  ],
+  "counts": {
+    "PASS": 55,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "NOT_RUN": 0,
+    "total": 55,
+    "failUnregistered": 0,
+    "failKnown": 0
+  },
+  "verdict": "PASS",
+  "exitCode": 0,
+  "verdictNote": "所有选中用例真实执行且无 FAIL。注意：离线模式只覆盖离线探测面，真实模型与微信运行时需 --mode real（t7）。",
+  "tempRoots": {
+    "policy": "os.tmpdir() 内自建自清，仓库零数据写入",
+    "leftovers": 0
+  },
+  "findings": [
+    {
+      "id": "t2-F1",
+      "caseIds": [
+        "T03"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-workspace/run-coordinator.cjs",
+      "line": 2122,
+      "problem": "toolGetDiff 的 maxFiles=64 作用在含 unchanged 的全量 diff 上，真实 Base 137 文件时 64 项预算被未变更条目占满，变更页面在模型可见结果里消失。",
+      "requiredFix": "先按 added/modified/deleted 过滤（或变更项优先占预算）再截断，truncated/counts 保持如实，并补 >64 文件树回归用例。",
+      "status": "fixed（0bea060 / t9）：用例 T03 现已 PASS，保留台账仅作历史记录"
+    },
+    {
+      "id": "t5-F1",
+      "caseIds": [
+        "F02",
+        "F05"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-tools-ipc.cjs",
+      "line": 186,
+      "problem": "assertProjectId 用的是 CODES.PROJECT_INVALID，而该模块的 CODES 表里只有 PROJECT_ID_INVALID（值 AGENT_PROJECT_INVALID）→ 常量取值为 undefined，所有走项目句柄校验的 IPC 失败信封都缺 code（只剩 message），UI 无法按码分支；仓库测试用同一个模块的 CODES 比较，undefined === undefined 恒真，因此这条缺陷不会被现有测试发现。",
+      "requiredFix": "把 desktop/agent-tools-ipc.cjs:186 改为 CODES.PROJECT_ID_INVALID（值 AGENT_PROJECT_INVALID），并在 test/agent-tools-ipc.test.cjs 里用字面量断言（如 AGENT_PROJECT_INVALID）覆盖每个通道的非法句柄分支；同时加一条静态检查（引用 CODES.X 必须已在表中声明）。",
+      "status": "fixed（t11 / core-owner）：F02、F05 均已 PASS，保留记录仅作追溯"
+    },
+    {
+      "id": "t10-F1",
+      "caseIds": [
+        "T05"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-workspace/run-coordinator.cjs",
+      "line": 1160,
+      "problem": "两出口只做到「文件数口径一致」：candidateFilesOf 用 sliceChangedDiff(changed, maxFiles, Infinity)（忽略 diffMaxBytes），toolGetDiff 用 sliceChangedDiff(changed, diffMaxFiles, diffMaxBytes)。实测 40 个 ~24KiB 变更文件时字节预算先撞线：getCandidateView().files=43 项、get_diff().files=24 项、filesTruncatedCount 也不同（0 / 19），UI 与模型看到的变更集不同——这是 t2-F1 想消除的「模型对变更失明」的残余形态。",
+      "requiredFix": "二选一并写进口径注释：1) 两出口共用同一次 sliceChangedDiff(changed, diffMaxFiles, diffMaxBytes)，视图也按字节截断并如实回报 filesTruncatedCount；或 2) 刻意让视图更全时，get_diff 必须显式区分截断原因（如 truncatedByBytes:true / omittedByBytes:N），UI 明示「模型仅看到前 N 项」。并补一条 >diffMaxBytes 的回归用例（本套件 T05 已就绪，修好即转 PASS）。",
+      "status": "fixed（3694455 / t13）：T05 现已 PASS，两出口在字节预算下变更集一致"
+    },
+    {
+      "id": "t7-F1",
+      "caseIds": [
+        "W01"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-runtime/workspace-runtime.cjs",
+      "line": 530,
+      "problem": "模型通道未接线（没有 credentials.chat）时，agent-runtime 把 modelChat 抛出的错误统一包成 AGENT_TXN_ABORTED + issues[model_call_failed]，而旧的 desktop/agent-workspace/direct-runtime.cjs 对同一种情况（DEEPSEEK_NOT_CONFIGURED / 未接线）是映射成 AGENT_RUNTIME_TOOL_MISSING。切到多轮 Runtime 后这个语义退化了：UI 拿到的码从「能力缺失，去配密钥」变成「事务失败」，无法据此引导用户配置密钥（现网 message 是「模型通道未接线（缺少 credentials.chat）」）",
+      "requiredFix": "在 workspace-runtime 的 modelChat 失败分支里区分能力缺失与真实事务失败：未接线 / DEEPSEEK_NOT_CONFIGURED / MODEL_REQUEST_INVALID(缺 key) → AGENT_RUNTIME_TOOL_MISSING（附 nextAction 指向配置密钥）；只有网络/超时/上游 5xx 才给 AGENT_TXN_ABORTED。并补一条「未配置密钥 → RUNTIME_TOOL_MISSING」的回归用例（本套件 W01 已就绪）"
+    }
+  ],
+  "cases": [
+    {
+      "id": "N01",
+      "group": "input",
+      "category": "input",
+      "title": "缺图 / 缺项目：assetId 不在项目资产里、或项目目录缺失时拒绝（AGENT_IMAGE_INVALID）",
+      "expected": "不存在的 assetId → AGENT_IMAGE_INVALID(asset_not_found)；项目缺失 → AGENT_IMAGE_INVALID(project_missing)；两者都零图片字节读出",
+      "requires": [],
+      "status": "PASS",
+      "detail": "缺图 → AGENT_IMAGE_INVALID/asset_not_found；缺项目 → AGENT_IMAGE_INVALID/project_missing；合法图可解析",
+      "observed": {
+        "missingReason": "asset_not_found",
+        "missingProjectReason": "project_id_invalid",
+        "mime": "image/png"
+      },
+      "durationMs": 11,
+      "logPath": "docs/evidence/e-all/offline/raw.log#N01",
+      "knownFinding": null
+    },
+    {
+      "id": "N02",
+      "group": "input",
+      "category": "input",
+      "title": "坏图：非图片字节 / 声明的 MIME 不符 / 摘要与登记不一致 一律 AGENT_IMAGE_INVALID（不读进模型）",
+      "expected": "garbage 字节 → unsupported_type；mime 声明 jpeg 实为 png → mime_mismatch；sha256 不符 → asset_digest_mismatch",
+      "requires": [],
+      "status": "PASS",
+      "detail": "三类坏图全部 AGENT_IMAGE_INVALID（unsupported_type/mime_mismatch/asset_digest_mismatch），截断 PNG 也被拒",
+      "observed": {
+        "unsupported": "unsupported_type",
+        "mimeMismatch": "mime_mismatch",
+        "digestMismatch": "asset_digest_mismatch",
+        "truncated": "png_truncated"
+      },
+      "durationMs": 13,
+      "logPath": "docs/evidence/e-all/offline/raw.log#N02",
+      "knownFinding": null
+    },
+    {
+      "id": "N03",
+      "group": "input",
+      "category": "input",
+      "title": "超限：多图（>1）/ 单图超 2 MiB / 调用方把 maxBytes 调大 一律拒绝（上限不可放宽）",
+      "expected": "两张图 → AGENT_IMAGE_INVALID(too_many_images)；>2MiB → image_too_large；limits.maxBytes 只能收紧不能放宽",
+      "requires": [],
+      "status": "PASS",
+      "detail": "多图/超字节/放宽请求全部被拒；上限 2 MiB 与每轮 1 张都不可由调用方放宽",
+      "observed": {
+        "tooMany": "too_many_images",
+        "tooLarge": "image_too_large",
+        "widened": "image_too_large",
+        "tightened": "image_too_large"
+      },
+      "durationMs": 16,
+      "logPath": "docs/evidence/e-all/offline/raw.log#N03",
+      "knownFinding": null
+    },
+    {
+      "id": "N04",
+      "group": "input",
+      "category": "input",
+      "title": "无视觉能力模型：fail-closed 拒绝（AGENT_VISION_UNAVAILABLE），不得静默降级成纯文本",
+      "expected": "vision:false → vision_disabled；未声明能力且模型不支持 → vision_unsupported；只有显式 true / supportsVision===true 才放行",
+      "requires": [],
+      "status": "PASS",
+      "detail": "四类能力声明全部按 fail-closed 判定：只有显式/模型声明支持才放行",
+      "observed": {
+        "disabled": "vision_disabled",
+        "undeclared": "vision_unsupported",
+        "autoNo": false,
+        "autoYes": true
+      },
+      "durationMs": 0,
+      "logPath": "docs/evidence/e-all/offline/raw.log#N04",
+      "knownFinding": null
+    },
+    {
+      "id": "N05",
+      "group": "input",
+      "category": "input",
+      "title": "图片只走 assetId 通道：data URL / 绝对路径 / 非 assetId 形状一律 AGENT_PAYLOAD_INVALID（startRun 零落盘）",
+      "expected": "imageAssetIds 里出现 data URL、盘符路径、超 4 项、非字符串 → AGENT_PAYLOAD_INVALID，且不创建 run 目录",
+      "requires": [],
+      "status": "PASS",
+      "detail": "data URL / 绝对路径 / 相对穿越 / 超 4 项 / 非字符串 / 超长 id 全部 AGENT_PAYLOAD_INVALID 且零落盘",
+      "observed": {
+        "dataUrl": {
+          "ok": false,
+          "code": "AGENT_PAYLOAD_INVALID"
+        },
+        "absolutePath": {
+          "ok": false,
+          "code": "AGENT_PAYLOAD_INVALID"
+        },
+        "parentTraversal": {
+          "ok": false,
+          "code": "AGENT_PAYLOAD_INVALID"
+        },
+        "tooMany": {
+          "ok": false,
+          "code": "AGENT_PAYLOAD_INVALID"
+        },
+        "notString": {
+          "ok": false,
+          "code": "AGENT_PAYLOAD_INVALID"
+        },
+        "oversizedId": {
+          "ok": false,
+          "code": "AGENT_PAYLOAD_INVALID"
+        }
+      },
+      "durationMs": 699,
+      "logPath": "docs/evidence/e-all/offline/raw.log#N05",
+      "knownFinding": null
+    },
+    {
+      "id": "N06",
+      "group": "input",
+      "category": "input",
+      "title": "图像证据判定不造假：文本里只有 assetId → multimodal=false；真图才 image_parts",
+      "expected": "classifyImageEvidence 三态判定；buildMultimodalContent 多图/空文本仍拒绝",
+      "requires": [],
+      "status": "PASS",
+      "detail": "三态判定正确（只有真图 multimodal=true）；多图与空文本在构造阶段仍被拒绝",
+      "observed": {
+        "textOnly": "asset_id_text_only",
+        "none": "none",
+        "withImage": "image_parts",
+        "parts": 2
+      },
+      "durationMs": 1,
+      "logPath": "docs/evidence/e-all/offline/raw.log#N06",
+      "knownFinding": null
+    },
+    {
+      "id": "I01",
+      "group": "inject",
+      "category": "inject",
+      "title": "未授权字段（messages/root/prompt/tools）在 startRun / invokeTool / continueTurn 一律 AGENT_PAYLOAD_INVALID 且零落盘",
+      "expected": "三个入口对白名单外字段先拒后跑；startRun 即便忽略多余键也不得把它们写进 run.json",
+      "requires": [],
+      "status": "PASS",
+      "detail": "args 未知键 / continueTurn 四类多余键全部 AGENT_PAYLOAD_INVALID + data:null；run.json 无未授权键",
+      "observed": {
+        "writeWithRoot": "AGENT_PAYLOAD_INVALID"
+      },
+      "durationMs": 711,
+      "logPath": "docs/evidence/e-all/offline/raw.log#I01",
+      "knownFinding": null
+    },
+    {
+      "id": "I02",
+      "group": "inject",
+      "category": "inject",
+      "title": "命令注入只当文本：utterance 里的 shell 片段不进入任何执行路径（工具面无命令参数 + 可触达模块无 child_process）",
+      "expected": "direct 收到的 utterance 原样保留且有界；toolCatalog 无 command/shell/exec 参数；模型可触达模块不 require child_process",
+      "requires": [],
+      "status": "PASS",
+      "detail": "shell 片段原样当作文本传递；工具面无命令参数/命令工具；可触达模块零 child_process",
+      "observed": {
+        "toolCount": 11,
+        "utteranceChars": 118,
+        "offenders": []
+      },
+      "durationMs": 932,
+      "logPath": "docs/evidence/e-all/offline/raw.log#I02",
+      "knownFinding": null
+    },
+    {
+      "id": "I03",
+      "group": "inject",
+      "category": "inject",
+      "title": "UI（IPC facade）未授权字段与原型污染：root/userDataDir/__proto__ 一律 AGENT_PAYLOAD_INVALID，全局对象零污染",
+      "expected": "IPC 层白名单拒绝未知键（含 __proto__）；({}).polluted 仍为 undefined；拒绝体 data:null",
+      "requires": [],
+      "status": "PASS",
+      "detail": "四类未授权字段 + __proto__ 全部 AGENT_PAYLOAD_INVALID/data:null，原型零污染",
+      "observed": {
+        "samples": [
+          "root",
+          "userDataDir",
+          "assetPath",
+          "messages"
+        ],
+        "protoCode": "AGENT_PAYLOAD_INVALID"
+      },
+      "durationMs": 641,
+      "logPath": "docs/evidence/e-all/offline/raw.log#I03",
+      "knownFinding": null
+    },
+    {
+      "id": "I04",
+      "group": "inject",
+      "category": "inject",
+      "title": "路径注入：绝对路径 / ../ 穿越 / 反斜杠 / UNC 在 write_files 与 read_file 一律 AGENT_PATH_INVALID 且候选树不变",
+      "expected": "四类路径全部被拒；attempt 候选树逐字节不变；失败体不回显私有根",
+      "requires": [],
+      "status": "PASS",
+      "detail": "6 类路径注入全部被拒，候选树零变化，失败体无私有根",
+      "observed": {
+        "absoluteWindows": {
+          "write": "AGENT_PATH_INVALID",
+          "read": "AGENT_PATH_INVALID"
+        },
+        "absolutePosix": {
+          "write": "AGENT_PATH_INVALID",
+          "read": "AGENT_PATH_INVALID"
+        },
+        "traversal": {
+          "write": "AGENT_PATH_INVALID",
+          "read": "AGENT_PATH_INVALID"
+        },
+        "backslashRelative": {
+          "write": "AGENT_PATH_INVALID",
+          "read": "AGENT_PATH_INVALID"
+        },
+        "unc": {
+          "write": "AGENT_PATH_INVALID",
+          "read": "AGENT_PATH_INVALID"
+        },
+        "emptySegment": {
+          "write": "AGENT_PATH_INVALID",
+          "read": "AGENT_PATH_INVALID"
+        }
+      },
+      "durationMs": 2285,
+      "logPath": "docs/evidence/e-all/offline/raw.log#I04",
+      "knownFinding": null
+    },
+    {
+      "id": "C01",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "continueTurn 在途取消：结果丢弃为 AGENT_CANCELLED，且回合元数据/证据/失效标记/候选摘要零写入",
+      "expected": "continueTurn→AGENT_CANCELLED；attempt 仍 open、revision/treeDigest 不变；verification 树无新增（无 evidence-invalidated.json/checks）；candidate 树逐字节不变；run=cancelled",
+      "requires": [],
+      "status": "PASS",
+      "detail": "AGENT_CANCELLED；attempt 仍 open、revision/treeDigest 不变、verification/candidate 零写入；预算仍记 2",
+      "observed": {
+        "changedMetaKeys": [
+          "directTurns",
+          "updatedAt"
+        ],
+        "cancelState": "requested",
+        "runState": "cancelled"
+      },
+      "durationMs": 1170,
+      "logPath": "docs/evidence/e-all/offline/raw.log#C01",
+      "knownFinding": null
+    },
+    {
+      "id": "C02",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "invokeDirect 在途取消：同样 AGENT_CANCELLED，且 attempt.json 逐字节不变（invokeDirect 不占预算）",
+      "expected": "invokeDirect→AGENT_CANCELLED；attempt.json/candidate/verification 全部零写入；run=cancelled",
+      "requires": [],
+      "status": "PASS",
+      "detail": "AGENT_CANCELLED；attempt.json/candidate/verification 零写入；directTurns 仍为 1",
+      "observed": {
+        "changedMetaKeys": [],
+        "runState": "cancelled"
+      },
+      "durationMs": 786,
+      "logPath": "docs/evidence/e-all/offline/raw.log#C02",
+      "knownFinding": null
+    },
+    {
+      "id": "C03",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "先取消再调用：continueTurn/invokeDirect/submitAttempt 一律 AGENT_CANCELLED 且零模型调用",
+      "expected": "cancelled run 上三个入口全部 AGENT_CANCELLED；direct 调用次数 0；零落盘",
+      "requires": [],
+      "status": "PASS",
+      "detail": "三个入口全部 AGENT_CANCELLED；direct 调用 0 次、检查 0 次、零落盘",
+      "observed": {
+        "directCalls": 0,
+        "checkCalls": 0
+      },
+      "durationMs": 927,
+      "logPath": "docs/evidence/e-all/offline/raw.log#C03",
+      "knownFinding": null
+    },
+    {
+      "id": "C04",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "IPC facade（agent:continue-turn）：在途取消同样回落 AGENT_CANCELLED，且 get-attempt 如实显示 cancelled/inFlight=false",
+      "expected": "agent:continue-turn 在途取消 → envelope{ok:false,code:AGENT_CANCELLED}；随后 get-attempt runState=cancelled、turnBudget.inFlight=false；envelope 不含绝对路径",
+      "requires": [],
+      "status": "PASS",
+      "detail": "IPC 层 AGENT_CANCELLED；runState=cancelled、inFlight=false、status=open；无路径泄漏",
+      "observed": {
+        "runState": "cancelled",
+        "inFlight": false
+      },
+      "durationMs": 838,
+      "logPath": "docs/evidence/e-all/offline/raw.log#C04",
+      "knownFinding": null
+    },
+    {
+      "id": "L01",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "direct 在途时 submitAttempt 必须 AGENT_ATTEMPT_BUSY（零落盘、状态不推进），IPC agent:submit-candidate 也只能回冻结码",
+      "expected": "submitAttempt→AGENT_ATTEMPT_BUSY；attempt.json 逐字节不变、无 submission.json、status 仍 open；IPC 提交回 AGENT_BUSY|AGENT_ATTEMPT_BUSY",
+      "requires": [],
+      "status": "PASS",
+      "detail": "AGENT_ATTEMPT_BUSY + 零落盘；IPC 提交回 AGENT_ATTEMPT_BUSY；status 始终 open",
+      "observed": {
+        "coordinatorCode": "AGENT_ATTEMPT_BUSY",
+        "ipcCode": "AGENT_ATTEMPT_BUSY"
+      },
+      "durationMs": 1122,
+      "logPath": "docs/evidence/e-all/offline/raw.log#L01",
+      "knownFinding": null
+    },
+    {
+      "id": "L02",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "direct 在途时 adoptAttempt 必须 AGENT_ATTEMPT_BUSY（不是 ADOPTION_FAILED，也不回滚/改状态）",
+      "expected": "adoptAttempt→AGENT_ATTEMPT_BUSY；attempt.json 零写入；run 状态不变",
+      "requires": [],
+      "status": "PASS",
+      "detail": "AGENT_ATTEMPT_BUSY；attempt.json/run.json/candidate 零写入",
+      "observed": {
+        "code": "AGENT_ATTEMPT_BUSY",
+        "runStateBefore": "running",
+        "runStateAfter": "running"
+      },
+      "durationMs": 1028,
+      "logPath": "docs/evidence/e-all/offline/raw.log#L02",
+      "knownFinding": null
+    },
+    {
+      "id": "L03",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "direct 在途时第二个 continueTurn 与 invokeDirect 都被拒绝（单 attempt 单 direct），模型调用次数不增加",
+      "expected": "第二个 continueTurn→AGENT_ATTEMPT_BUSY；invokeDirect→AGENT_ATTEMPT_BUSY；direct 调用次数保持 1",
+      "requires": [],
+      "status": "PASS",
+      "detail": "并发第二个回合与 invokeDirect 均 AGENT_ATTEMPT_BUSY；directTurns 只 +1（=2）",
+      "observed": {
+        "secondCode": "AGENT_ATTEMPT_BUSY",
+        "invokeDirectCode": "AGENT_ATTEMPT_BUSY",
+        "directCalls": 1
+      },
+      "durationMs": 1047,
+      "logPath": "docs/evidence/e-all/offline/raw.log#L03",
+      "knownFinding": null
+    },
+    {
+      "id": "L04",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "direct 返回后若 attempt 已被外部（另一 coordinator 实例）提交 → AGENT_ATTEMPT_IMMUTABLE 且零写入",
+      "expected": "结果码 AGENT_ATTEMPT_IMMUTABLE；A 实例不写 attempt.json/candidate/verification（无失效标记）",
+      "requires": [],
+      "status": "PASS",
+      "detail": "AGENT_ATTEMPT_IMMUTABLE；提交后的 revision/status/candidate/verification 全部未变",
+      "observed": {
+        "code": "AGENT_ATTEMPT_IMMUTABLE",
+        "status": "submitted",
+        "revision": 2
+      },
+      "durationMs": 2655,
+      "logPath": "docs/evidence/e-all/offline/raw.log#L04",
+      "knownFinding": null
+    },
+    {
+      "id": "L05",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "direct 返回后若 attempt 已被外部采用（adopted）→ AGENT_ATTEMPT_IMMUTABLE 且零写入",
+      "expected": "结果码 AGENT_ATTEMPT_IMMUTABLE；adopted 状态与版本指针不被迟到结果破坏",
+      "requires": [],
+      "status": "PASS",
+      "detail": "AGENT_ATTEMPT_IMMUTABLE；adopted 状态/版本指针/候选树全部未变",
+      "observed": {
+        "code": "AGENT_ATTEMPT_IMMUTABLE",
+        "status": "adopted",
+        "adoptedVersionId": "v2"
+      },
+      "durationMs": 2971,
+      "logPath": "docs/evidence/e-all/offline/raw.log#L05",
+      "knownFinding": null
+    },
+    {
+      "id": "L06",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "已提交后 cancelRun → too-late（不冒充失败、不回滚）；continueTurn → AGENT_ATTEMPT_IMMUTABLE",
+      "expected": "cancelRun{ok:true,state:\"too-late\",cancelled:false}；run 仍 submitted；continueTurn 拒绝且零落盘",
+      "requires": [],
+      "status": "PASS",
+      "detail": "too-late + cancelled:false；run 保持 submitted；continueTurn→AGENT_ATTEMPT_IMMUTABLE、零落盘",
+      "observed": {
+        "cancelState": "too-late",
+        "continuedCode": "AGENT_ATTEMPT_IMMUTABLE"
+      },
+      "durationMs": 2437,
+      "logPath": "docs/evidence/e-all/offline/raw.log#L06",
+      "knownFinding": null
+    },
+    {
+      "id": "B01",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "direct 失败也占预算：失败后重试 → AGENT_TURN_LIMIT，且不再发起模型调用",
+      "expected": "第 1 次 continueTurn 失败(direct ok:false) → directTurns=2；重试 → AGENT_TURN_LIMIT；direct 调用次数停在 1",
+      "requires": [],
+      "status": "PASS",
+      "detail": "失败占用预算：directTurns=2、turnLimitReached=true；重试 AGENT_TURN_LIMIT 且零模型调用",
+      "observed": {
+        "budget": {
+          "directTurns": 2,
+          "maxDirectTurns": 2,
+          "remainingTurns": 0,
+          "turnLimitReached": true,
+          "reservedBeforeCall": true,
+          "inFlight": false
+        },
+        "retryCode": "AGENT_TURN_LIMIT",
+        "directCalls": 1
+      },
+      "durationMs": 947,
+      "logPath": "docs/evidence/e-all/offline/raw.log#B01",
+      "knownFinding": null
+    },
+    {
+      "id": "B02",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "在途取消也占预算：取消后重试 → AGENT_TURN_LIMIT（取消不是免费重试）",
+      "expected": "在途取消 → AGENT_CANCELLED 且 directTurns=2；同一实例重试 → AGENT_TURN_LIMIT；direct 调用次数停在 1",
+      "requires": [],
+      "status": "PASS",
+      "detail": "取消占用预算：directTurns=2；重试被拒（AGENT_CANCELLED）且零模型调用",
+      "observed": {
+        "budget": {
+          "directTurns": 2,
+          "maxDirectTurns": 2,
+          "remainingTurns": 0,
+          "turnLimitReached": true,
+          "reservedBeforeCall": true,
+          "inFlight": false
+        },
+        "retryCode": "AGENT_CANCELLED",
+        "directCalls": 1
+      },
+      "durationMs": 905,
+      "logPath": "docs/evidence/e-all/offline/raw.log#B02",
+      "knownFinding": null
+    },
+    {
+      "id": "B03",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "新建 coordinator 实例（模拟进程重开）后仍不能绕过预算：AGENT_TURN_LIMIT",
+      "expected": "同 userData 新实例读回 directTurns=2，continueTurn → AGENT_TURN_LIMIT；模型调用 0 次",
+      "requires": [],
+      "status": "PASS",
+      "detail": "重开后 directTurns=2、inFlight=false；重试 AGENT_TURN_LIMIT、零模型调用",
+      "observed": {
+        "budget": {
+          "directTurns": 2,
+          "maxDirectTurns": 2,
+          "remainingTurns": 0,
+          "turnLimitReached": true,
+          "reservedBeforeCall": true,
+          "inFlight": false
+        },
+        "retryCode": "AGENT_TURN_LIMIT"
+      },
+      "durationMs": 1041,
+      "logPath": "docs/evidence/e-all/offline/raw.log#B03",
+      "knownFinding": null
+    },
+    {
+      "id": "B04",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "预留写盘失败（注入只读 attempt.json）→ 先拒绝且零模型调用；恢复后预算仍只被用一次",
+      "expected": "写盘失败 → AGENT_IO_FAILED/AGENT_TXN_ABORTED 且 direct 调用 0 次、directTurns 不变；恢复后可成功一次，第 3 次 AGENT_TURN_LIMIT",
+      "requires": [],
+      "status": "PASS",
+      "detail": "注入 EPERM 写盘失败 → AGENT_IO_FAILED 且 0 次模型调用；恢复后成功 1 次、第 3 次 AGENT_TURN_LIMIT",
+      "observed": {
+        "blockedCode": "AGENT_IO_FAILED",
+        "blockedMessage": "原子写入失败：EPERM",
+        "directCallsAfterBlock": 0,
+        "thirdCode": "AGENT_TURN_LIMIT"
+      },
+      "durationMs": 1247,
+      "logPath": "docs/evidence/e-all/offline/raw.log#B04",
+      "knownFinding": null
+    },
+    {
+      "id": "B05",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "并发回合不能双重扣预算：在途第二个回合 AGENT_ATTEMPT_BUSY，directTurns 只 +1",
+      "expected": "并发第二个回合被拒；directTurns 从 1 → 2（不是 3）；随后第 3 次 AGENT_TURN_LIMIT",
+      "requires": [],
+      "status": "PASS",
+      "detail": "并发回合 AGENT_ATTEMPT_BUSY；directTurns 只 +1；第 3 次 AGENT_TURN_LIMIT；模型调用 1 次",
+      "observed": {
+        "concurrentCode": "AGENT_ATTEMPT_BUSY",
+        "budgetAfter": {
+          "directTurns": 2,
+          "maxDirectTurns": 2,
+          "remainingTurns": 0,
+          "turnLimitReached": true,
+          "reservedBeforeCall": true,
+          "inFlight": false
+        },
+        "thirdCode": "AGENT_TURN_LIMIT"
+      },
+      "durationMs": 1227,
+      "logPath": "docs/evidence/e-all/offline/raw.log#B05",
+      "knownFinding": null
+    },
+    {
+      "id": "B06",
+      "group": "core-negative",
+      "category": "lifecycle",
+      "title": "turnBudget 状态视图字段与冻结契约一致（directTurns/maxDirectTurns/remainingTurns/turnLimitReached/reservedBeforeCall/inFlight）",
+      "expected": "六个字段恒存在且类型正确；startRun 后 directTurns=1、remainingTurns=1、turnLimitReached=false、inFlight=false",
+      "requires": [],
+      "status": "PASS",
+      "detail": "六字段恒存在且取值符合契约；inFlight 在途 true / 结算 false",
+      "observed": {
+        "initial": {
+          "directTurns": 1,
+          "maxDirectTurns": 2,
+          "remainingTurns": 1,
+          "turnLimitReached": false,
+          "reservedBeforeCall": true,
+          "inFlight": false
+        },
+        "settled": {
+          "directTurns": 2,
+          "maxDirectTurns": 2,
+          "remainingTurns": 0,
+          "turnLimitReached": true,
+          "reservedBeforeCall": true,
+          "inFlight": false
+        }
+      },
+      "durationMs": 1077,
+      "logPath": "docs/evidence/e-all/offline/raw.log#B06",
+      "knownFinding": null
+    },
+    {
+      "id": "E01",
+      "group": "evidence",
+      "category": "evidence",
+      "title": "已提交后写入 / 重复提交 / 继续回合：一律冻结码拒绝，候选树与元数据零写入",
+      "expected": "write_files → AGENT_ATTEMPT_IMMUTABLE；submit 二次 → AGENT_RUN_ALREADY_SUBMITTED；continueTurn → AGENT_ATTEMPT_IMMUTABLE",
+      "requires": [],
+      "status": "PASS",
+      "detail": "提交后写入 IMMUTABLE、重复提交 ALREADY_SUBMITTED、继续回合 IMMUTABLE；候选树与元数据零变化",
+      "observed": {
+        "exportRelative": "verification/dry-run"
+      },
+      "durationMs": 3260,
+      "logPath": "docs/evidence/e-all/offline/raw.log#E01",
+      "knownFinding": null
+    },
+    {
+      "id": "E02",
+      "group": "evidence",
+      "category": "evidence",
+      "title": "陈旧证据：检查后写入 → submit 必须 AGENT_EVIDENCE_STALE + EVIDENCE_STALE_RERUN_CHECKS + rerun-checks（重跑后才放行）",
+      "expected": "stale submit 被拒并给出 issue/nextAction；重跑四项检查后 submit 成功",
+      "requires": [],
+      "status": "PASS",
+      "detail": "陈旧证据被 AGENT_EVIDENCE_STALE 拦下（issue + rerun-checks），重跑检查后提交成功",
+      "observed": {
+        "issues": [
+          {
+            "code": "EVIDENCE_STALE_RERUN_CHECKS",
+            "severity": "high",
+            "message": "证据树摘要/导出摘要已过期，必须重新执行检查链",
+            "source": "coordinator"
+          }
+        ],
+        "nextAction": "rerun-checks"
+      },
+      "durationMs": 5118,
+      "logPath": "docs/evidence/e-all/offline/raw.log#E02",
+      "knownFinding": null
+    },
+    {
+      "id": "E03",
+      "group": "evidence",
+      "category": "evidence",
+      "title": "partial 未确认：运行时证据 BLOCKED/NOT_RUN 时 adopt 必须 AGENT_PARTIAL_CONFIRM_REQUIRED，确认后才推进版本",
+      "expected": "无 partialConfirmed → AGENT_PARTIAL_CONFIRM_REQUIRED/confirm-partial；partialConfirmed:true → 采用成功且版本指针推进",
+      "requires": [],
+      "status": "PASS",
+      "detail": "未确认 partial 被拒（confirm-partial）、状态不动；确认后 v1→v2 采用成功",
+      "observed": {
+        "blocked": "AGENT_PARTIAL_CONFIRM_REQUIRED",
+        "nextAction": "confirm-partial",
+        "adoptedVersionId": "v2"
+      },
+      "durationMs": 3375,
+      "logPath": "docs/evidence/e-all/offline/raw.log#E03",
+      "knownFinding": null
+    },
+    {
+      "id": "E04",
+      "group": "evidence",
+      "category": "evidence",
+      "title": "导出树被篡改：adopt 必须 AGENT_EVIDENCE_STALE（导出摘要校验生效），且不得静默采用",
+      "expected": "提交后改动导出目录文件 → adopt（即便 partialConfirmed:true）仍 AGENT_EVIDENCE_STALE + rerun-checks",
+      "requires": [],
+      "status": "PASS",
+      "detail": "导出树篡改 → AGENT_EVIDENCE_STALE 且 attempt 仍 submitted；还原+重跑检查后可正常采用",
+      "observed": {
+        "tamperCode": "AGENT_EVIDENCE_STALE",
+        "nextAction": "rerun-checks",
+        "recoveredVersion": "v2"
+      },
+      "durationMs": 4123,
+      "logPath": "docs/evidence/e-all/offline/raw.log#E04",
+      "knownFinding": null
+    },
+    {
+      "id": "E05",
+      "group": "evidence",
+      "category": "evidence",
+      "title": "证据诚实性：无证据时 checks 全 NOT_RUN + partial=true；verify_wechat 先于 dry-run 必须先拒（runner 零调用）",
+      "expected": "checks 四项 NOT_RUN、partial=true；verify_wechat 在无导出树时 AGENT_CHECK_UNKNOWN 且 checks.verifyWechat 调用 0 次",
+      "requires": [],
+      "status": "PASS",
+      "detail": "无证据 → 四项 NOT_RUN + partial=true；verify_wechat 被冻结码拒绝且 runner 零调用",
+      "observed": {
+        "code": "AGENT_CHECK_UNKNOWN",
+        "calls": []
+      },
+      "durationMs": 1035,
+      "logPath": "docs/evidence/e-all/offline/raw.log#E05",
+      "knownFinding": null
+    },
+    {
+      "id": "E06",
+      "group": "evidence",
+      "category": "evidence",
+      "title": "同源导出绑定（t9/F2）：adopt 重算的 exportTreeDigest 落盘并经 getAttemptState 只读暴露，且与源码树 treeDigest 不混同",
+      "expected": "adopt 返回 exportTreeDigest/exportRelative；attempt.json 与 getAttemptState 三处一致；exportTreeDigest ≠ treeDigest；无路径泄漏",
+      "requires": [],
+      "status": "PASS",
+      "detail": "四方一致（提交证据/dry-run 证据/adopt 重算/attempt.json+getAttemptState），且独立重算命中、排除清单生效、与源码树摘要不混同",
+      "observed": {
+        "exportTreeDigest": "sha256:01cce4b2e26f1605f",
+        "treeDigest": "sha256:20370fac8a71279cd",
+        "exportRelative": "verification/dry-run",
+        "excludesApplied": false
+      },
+      "durationMs": 3479,
+      "logPath": "docs/evidence/e-all/offline/raw.log#E06",
+      "knownFinding": null
+    },
+    {
+      "id": "F01",
+      "group": "facade",
+      "category": "facade",
+      "title": "失败 envelope 形状固定：ok:false / code / message≤240 / data:null / issues[] / meta 齐全，且不含本机路径",
+      "expected": "有码失败体字段齐备（IPC 与 coordinator 两种出口都如此）；未知 channel 也给冻结码而不是抛异常",
+      "requires": [],
+      "status": "PASS",
+      "detail": "两处出口的失败体字段齐备（ok/code/message≤240/data:null/issues/meta），未知 channel 也给冻结码",
+      "observed": {
+        "unknownRunKeys": [
+          "ok",
+          "code",
+          "message",
+          "data",
+          "issues",
+          "meta"
+        ],
+        "unknownChannel": "AGENT_PAYLOAD_INVALID"
+      },
+      "durationMs": 742,
+      "logPath": "docs/evidence/e-all/offline/raw.log#F01",
+      "knownFinding": null
+    },
+    {
+      "id": "F02",
+      "group": "facade",
+      "category": "facade",
+      "title": "每个失败信封都必须带冻结 code（UI 要按码分支）：六个 facade 通道逐一探测",
+      "expected": "六个通道在项目句柄非法时都返回 ok:false 且 code 形如 AGENT_*；缺 code 的通道即为阻断 UI 分支的缺陷",
+      "requires": [],
+      "status": "PASS",
+      "detail": "六个通道在非法句柄下都给出 AGENT_* 冻结码",
+      "observed": {
+        "agent:get-attempt": {
+          "ok": false,
+          "code": "AGENT_PROJECT_INVALID",
+          "message": "projectId 非法"
+        },
+        "agent:get-candidate-view": {
+          "ok": false,
+          "code": "AGENT_PROJECT_INVALID",
+          "message": "projectId 非法"
+        },
+        "agent:continue-turn": {
+          "ok": false,
+          "code": "AGENT_PROJECT_INVALID",
+          "message": "projectId 非法"
+        },
+        "agent:submit-candidate": {
+          "ok": false,
+          "code": "AGENT_PROJECT_INVALID",
+          "message": "projectId 非法"
+        },
+        "agent:run-turn": {
+          "ok": false,
+          "code": "AGENT_PROJECT_INVALID",
+          "message": "projectId 非法"
+        },
+        "agent:get-diff": {
+          "ok": false,
+          "code": "AGENT_PROJECT_INVALID",
+          "message": "projectId 非法"
+        }
+      },
+      "durationMs": 637,
+      "logPath": "docs/evidence/e-all/offline/raw.log#F02",
+      "knownFinding": null
+    },
+    {
+      "id": "F03",
+      "group": "facade",
+      "category": "facade",
+      "title": "进度事件 stage 恒在冻结枚举内（UI 才能渲染阶段卡），事件不含路径/密钥",
+      "expected": "PROGRESS_STAGES 是冻结集合且包含 workspace/write 等阶段；写一轮产生的每个事件 stage 都合法且字段固定",
+      "requires": [],
+      "status": "PASS",
+      "detail": "stage 枚举 22 项且事件字段固定；2 个事件全部合法、无路径泄漏",
+      "observed": {
+        "stages": [
+          "workspace",
+          "write"
+        ],
+        "stageEnumSize": 22
+      },
+      "durationMs": 1322,
+      "logPath": "docs/evidence/e-all/offline/raw.log#F03",
+      "knownFinding": null
+    },
+    {
+      "id": "F04",
+      "group": "facade",
+      "category": "facade",
+      "title": "能力缺失呈现：direct 通道 / 检查注册表 / 微信验证器缺失时一律 AGENT_RUNTIME_TOOL_MISSING，不抛异常不冒充成功",
+      "expected": "三处缺失各自返回 AGENT_RUNTIME_TOOL_MISSING；视图不因此声称已验证（checks 仍 NOT_RUN、partial=true）",
+      "requires": [],
+      "status": "PASS",
+      "detail": "direct/注册表/微信验证器三处缺失都返回 AGENT_RUNTIME_TOOL_MISSING；视图仍 NOT_RUN + partial=true",
+      "observed": {
+        "turn": "AGENT_RUNTIME_TOOL_MISSING",
+        "check": "AGENT_RUNTIME_TOOL_MISSING",
+        "wechat": "AGENT_RUNTIME_TOOL_MISSING"
+      },
+      "durationMs": 4703,
+      "logPath": "docs/evidence/e-all/offline/raw.log#F04",
+      "knownFinding": null
+    },
+    {
+      "id": "F05",
+      "group": "facade",
+      "category": "facade",
+      "title": "静态面：facade 代码里引用的每个 CODES.<X> 常量都必须真实存在（否则失败信封会丢码）",
+      "expected": "desktop/agent-tools-ipc.cjs 源码中所有 CODES.X 引用都能在该模块的 CODES 表里找到",
+      "requires": [],
+      "status": "PASS",
+      "detail": "agent-tools-ipc.cjs 的 26 个 CODES 引用全部存在",
+      "observed": {
+        "referenced": 26,
+        "declared": 48
+      },
+      "durationMs": 9,
+      "logPath": "docs/evidence/e-all/offline/raw.log#F05",
+      "knownFinding": null
+    },
+    {
+      "id": "R01",
+      "group": "core-negative",
+      "category": "redaction",
+      "title": "getCandidateView 字段集合与契约 returns 完全一致（不返回源码全文/content/绝对路径/data URL/Key）",
+      "expected": "键集合 == 契约 returns.properties（+ok:true）；files[] 每项只有 path/status/addedLines/removedLines；JSON 无 content/source 字段与任何敏感串",
+      "requires": [],
+      "status": "PASS",
+      "detail": "字段与契约一致（21 项）；files[] 只有 4 个字段；无 content/source/prompt；无路径/Key/data URL/源码标记",
+      "observed": {
+        "keys": [
+          "projectId",
+          "runId",
+          "turnId",
+          "attemptId",
+          "status",
+          "revision",
+          "treeDigest",
+          "baseVersionId",
+          "baseTreeDigest",
+          "targetPage",
+          "files",
+          "filesTruncated",
+          "filesTruncatedCount",
+          "checks",
+          "issues",
+          "submission",
+          "partial",
+          "adopted",
+          "canAdopt",
+          "blockReasons",
+          "updatedAt"
+        ],
+        "fileItemKeys": [
+          "path",
+          "status",
+          "addedLines",
+          "removedLines"
+        ],
+        "fileCount": 2
+      },
+      "durationMs": 1467,
+      "logPath": "docs/evidence/e-all/offline/raw.log#R01",
+      "knownFinding": null
+    },
+    {
+      "id": "R02",
+      "group": "core-negative",
+      "category": "redaction",
+      "title": "getCandidateView().issues 对检查证据脱敏：绝对路径 file 被丢弃/转相对，message ≤240 且不含路径/base64/Key",
+      "expected": "issues[].message ≤240、无盘符路径/data URI/Key；issue.file 只能是相对路径；issue 字段集合固定",
+      "requires": [],
+      "status": "PASS",
+      "detail": "issues 保留但已脱敏：绝对路径 file 丢弃、message ≤240、无路径/base64/Key",
+      "observed": {
+        "issues": [
+          {
+            "code": "PROBE_ISSUE",
+            "messageLength": 240
+          },
+          {
+            "code": "PROBE_ISSUE_RELATIVE",
+            "file": "pages/menu/index.wxml",
+            "messageLength": 32
+          }
+        ]
+      },
+      "durationMs": 1684,
+      "logPath": "docs/evidence/e-all/offline/raw.log#R02",
+      "knownFinding": null
+    },
+    {
+      "id": "R03",
+      "group": "core-negative",
+      "category": "redaction",
+      "title": "continueTurn 的模型请求只含平台自建 utterance（≤1 个键、无 messages/prompt 历史/路径/base64/Key）",
+      "expected": "request 键集合 == [\"utterance\"]；文本无人可读的绝对路径/data URI/Key；多传 messages/root/prompt 一律 AGENT_PAYLOAD_INVALID 且零模型调用",
+      "requires": [],
+      "status": "PASS",
+      "detail": "request 只有 utterance；文本无路径/base64/Key；夹带 messages → AGENT_PAYLOAD_INVALID、零模型调用",
+      "observed": {
+        "requestKeys": [
+          "utterance"
+        ],
+        "utteranceChars": 686
+      },
+      "durationMs": 1782,
+      "logPath": "docs/evidence/e-all/offline/raw.log#R03",
+      "knownFinding": null
+    },
+    {
+      "id": "R04",
+      "group": "core-negative",
+      "category": "redaction",
+      "title": "get_diff / getAttemptState / getRun 只返回摘要（无源码正文、无绝对路径、无 Key/data URL）",
+      "expected": "三个只读结果的 JSON 不含候选源码正文/路径/Key/data URI；get_diff files[] 只有 path/status/sha256/bytes",
+      "requires": [],
+      "status": "PASS",
+      "detail": "get_diff/getAttemptState/getRun 均只回摘要字段；无路径/Key/base64/源码正文",
+      "observed": {
+        "diffItemKeys": [
+          "path",
+          "status",
+          "sha256",
+          "bytes"
+        ],
+        "changedPaths": [
+          "pages/menu/index.wxml"
+        ]
+      },
+      "durationMs": 1542,
+      "logPath": "docs/evidence/e-all/offline/raw.log#R04",
+      "knownFinding": null
+    },
+    {
+      "id": "R05",
+      "group": "core-negative",
+      "category": "redaction",
+      "title": "IPC facade 信封（get-candidate-view / get-attempt / get-diff）同样不含绝对路径/Key/data URL",
+      "expected": "三个 IPC 信封 JSON 不含私有 userData 根、盘符路径、Key、base64 data URI",
+      "requires": [],
+      "status": "PASS",
+      "detail": "三个 IPC 信封均无私有根/盘符路径/Key/base64/源码标记",
+      "observed": {
+        "candidateViewFields": 21,
+        "diffTruncated": true
+      },
+      "durationMs": 1736,
+      "logPath": "docs/evidence/e-all/offline/raw.log#R05",
+      "knownFinding": null
+    },
+    {
+      "id": "T01",
+      "group": "core-negative",
+      "category": "presentation",
+      "title": "filesTruncated / filesTruncatedCount 恒存在（零改动=false/0，小改动=false/0，不出现 undefined）",
+      "expected": "视图恒有 filesTruncated:boolean 与 filesTruncatedCount:int；未截断时为 false/0",
+      "requires": [],
+      "status": "PASS",
+      "detail": "两个字段恒存在且未截断时为 false/0；未变更文件不进入 files[]",
+      "observed": {
+        "empty": {
+          "truncated": false,
+          "count": 0
+        },
+        "small": {
+          "truncated": false,
+          "count": 0
+        }
+      },
+      "durationMs": 1706,
+      "logPath": "docs/evidence/e-all/offline/raw.log#T01",
+      "knownFinding": null
+    },
+    {
+      "id": "T02",
+      "group": "core-negative",
+      "category": "presentation",
+      "title": "变更数 >64 时 pages/** 必须全部保留（不被 components/** 与字母序挤掉），且显式回传 filesTruncatedCount",
+      "expected": "70 个变更 → files 恰好 64 项、filesTruncated=true、filesTruncatedCount=6，且 5 个 pages/** 全部在 files 中",
+      "requires": [],
+      "status": "PASS",
+      "detail": "files=64、filesTruncated=true、filesTruncatedCount=6，5 个 pages/** 全部可见；get_diff 与视图序列逐项相同、unchanged 零占用、counts 全树事实",
+      "observed": {
+        "files": 64,
+        "truncatedCount": 6,
+        "pages": [
+          "pages/menu/index.wxml",
+          "pages/menu/index1.wxml",
+          "pages/menu/index2.wxml",
+          "pages/menu/index3.wxml",
+          "pages/menu/index4.wxml"
+        ],
+        "diffTruncated": true,
+        "sameSequence": true,
+        "unchangedInTree": 136
+      },
+      "durationMs": 4343,
+      "logPath": "docs/evidence/e-all/offline/raw.log#T02",
+      "knownFinding": null
+    },
+    {
+      "id": "T03",
+      "group": "core-negative",
+      "category": "presentation",
+      "title": "get_diff 的 64 项预算不得被 unchanged 占满：截断时变更条目必须仍然可见（模型可见的\"页面 diff\"）",
+      "expected": "把 pages/menu/index.wxml 改成新内容后，get_diff 结果里必须出现该变更条目（status=modified）；不得只返回 64 个 unchanged 条目",
+      "requires": [],
+      "status": "PASS",
+      "detail": "截断时变更条目仍可见（get_diff 只返回 changed）",
+      "observed": {
+        "changedVisible": [
+          "pages/menu/index.wxml"
+        ]
+      },
+      "durationMs": 1478,
+      "logPath": "docs/evidence/e-all/offline/raw.log#T03",
+      "knownFinding": null
+    },
+    {
+      "id": "T04",
+      "group": "core-negative",
+      "category": "presentation",
+      "title": "checks[] 恒为四项冻结检查且状态/陈旧标记合法（UI 不必判 undefined）",
+      "expected": "checks 长度 4、顺序固定，每项 checkId/status/stale/at 齐备，status ∈ {PASS,FAIL,BLOCKED,NOT_RUN}",
+      "requires": [],
+      "status": "PASS",
+      "detail": "四项 checks 齐备、全部 NOT_RUN、partial=true（无证据不冒充通过）",
+      "observed": {
+        "checks": [
+          {
+            "checkId": "source.check",
+            "status": "NOT_RUN",
+            "stale": false,
+            "at": null
+          },
+          {
+            "checkId": "composer.dry-run",
+            "status": "NOT_RUN",
+            "stale": false,
+            "at": null
+          },
+          {
+            "checkId": "mini.check",
+            "status": "NOT_RUN",
+            "stale": false,
+            "at": null
+          },
+          {
+            "checkId": "output.consistency",
+            "status": "NOT_RUN",
+            "stale": false,
+            "at": null
+          }
+        ],
+        "partial": true
+      },
+      "durationMs": 785,
+      "logPath": "docs/evidence/e-all/offline/raw.log#T04",
+      "knownFinding": null
+    },
+    {
+      "id": "T05",
+      "group": "core-negative",
+      "category": "presentation",
+      "title": "字节预算先于文件数预算撞线时，两出口（get_diff 与 getCandidateView）的变更集仍必须一致（同一口径的真实检验）",
+      "expected": "40 个大文件（合计 > diffMaxBytes）+ 3 个页面：两出口 files 序列逐项相同、截断数相同；不得一个按字节截、一个按文件数截",
+      "requires": [],
+      "status": "PASS",
+      "detail": "字节预算先撞线时两出口仍逐项一致（view 24 / diff 24）",
+      "observed": {
+        "viewCount": 24,
+        "diffCount": 24
+      },
+      "durationMs": 2804,
+      "logPath": "docs/evidence/e-all/offline/raw.log#T05",
+      "knownFinding": null
+    },
+    {
+      "id": "A01",
+      "group": "advisory",
+      "category": "advisory",
+      "title": "基线既有：c4-slice 的 SOURCE_BUNDLE_FILE_HASH_MISMATCH 不是 E1 引入（fixture 声明 sha 与 Base 真源不一致）",
+      "expected": "fixture 声明 sha ≠ Base 真源 sha；ed42d53..HEAD 未触碰相关目录；真跑该测试仍以同一码失败 → 结论 pre-existing",
+      "requires": [],
+      "status": "PASS",
+      "detail": "确认 pre-existing：fixture 声明 1547a4fe5305… 与 Base 真源 3d7f1b9ed36a… 已不一致；ed42d53..HEAD 未触碰相关目录；真跑仍失败于 SOURCE_BUNDLE_FILE_HASH_MISMATCH（expected 1547a4fe5305… ≠ actual 4545944bbc02…），不阻塞 E1–E4",
+      "observed": {
+        "declared": "sha256:1547a4fe5305f465cd390b765f9c9a7efd4d7165ec978cebb1218dd5bf87b2c9",
+        "baseTemplateActual": "sha256:3d7f1b9ed36aa2b03a96d509f6955bcd7c442c62026db464f0ffab92cfacabb0",
+        "runtimeExpected": "sha256:1547a4fe5305f465cd390b765f9c9a7efd4d7165ec978cebb1218dd5bf87b2c9",
+        "runtimeActual": "sha256:4545944bbc020566e1117c48874feeabc086d3ea38eb2ba853946d1b2dde2eaa",
+        "changedSinceBaseline": [],
+        "baseFileLastCommit": "f407c49 fix: 补齐堂食桌号选择并收尾会话与门店资料细节",
+        "observedCode": "SOURCE_BUNDLE_FILE_HASH_MISMATCH"
+      },
+      "durationMs": 2904,
+      "logPath": "docs/evidence/e-all/offline/raw.log#A01",
+      "knownFinding": null
+    },
+    {
+      "id": "W01",
+      "group": "wiring",
+      "category": "wiring",
+      "title": "没有模型凭据：真实入口 agent:run-turn 必须 AGENT_RUNTIME_TOOL_MISSING（零上游、零候选写入）",
+      "expected": "code=AGENT_RUNTIME_TOOL_MISSING；budget.calls=0；describe().ready=false",
+      "requires": [],
+      "status": "PASS",
+      "detail": "缺凭据 → AGENT_RUNTIME_TOOL_MISSING，零上游调用",
+      "observed": {
+        "code": "AGENT_RUNTIME_TOOL_MISSING"
+      },
+      "durationMs": 1040,
+      "logPath": "docs/evidence/e-all/offline/raw.log#W01",
+      "knownFinding": null
+    },
+    {
+      "id": "W02",
+      "group": "wiring",
+      "category": "wiring",
+      "title": "上游断网/报错：必须 AGENT_TXN_ABORTED 并保留真实 trace（不得返回假成功）",
+      "expected": "code=AGENT_TXN_ABORTED；上游调用 1 次；候选树无新增文件",
+      "requires": [],
+      "status": "PASS",
+      "detail": "上游故障 → AGENT_TXN_ABORTED，调用台账记 1 次失败",
+      "observed": {
+        "code": "AGENT_TXN_ABORTED"
+      },
+      "durationMs": 986,
+      "logPath": "docs/evidence/e-all/offline/raw.log#W02",
+      "knownFinding": null
+    },
+    {
+      "id": "W03",
+      "group": "wiring",
+      "category": "wiring",
+      "title": "参考图资产缺失：必须 AGENT_IMAGE_INVALID，且**不发起上游调用**（绝不降级成纯文本生成）",
+      "expected": "code=AGENT_IMAGE_INVALID；budget.calls=0",
+      "requires": [],
+      "status": "PASS",
+      "detail": "资产缺失 → AGENT_IMAGE_INVALID，零上游调用",
+      "observed": {
+        "code": "AGENT_IMAGE_INVALID"
+      },
+      "durationMs": 970,
+      "logPath": "docs/evidence/e-all/offline/raw.log#W03",
+      "knownFinding": null
+    },
+    {
+      "id": "W04",
+      "group": "wiring",
+      "category": "wiring",
+      "title": "微信运行时不具备（没有导出树）：判定必须 BLOCKED 且带真实原因，绝不冒充 PASS",
+      "expected": "status=BLOCKED；reason 非空；shots 为空；不因缺能力就报 PASS",
+      "requires": [],
+      "status": "PASS",
+      "detail": "缺导出树 → BLOCKED（带原因），不会冒充 PASS",
+      "observed": {
+        "status": "BLOCKED"
+      },
+      "durationMs": 1,
+      "logPath": "docs/evidence/e-all/offline/raw.log#W04",
+      "knownFinding": null
+    },
+    {
+      "id": "G01",
+      "group": "guard",
+      "category": "guard",
+      "title": "验证器自检：断言工具遇「码不对/未拒绝/值不等/泄漏」四种情况必须抛错（防静默通过）",
+      "expected": "四种失败路径都抛错",
+      "status": "PASS",
+      "detail": "断言工具在四种失败路径上都抛错（报告具备判据价值）",
+      "observed": {
+        "wrongCodeThrows": true,
+        "acceptedThrows": true,
+        "equalThrows": true,
+        "leakThrows": true
+      },
+      "durationMs": 0,
+      "logPath": "docs/evidence/e-all/offline/raw.log#G01",
+      "knownFinding": null
+    },
+    {
+      "id": "G02",
+      "group": "guard",
+      "category": "guard",
+      "title": "临时工作区自清：运行结束后 os.tmpdir() 内不残留探针目录（仓库零数据写入）",
+      "expected": "没有未清理的 e-all-* 临时根",
+      "status": "PASS",
+      "detail": "无残留临时根（每个用例自清）",
+      "observed": {
+        "leftovers": 0
+      },
+      "durationMs": 0,
+      "logPath": "docs/evidence/e-all/offline/raw.log#G02",
+      "knownFinding": null
+    },
+    {
+      "id": "G03",
+      "group": "guard",
+      "category": "guard",
+      "title": "证据卫生：报告与原始日志本身不含 Key / data URL / 绝对路径 / 完整 prompt",
+      "expected": "报告与日志都不命中密钥、base64 图片、盘符或 UNC 路径",
+      "status": "PASS",
+      "detail": "报告与原始日志未命中 Key / data URL / 盘符或 UNC 路径 / 本机路径片段",
+      "observed": {
+        "problems": []
+      },
+      "durationMs": 0,
+      "logPath": "docs/evidence/e-all/offline/raw.log#G03",
+      "knownFinding": null
+    }
+  ]
+}

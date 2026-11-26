@@ -1,0 +1,838 @@
+{
+  "kind": "E-ALL E4 真实链证据",
+  "mode": "stub-wiring",
+  "modeLabel": "stub-wiring（桩模型接线自检，零上游，不是真实链证据）",
+  "head": "0ea53f3c1c356d8b06f7d6a31f2c868800807762",
+  "generatedAt": "2026-11-26T07:57:56.939Z",
+  "budgetLimit": 24,
+  "referenceImage": {
+    "path": "docs/evidence/m7/wechat/classic-noblock-menu.png",
+    "bytes": 104327,
+    "sha256": "df66d414b3d17bd213437e014390dbd9c4d3056ba9e16285f9fa52d9168eeb94"
+  },
+  "idea": "商品图更大、价格更突出、卡片圆角更柔和，保留分类与加购逻辑",
+  "capabilities": {
+    "stubModel": true,
+    "note": "接线自检：模型是桩，不是真实链证据"
+  },
+  "steps": [
+    {
+      "step": "input: 参考图登记为项目资产",
+      "ok": true,
+      "at": "2026-11-26T07:57:57.331Z",
+      "assetId": "a_df66d414b3d17bd2",
+      "bytes": 104327,
+      "sha256": "df66d414b3d17bd213437e014390dbd9c4d3056ba9e16285f9fa52d9168eeb94"
+    },
+    {
+      "step": "agent:run-turn（真实入口，带参考图）",
+      "ok": true,
+      "at": "2026-11-26T07:57:58.579Z",
+      "data": {}
+    },
+    {
+      "step": "get-candidate-view：有真实变更",
+      "ok": true,
+      "at": "2026-11-26T07:57:58.749Z",
+      "files": [
+        {
+          "path": "pages/menu/index.wxss",
+          "status": "modified",
+          "addedLines": 3,
+          "removedLines": 0
+        },
+        {
+          "path": "components/product-card/index.wxss",
+          "status": "modified",
+          "addedLines": 2,
+          "removedLines": 0
+        }
+      ],
+      "revision": 2,
+      "filesTruncated": false
+    },
+    {
+      "step": "四检查真实执行（run_check 工具，绑定当前 attempt/treeDigest）",
+      "ok": true,
+      "at": "2026-11-26T07:58:01.792Z",
+      "checks": [
+        {
+          "checkId": "source.check",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        },
+        {
+          "checkId": "composer.dry-run",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        },
+        {
+          "checkId": "mini.check",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        },
+        {
+          "checkId": "output.consistency",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "step": "场景2 首轮真实变更：页面 1 个 / 商品卡组件 1 个",
+      "ok": true,
+      "at": "2026-11-26T07:58:01.793Z",
+      "pageFiles": [
+        "pages/menu/index.wxss"
+      ],
+      "componentFiles": [
+        "components/product-card/index.wxss"
+      ],
+      "componentImpact": [
+        {
+          "componentId": "product-card",
+          "files": [
+            "components/product-card/index.wxss"
+          ]
+        }
+      ]
+    },
+    {
+      "step": "注入坏文件后检查（应出现真实 FAIL，标 injected）",
+      "ok": true,
+      "at": "2026-11-26T07:58:04.161Z",
+      "checks": [
+        {
+          "checkId": "source.check",
+          "ok": true,
+          "status": "FAIL",
+          "issues": [
+            {
+              "file": "pages/menu/index.json",
+              "line": 5,
+              "column": 1,
+              "code": "JSON_PARSE_ERROR",
+              "message": "JSON 解析失败：Expected ',' or '}' after property value in JSON at position 87 (line 5 column 1)",
+              "source": "json"
+            },
+            {
+              "file": "pages/menu/index.wxml",
+              "line": 106,
+              "column": 3,
+              "code": "COMPONENT_UNDECLARED",
+              "message": "WXML 使用了未声明组件：cart-bar",
+              "source": "components"
+            },
+            {
+              "file": "pages/menu/index.wxml",
+              "line": 116,
+              "column": 3,
+              "code": "COMPONENT_UNDECLARED",
+              "message": "WXML 使用了未声明组件：cart-panel",
+              "source": "components"
+            }
+          ]
+        },
+        {
+          "checkId": "composer.dry-run",
+          "ok": true,
+          "status": "FAIL",
+          "issues": [
+            {
+              "file": null,
+              "line": null,
+              "column": null,
+              "code": "SOURCE_OVERLAY_PAGE_JSON_INVALID",
+              "message": "页面 JSON 无法解析",
+              "source": "composer"
+            }
+          ]
+        },
+        {
+          "checkId": "mini.check",
+          "ok": false,
+          "code": "AGENT_CHECK_UNKNOWN",
+          "status": null
+        },
+        {
+          "checkId": "output.consistency",
+          "ok": false,
+          "code": "AGENT_CHECK_UNKNOWN",
+          "status": null
+        }
+      ]
+    },
+    {
+      "step": "agent:continue-turn（issue→repair）",
+      "ok": true,
+      "at": "2026-11-26T07:58:05.176Z",
+      "revisionBefore": 5,
+      "treeDigestBefore": "sha256:c8d9c9ef37542c373",
+      "treeDigestAfter": "",
+      "invalidatedChecks": [
+        "composer.dry-run",
+        "mini.check",
+        "output.consistency",
+        "source.check"
+      ]
+    },
+    {
+      "step": "修复后四检查重新 PASS（绑定新 treeDigest）",
+      "ok": true,
+      "at": "2026-11-26T07:58:07.470Z",
+      "checks": [
+        {
+          "checkId": "source.check",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        },
+        {
+          "checkId": "composer.dry-run",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        },
+        {
+          "checkId": "mini.check",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        },
+        {
+          "checkId": "output.consistency",
+          "ok": true,
+          "status": "PASS",
+          "issues": []
+        }
+      ]
+    },
+    {
+      "step": "submit-candidate",
+      "ok": true,
+      "at": "2026-11-26T07:58:07.771Z",
+      "partial": true,
+      "revision": 7,
+      "treeDigest": "sha256:cce2c2b8ad5ac2784",
+      "exportTreeDigest": "sha256:874321d719bbf968b"
+    },
+    {
+      "step": "未确认 partial 必须被拒",
+      "ok": true,
+      "at": "2026-11-26T07:58:07.870Z",
+      "code": "AGENT_PARTIAL_CONFIRM_REQUIRED",
+      "nextAction": "confirm-partial"
+    },
+    {
+      "step": "确认后 adopt",
+      "ok": true,
+      "at": "2026-11-26T07:58:08.290Z",
+      "adoptedVersionId": "v2",
+      "exportTreeDigest": ""
+    },
+    {
+      "step": "agent:versions 可读",
+      "ok": true,
+      "at": "2026-11-26T07:58:08.291Z",
+      "currentVersionId": "v2"
+    },
+    {
+      "step": "agent:undo",
+      "ok": true,
+      "at": "2026-11-26T07:58:08.295Z",
+      "currentVersionId": "v1"
+    },
+    {
+      "step": "agent:redo",
+      "ok": true,
+      "at": "2026-11-26T07:58:08.299Z",
+      "currentVersionId": "v2"
+    },
+    {
+      "step": "get-attempt 暴露导出摘要",
+      "ok": true,
+      "at": "2026-11-26T07:58:08.360Z",
+      "status": "adopted",
+      "exportRelative": "verification/dry-run",
+      "exportTreeDigest": "sha256:874321d719bbf968b",
+      "treeDigest": "sha256:cce2c2b8ad5ac2784"
+    },
+    {
+      "step": "导出摘要同源（独立重算 === 落盘值，且排除清单真实生效）",
+      "ok": true,
+      "at": "2026-11-26T07:58:08.422Z",
+      "recomputed": "sha256:874321d719bbf968b",
+      "persisted": "sha256:874321d719bbf968b",
+      "naiveDiffers": true,
+      "adoptedVersionId": "v2"
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "at": "2026-11-26T07:57:57.771Z",
+      "purpose": "turn1: 参考图 + 首轮编辑（视觉最小确认）",
+      "model": "stub-wiring",
+      "tools": 11,
+      "imageParts": 1,
+      "imageBytes": 104327,
+      "textParts": 2,
+      "messages": 2,
+      "ok": true,
+      "finishReason": "tool_calls",
+      "toolCalls": [
+        "write_files"
+      ]
+    },
+    {
+      "n": 2,
+      "at": "2026-11-26T07:57:58.441Z",
+      "purpose": "turn1: 参考图 + 首轮编辑（视觉最小确认）",
+      "model": "stub-wiring",
+      "tools": 11,
+      "imageParts": 1,
+      "imageBytes": 104327,
+      "textParts": 3,
+      "messages": 4,
+      "ok": true,
+      "finishReason": "stop",
+      "toolCalls": []
+    },
+    {
+      "n": 3,
+      "at": "2026-11-26T07:58:04.346Z",
+      "purpose": "turn2: issue→repair 真实修复",
+      "model": "stub-wiring",
+      "tools": 11,
+      "imageParts": 0,
+      "imageBytes": 0,
+      "textParts": 2,
+      "messages": 2,
+      "ok": true,
+      "finishReason": "tool_calls",
+      "toolCalls": [
+        "write_files"
+      ]
+    },
+    {
+      "n": 4,
+      "at": "2026-11-26T07:58:05.017Z",
+      "purpose": "turn2: issue→repair 真实修复",
+      "model": "stub-wiring",
+      "tools": 11,
+      "imageParts": 0,
+      "imageBytes": 0,
+      "textParts": 3,
+      "messages": 4,
+      "ok": true,
+      "finishReason": "stop",
+      "toolCalls": []
+    }
+  ],
+  "verdict": "PASS",
+  "notDone": [],
+  "tempRoot": "os.tmpdir()/e-all-real-*",
+  "wiring": {
+    "coordinatorWired": true,
+    "runtime": {
+      "transport": "direct",
+      "ready": true,
+      "hasCoordinator": true,
+      "hasTransport": true,
+      "defaultTransport": false,
+      "notReadyReason": null,
+      "available": true,
+      "maxTokens": {
+        "default": 6000,
+        "max": 8000
+      },
+      "toolNames": [
+        "get_context",
+        "list_files",
+        "read_file",
+        "search_files",
+        "write_files",
+        "delete_files",
+        "get_diff",
+        "run_check",
+        "verify_wechat",
+        "read_verification",
+        "submit_candidate"
+      ],
+      "limits": {
+        "maxModelCalls": 6,
+        "maxToolCalls": 24,
+        "maxWallClockMs": 300000,
+        "maxToolResultBytes": 16384,
+        "maxReplyCharacters": 4000,
+        "loopSignatureLimit": 3
+      },
+      "model": {
+        "transport": "direct",
+        "wired": true,
+        "supportsVision": true
+      },
+      "orderContract": {
+        "sequence": "写(可多次) → derive bundle(一次) → source.check → composer.dry-run → mini/output → submit → (wechat) → adopt",
+        "writeInvalidatesEvidence": true,
+        "staleEvidenceIssue": "EVIDENCE_STALE_RERUN_CHECKS",
+        "staleEvidenceNextAction": "rerun-checks",
+        "recheckTools": [
+          "run_check"
+        ]
+      },
+      "stopConditions": [
+        "final_answer",
+        "empty_reply",
+        "max_model_calls",
+        "max_tool_calls",
+        "loop_detected",
+        "time_limit",
+        "aborted",
+        "output_truncated",
+        "evidence_stale_after_repeated_submit",
+        "vision_unavailable",
+        "image_invalid",
+        "runtime_tool_missing"
+      ],
+      "images": {
+        "transport": "inline-data-url",
+        "maxImagesPerTurn": 1,
+        "mimes": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ],
+        "acceptsOnlyAssetId": true,
+        "vision": true,
+        "visionSupported": true
+      },
+      "editor": {
+        "readTargetFiles": [
+          "pages/menu/index.wxml",
+          "pages/menu/index.wxss",
+          "pages/menu/index.js",
+          "components/product-card/index.wxml",
+          "components/product-card/index.wxss"
+        ],
+        "targetPage": "menu",
+        "productCardComponent": "components/product-card",
+        "productCardVisualPattern": "(商品卡|商品图|卡片|圆角|价格|图片更大|图更大|更突出|留白)",
+        "requiresComponentChangeForCardVisual": true,
+        "businessGates": [
+          {
+            "id": "category-nav",
+            "label": "分类导航",
+            "files": [
+              "pages/menu/index.wxml"
+            ],
+            "markers": [
+              "<category-nav",
+              "bind:select=\"onSelectCategory\""
+            ]
+          },
+          {
+            "id": "add-to-cart",
+            "label": "加购",
+            "files": [
+              "pages/menu/index.wxml",
+              "components/product-card/index.wxml"
+            ],
+            "markers": [
+              "bind:add=\"onProductAdd\"",
+              "catch:tap=\"onAdd\""
+            ]
+          },
+          {
+            "id": "cart",
+            "label": "购物车",
+            "files": [
+              "pages/menu/index.wxml",
+              "pages/menu/index.wxml"
+            ],
+            "markers": [
+              "<cart-bar",
+              "bind:checkout=\"onCheckout\"",
+              "<cart-panel"
+            ]
+          }
+        ],
+        "capabilityLayers": {
+          "l1Missing": "rejected/degraded",
+          "l2Missing": [
+            "native-wxml",
+            "new-component"
+          ]
+        },
+        "repairTurn": {
+          "maxTurns": 1,
+          "source": "platform-issues-summary"
+        }
+      },
+      "failureShape": {
+        "fields": [
+          "code",
+          "message",
+          "data.status",
+          "data.stopReason",
+          "data.images",
+          "data.multimodal",
+          "data.imageEvidence",
+          "data.toolCalls",
+          "data.steps"
+        ],
+        "messageRedaction": [
+          "api-key",
+          "image-data-url",
+          "base64",
+          "absolute-path"
+        ]
+      }
+    },
+    "modelChat": {
+      "transport": "direct",
+      "wired": true,
+      "supportsVision": true
+    }
+  },
+  "readiness": {
+    "transport": "direct",
+    "ready": true,
+    "hasCoordinator": true,
+    "hasTransport": true,
+    "defaultTransport": false,
+    "notReadyReason": null,
+    "available": true,
+    "maxTokens": {
+      "default": 6000,
+      "max": 8000
+    },
+    "toolNames": [
+      "get_context",
+      "list_files",
+      "read_file",
+      "search_files",
+      "write_files",
+      "delete_files",
+      "get_diff",
+      "run_check",
+      "verify_wechat",
+      "read_verification",
+      "submit_candidate"
+    ],
+    "limits": {
+      "maxModelCalls": 6,
+      "maxToolCalls": 24,
+      "maxWallClockMs": 300000,
+      "maxToolResultBytes": 16384,
+      "maxReplyCharacters": 4000,
+      "loopSignatureLimit": 3
+    },
+    "model": {
+      "transport": "direct",
+      "wired": true,
+      "supportsVision": true
+    },
+    "orderContract": {
+      "sequence": "写(可多次) → derive bundle(一次) → source.check → composer.dry-run → mini/output → submit → (wechat) → adopt",
+      "writeInvalidatesEvidence": true,
+      "staleEvidenceIssue": "EVIDENCE_STALE_RERUN_CHECKS",
+      "staleEvidenceNextAction": "rerun-checks",
+      "recheckTools": [
+        "run_check"
+      ]
+    },
+    "stopConditions": [
+      "final_answer",
+      "empty_reply",
+      "max_model_calls",
+      "max_tool_calls",
+      "loop_detected",
+      "time_limit",
+      "aborted",
+      "output_truncated",
+      "evidence_stale_after_repeated_submit",
+      "vision_unavailable",
+      "image_invalid",
+      "runtime_tool_missing"
+    ],
+    "images": {
+      "transport": "inline-data-url",
+      "maxImagesPerTurn": 1,
+      "mimes": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ],
+      "acceptsOnlyAssetId": true,
+      "vision": true,
+      "visionSupported": true
+    },
+    "editor": {
+      "readTargetFiles": [
+        "pages/menu/index.wxml",
+        "pages/menu/index.wxss",
+        "pages/menu/index.js",
+        "components/product-card/index.wxml",
+        "components/product-card/index.wxss"
+      ],
+      "targetPage": "menu",
+      "productCardComponent": "components/product-card",
+      "productCardVisualPattern": "(商品卡|商品图|卡片|圆角|价格|图片更大|图更大|更突出|留白)",
+      "requiresComponentChangeForCardVisual": true,
+      "businessGates": [
+        {
+          "id": "category-nav",
+          "label": "分类导航",
+          "files": [
+            "pages/menu/index.wxml"
+          ],
+          "markers": [
+            "<category-nav",
+            "bind:select=\"onSelectCategory\""
+          ]
+        },
+        {
+          "id": "add-to-cart",
+          "label": "加购",
+          "files": [
+            "pages/menu/index.wxml",
+            "components/product-card/index.wxml"
+          ],
+          "markers": [
+            "bind:add=\"onProductAdd\"",
+            "catch:tap=\"onAdd\""
+          ]
+        },
+        {
+          "id": "cart",
+          "label": "购物车",
+          "files": [
+            "pages/menu/index.wxml",
+            "pages/menu/index.wxml"
+          ],
+          "markers": [
+            "<cart-bar",
+            "bind:checkout=\"onCheckout\"",
+            "<cart-panel"
+          ]
+        }
+      ],
+      "capabilityLayers": {
+        "l1Missing": "rejected/degraded",
+        "l2Missing": [
+          "native-wxml",
+          "new-component"
+        ]
+      },
+      "repairTurn": {
+        "maxTurns": 1,
+        "source": "platform-issues-summary"
+      }
+    },
+    "failureShape": {
+      "fields": [
+        "code",
+        "message",
+        "data.status",
+        "data.stopReason",
+        "data.images",
+        "data.multimodal",
+        "data.imageEvidence",
+        "data.toolCalls",
+        "data.steps"
+      ],
+      "messageRedaction": [
+        "api-key",
+        "image-data-url",
+        "base64",
+        "absolute-path"
+      ]
+    }
+  },
+  "candidate": {
+    "revision": 2,
+    "files": [
+      {
+        "path": "pages/menu/index.wxss",
+        "status": "modified",
+        "addedLines": 3,
+        "removedLines": 0
+      },
+      {
+        "path": "components/product-card/index.wxss",
+        "status": "modified",
+        "addedLines": 2,
+        "removedLines": 0
+      }
+    ]
+  },
+  "checks": [
+    {
+      "checkId": "source.check",
+      "ok": true,
+      "status": "PASS",
+      "issues": []
+    },
+    {
+      "checkId": "composer.dry-run",
+      "ok": true,
+      "status": "PASS",
+      "issues": []
+    },
+    {
+      "checkId": "mini.check",
+      "ok": true,
+      "status": "PASS",
+      "issues": []
+    },
+    {
+      "checkId": "output.consistency",
+      "ok": true,
+      "status": "PASS",
+      "issues": []
+    }
+  ],
+  "injected": {
+    "injected": true,
+    "path": "pages/menu/index.json",
+    "via": "write_files 工具（内容由验证器准备：故意写坏的 index.json，引用不存在的组件且 JSON 不完整）",
+    "writeOk": true,
+    "reason": "首轮四检查全 PASS，按验收要求受控注入坏文件触发真实 issue",
+    "observedStatuses": [
+      "source.check=FAIL",
+      "composer.dry-run=FAIL",
+      "mini.check=null",
+      "output.consistency=null"
+    ]
+  },
+  "observations": [
+    {
+      "id": "scene2-change-hit",
+      "pageFiles": [
+        "pages/menu/index.wxss"
+      ],
+      "componentFiles": [
+        "components/product-card/index.wxss"
+      ],
+      "componentHit": true,
+      "componentImpact": [
+        {
+          "componentId": "product-card",
+          "files": [
+            "components/product-card/index.wxss"
+          ]
+        }
+      ],
+      "requiresComponentChangeForCardVisual": true,
+      "inventory": [
+        {
+          "path": "pages/menu/index.wxss",
+          "status": "modified",
+          "addedLines": 3,
+          "removedLines": 0,
+          "area": "page",
+          "inEditorScope": true,
+          "isDeclaredReadTarget": true
+        },
+        {
+          "path": "components/product-card/index.wxss",
+          "status": "modified",
+          "addedLines": 2,
+          "removedLines": 0,
+          "area": "component",
+          "inEditorScope": true,
+          "isDeclaredReadTarget": true
+        }
+      ],
+      "outsideEditorScope": [],
+      "note": "真实模型是否命中组件按真实变更记录；未命中就如实写「真实模型未命中组件」，不代补、不改 prompt 重跑"
+    },
+    {
+      "id": "scene3-issue-source",
+      "issueSource": "injected（受控注入，内容由验证器准备）",
+      "issueDrivenRepair": true,
+      "issues": [
+        "source.check：pages/menu/index.json 引用了不存在的组件且 JSON 不完整，请修复该文件"
+      ],
+      "note": "issue-driven repair 是产品真实机制；injected 只表示注入动作由验证器发起，二者措辞必须分开"
+    },
+    {
+      "id": "scene3-component-after-repair",
+      "componentFiles": [
+        "components/product-card/index.wxss"
+      ],
+      "componentHit": true,
+      "pageFiles": [
+        "pages/menu/index.wxss"
+      ],
+      "changeCount": 3,
+      "inventory": [
+        {
+          "path": "pages/menu/index.wxss",
+          "status": "modified",
+          "addedLines": 3,
+          "removedLines": 0,
+          "area": "page",
+          "inEditorScope": true,
+          "isDeclaredReadTarget": true
+        },
+        {
+          "path": "components/product-card/index.wxss",
+          "status": "modified",
+          "addedLines": 2,
+          "removedLines": 0,
+          "area": "component",
+          "inEditorScope": true,
+          "isDeclaredReadTarget": true
+        },
+        {
+          "path": "source-bundle.json",
+          "status": "added",
+          "addedLines": 32,
+          "removedLines": 0,
+          "area": "other",
+          "inEditorScope": false,
+          "isDeclaredReadTarget": false
+        }
+      ],
+      "outsideEditorScope": [
+        {
+          "path": "source-bundle.json",
+          "status": "added",
+          "addedLines": 32,
+          "removedLines": 0,
+          "area": "other",
+          "inEditorScope": false,
+          "isDeclaredReadTarget": false
+        }
+      ]
+    }
+  ],
+  "submitted": {
+    "partial": true,
+    "revision": 7,
+    "treeDigest": "sha256:cce2c2b8ad5ac2784d650a1683accdc7b69769fe9ad9cfff351eedc62ce100a5",
+    "exportTreeDigest": "sha256:874321d719bbf968b8d2ddaa80e14d9fd9593614cd1111a40a64b808ead25694"
+  },
+  "adopted": {
+    "adoptedVersionId": "v2",
+    "previousVersionId": "v1"
+  },
+  "attemptState": {
+    "status": "adopted",
+    "exportRelative": "verification/dry-run",
+    "exportTreeDigest": "sha256:874321d719bbf968b8d2ddaa80e14d9fd9593614cd1111a40a64b808ead25694",
+    "treeDigest": "sha256:cce2c2b8ad5ac2784d650a1683accdc7b69769fe9ad9cfff351eedc62ce100a5"
+  },
+  "imageEvidence": {
+    "call": 1,
+    "imageParts": 1,
+    "imageBytes": 104327,
+    "matchFileBytes": true
+  }
+}

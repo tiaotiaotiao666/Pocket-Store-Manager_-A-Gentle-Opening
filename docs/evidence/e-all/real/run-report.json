@@ -1,0 +1,218 @@
+{
+  "schemaVersion": "e-all-verify-report.v2",
+  "kind": "E-ALL 独立验证结果（scripts/e-all-verify，只读探针，非产品实现）",
+  "mode": "real",
+  "generatedAt": "2026-11-26T07:54:59.904Z",
+  "durationMs": 6,
+  "head": "0ea53f3",
+  "node": "v24.14.0",
+  "filters": [],
+  "categories": [
+    {
+      "key": "real",
+      "label": "真实能力面（模型/微信/多模态）",
+      "cases": 4
+    },
+    {
+      "key": "guard",
+      "label": "验证器守卫（自检/清理/证据卫生）",
+      "cases": 3
+    }
+  ],
+  "counts": {
+    "PASS": 4,
+    "FAIL": 0,
+    "BLOCKED": 3,
+    "NOT_RUN": 0,
+    "total": 7,
+    "failUnregistered": 0,
+    "failKnown": 0
+  },
+  "verdict": "BLOCKED",
+  "exitCode": 2,
+  "verdictNote": "存在 BLOCKED：能力缺失（无真实模型密钥 / 无微信 CLI / 环境不可用）；绝不以替身冒充真实结果。",
+  "tempRoots": {
+    "policy": "os.tmpdir() 内自建自清，仓库零数据写入",
+    "leftovers": 0
+  },
+  "findings": [
+    {
+      "id": "t2-F1",
+      "caseIds": [
+        "T03"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-workspace/run-coordinator.cjs",
+      "line": 2122,
+      "problem": "toolGetDiff 的 maxFiles=64 作用在含 unchanged 的全量 diff 上，真实 Base 137 文件时 64 项预算被未变更条目占满，变更页面在模型可见结果里消失。",
+      "requiredFix": "先按 added/modified/deleted 过滤（或变更项优先占预算）再截断，truncated/counts 保持如实，并补 >64 文件树回归用例。",
+      "status": "fixed（0bea060 / t9）：用例 T03 现已 PASS，保留台账仅作历史记录"
+    },
+    {
+      "id": "t5-F1",
+      "caseIds": [
+        "F02",
+        "F05"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-tools-ipc.cjs",
+      "line": 186,
+      "problem": "assertProjectId 用的是 CODES.PROJECT_INVALID，而该模块的 CODES 表里只有 PROJECT_ID_INVALID（值 AGENT_PROJECT_INVALID）→ 常量取值为 undefined，所有走项目句柄校验的 IPC 失败信封都缺 code（只剩 message），UI 无法按码分支；仓库测试用同一个模块的 CODES 比较，undefined === undefined 恒真，因此这条缺陷不会被现有测试发现。",
+      "requiredFix": "把 desktop/agent-tools-ipc.cjs:186 改为 CODES.PROJECT_ID_INVALID（值 AGENT_PROJECT_INVALID），并在 test/agent-tools-ipc.test.cjs 里用字面量断言（如 AGENT_PROJECT_INVALID）覆盖每个通道的非法句柄分支；同时加一条静态检查（引用 CODES.X 必须已在表中声明）。",
+      "status": "fixed（t11 / core-owner）：F02、F05 均已 PASS，保留记录仅作追溯"
+    },
+    {
+      "id": "t10-F1",
+      "caseIds": [
+        "T05"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-workspace/run-coordinator.cjs",
+      "line": 1160,
+      "problem": "两出口只做到「文件数口径一致」：candidateFilesOf 用 sliceChangedDiff(changed, maxFiles, Infinity)（忽略 diffMaxBytes），toolGetDiff 用 sliceChangedDiff(changed, diffMaxFiles, diffMaxBytes)。实测 40 个 ~24KiB 变更文件时字节预算先撞线：getCandidateView().files=43 项、get_diff().files=24 项、filesTruncatedCount 也不同（0 / 19），UI 与模型看到的变更集不同——这是 t2-F1 想消除的「模型对变更失明」的残余形态。",
+      "requiredFix": "二选一并写进口径注释：1) 两出口共用同一次 sliceChangedDiff(changed, diffMaxFiles, diffMaxBytes)，视图也按字节截断并如实回报 filesTruncatedCount；或 2) 刻意让视图更全时，get_diff 必须显式区分截断原因（如 truncatedByBytes:true / omittedByBytes:N），UI 明示「模型仅看到前 N 项」。并补一条 >diffMaxBytes 的回归用例（本套件 T05 已就绪，修好即转 PASS）。",
+      "status": "fixed（3694455 / t13）：T05 现已 PASS，两出口在字节预算下变更集一致"
+    },
+    {
+      "id": "t7-F1",
+      "caseIds": [
+        "W01"
+      ],
+      "severity": "medium",
+      "file": "desktop/agent-runtime/workspace-runtime.cjs",
+      "line": 530,
+      "problem": "模型通道未接线（没有 credentials.chat）时，agent-runtime 把 modelChat 抛出的错误统一包成 AGENT_TXN_ABORTED + issues[model_call_failed]，而旧的 desktop/agent-workspace/direct-runtime.cjs 对同一种情况（DEEPSEEK_NOT_CONFIGURED / 未接线）是映射成 AGENT_RUNTIME_TOOL_MISSING。切到多轮 Runtime 后这个语义退化了：UI 拿到的码从「能力缺失，去配密钥」变成「事务失败」，无法据此引导用户配置密钥（现网 message 是「模型通道未接线（缺少 credentials.chat）」）",
+      "requiredFix": "在 workspace-runtime 的 modelChat 失败分支里区分能力缺失与真实事务失败：未接线 / DEEPSEEK_NOT_CONFIGURED / MODEL_REQUEST_INVALID(缺 key) → AGENT_RUNTIME_TOOL_MISSING（附 nextAction 指向配置密钥）；只有网络/超时/上游 5xx 才给 AGENT_TXN_ABORTED。并补一条「未配置密钥 → RUNTIME_TOOL_MISSING」的回归用例（本套件 W01 已就绪）"
+    }
+  ],
+  "cases": [
+    {
+      "id": "V01",
+      "group": "real",
+      "category": "real",
+      "title": "真实模型链授权：无密钥存储 → BLOCKED；有密钥也只能由 t7 在获批预算内发起（本组绝不发上游请求）",
+      "expected": "本用例永不发起上游调用；缺能力时 status=BLOCKED 且给出明确原因",
+      "requires": [],
+      "status": "BLOCKED",
+      "detail": "密钥存储存在，但真实上游调用属 t7 且需 captain 批准预算；本套件坚持「没有真实结果就标 BLOCKED」，不会用替身冒充真实链",
+      "observed": {
+        "stackTop": [
+          "at blocked (<repo>/scripts/e-all-verify/lib/harness.cjs:61:17)",
+          "at Object.run (<repo>/scripts/e-all-verify/probes/real.cjs:75:13)",
+          "at Object.runSelected (<repo>/scripts/e-all-verify/lib/harness.cjs:163:36)",
+          "at main (<repo>/scripts/e-all-verify/run.cjs:351:28)",
+          "at Object.<anonymous> (<repo>/scripts/e-all-verify/run.cjs:485:3)"
+        ]
+      },
+      "durationMs": 1,
+      "logPath": "docs/evidence/e-all/real/raw.log#V01",
+      "knownFinding": null
+    },
+    {
+      "id": "V02",
+      "group": "real",
+      "category": "real",
+      "title": "真实微信验证：开发者工具 CLI 不可用 → BLOCKED；可用也只标注待 t7 执行（不启动 GUI/CLI）",
+      "expected": "缺 CLI 或缺少 scripts/wechat-devtools-run.cjs → BLOCKED；本用例不启动任何外部进程",
+      "requires": [],
+      "status": "BLOCKED",
+      "detail": "微信 CLI 与运行器都在位，但真实截图验证属 t7（需确认开发者工具已登录并获批执行）；本套件不启动 GUI，也不把 dry-run 当成微信运行时证据",
+      "observed": {
+        "stackTop": [
+          "at blocked (<repo>/scripts/e-all-verify/lib/harness.cjs:61:17)",
+          "at Object.run (<repo>/scripts/e-all-verify/probes/real.cjs:90:13)",
+          "at Object.runSelected (<repo>/scripts/e-all-verify/lib/harness.cjs:163:36)",
+          "at async main (<repo>/scripts/e-all-verify/run.cjs:351:15)"
+        ]
+      },
+      "durationMs": 1,
+      "logPath": "docs/evidence/e-all/real/raw.log#V02",
+      "knownFinding": null
+    },
+    {
+      "id": "V03",
+      "group": "real",
+      "category": "real",
+      "title": "真实多模态单次调用（参考图 → 模型看到图）：无真实能力 → BLOCKED，且从不使用替身",
+      "expected": "永远不会用 fixture 的 direct 替身冒充真实视觉；缺能力时 BLOCKED",
+      "requires": [],
+      "status": "BLOCKED",
+      "detail": "真实多模态调用需真实密钥 + 上游预算，属 t7；本套件不在本轮发起请求，也不伪造 multimodal=true",
+      "observed": {
+        "stackTop": [
+          "at blocked (<repo>/scripts/e-all-verify/lib/harness.cjs:61:17)",
+          "at Object.run (<repo>/scripts/e-all-verify/probes/real.cjs:104:13)",
+          "at Object.runSelected (<repo>/scripts/e-all-verify/lib/harness.cjs:163:36)",
+          "at async main (<repo>/scripts/e-all-verify/run.cjs:351:15)"
+        ]
+      },
+      "durationMs": 1,
+      "logPath": "docs/evidence/e-all/real/raw.log#V03",
+      "knownFinding": null
+    },
+    {
+      "id": "V04",
+      "group": "real",
+      "category": "real",
+      "title": "real 模式自检：能力探测不泄漏密钥/路径，且本组永不构造替身 runtime（不许静默退化为 fake）",
+      "expected": "keyStoreProbe 只返回存在性与字节数；real 组不用 createDirectHarness/createFakeChecks",
+      "requires": [],
+      "status": "PASS",
+      "detail": "探测只暴露存在性/字节数；real 组不含任何替身构造，结论只能是 PASS/BLOCKED",
+      "observed": {
+        "keyFiles": 1
+      },
+      "durationMs": 1,
+      "logPath": "docs/evidence/e-all/real/raw.log#V04",
+      "knownFinding": null
+    },
+    {
+      "id": "G01",
+      "group": "guard",
+      "category": "guard",
+      "title": "验证器自检：断言工具遇「码不对/未拒绝/值不等/泄漏」四种情况必须抛错（防静默通过）",
+      "expected": "四种失败路径都抛错",
+      "status": "PASS",
+      "detail": "断言工具在四种失败路径上都抛错（报告具备判据价值）",
+      "observed": {
+        "wrongCodeThrows": true,
+        "acceptedThrows": true,
+        "equalThrows": true,
+        "leakThrows": true
+      },
+      "durationMs": 0,
+      "logPath": "docs/evidence/e-all/real/raw.log#G01",
+      "knownFinding": null
+    },
+    {
+      "id": "G02",
+      "group": "guard",
+      "category": "guard",
+      "title": "临时工作区自清：运行结束后 os.tmpdir() 内不残留探针目录（仓库零数据写入）",
+      "expected": "没有未清理的 e-all-* 临时根",
+      "status": "PASS",
+      "detail": "无残留临时根（每个用例自清）",
+      "observed": {
+        "leftovers": 0
+      },
+      "durationMs": 0,
+      "logPath": "docs/evidence/e-all/real/raw.log#G02",
+      "knownFinding": null
+    },
+    {
+      "id": "G03",
+      "group": "guard",
+      "category": "guard",
+      "title": "证据卫生：报告与原始日志本身不含 Key / data URL / 绝对路径 / 完整 prompt",
+      "expected": "报告与日志都不命中密钥、base64 图片、盘符或 UNC 路径",
+      "status": "PASS",
+      "detail": "报告与原始日志未命中 Key / data URL / 盘符或 UNC 路径 / 本机路径片段",
+      "observed": {
+        "problems": []
+      },
+      "durationMs": 0,
+      "logPath": "docs/evidence/e-all/real/raw.log#G03",
+      "knownFinding": null
+    }
+  ]
+}

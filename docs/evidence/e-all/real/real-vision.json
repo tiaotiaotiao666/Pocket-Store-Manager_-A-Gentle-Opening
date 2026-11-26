@@ -1,0 +1,461 @@
+{
+  "kind": "E-ALL E4 真实链证据",
+  "mode": "real-vision",
+  "modeLabel": "stub-wiring（桩模型接线自检，零上游，不是真实链证据）",
+  "head": "0ea53f3c1c356d8b06f7d6a31f2c868800807762",
+  "generatedAt": "2026-11-26T07:38:59.292Z",
+  "budgetLimit": 24,
+  "referenceImage": {
+    "path": "docs/evidence/m7/wechat/classic-noblock-menu.png",
+    "bytes": 104327,
+    "sha256": "df66d414b3d17bd213437e014390dbd9c4d3056ba9e16285f9fa52d9168eeb94"
+  },
+  "idea": "商品图更大、价格更突出、卡片圆角更柔和，保留分类与加购逻辑",
+  "capabilities": {
+    "encryptionAvailable": true,
+    "keyStore": {
+      "configured": true,
+      "model": null
+    }
+  },
+  "steps": [
+    {
+      "step": "input: 参考图登记为项目资产（真实字节 + sha256）",
+      "ok": true,
+      "at": "2026-11-26T07:39:00.486Z",
+      "assetId": "a_df66d414b3d17bd2",
+      "bytes": 104327,
+      "sha256": "df66d414b3d17bd213437e014390dbd9c4d3056ba9e16285f9fa52d9168eeb94"
+    },
+    {
+      "step": "agent:run-turn（真实上游，带参考图）",
+      "ok": true,
+      "at": "2026-11-26T07:39:03.679Z",
+      "runKeys": [
+        "changed",
+        "changedFiles",
+        "componentImpact",
+        "degraded",
+        "effects",
+        "imageEvidence",
+        "images",
+        "latencyMs",
+        "maxTokens",
+        "missingAreas",
+        "model",
+        "modelCalls",
+        "multimodal",
+        "reply",
+        "requiredAreas",
+        "status",
+        "steps",
+        "stopReason",
+        "toolCalls",
+        "truncated",
+        "usage"
+      ],
+      "status": "limit_reached",
+      "stopReason": "max_model_calls",
+      "modelCalls": 1
+    },
+    {
+      "step": "图片字节真实进入多模态 content（1 个 image part，解码字节数与原件一致）",
+      "ok": true,
+      "at": "2026-11-26T07:39:03.679Z",
+      "call": 1,
+      "imageParts": 1,
+      "imageBytes": 104327,
+      "fileBytes": 104327,
+      "match": true
+    },
+    {
+      "step": "Runtime 自报 imageEvidence=image_parts 且 multimodal=true",
+      "ok": true,
+      "at": "2026-11-26T07:39:03.679Z",
+      "imageEvidence": "image_parts",
+      "multimodal": true,
+      "images": [
+        {
+          "assetId": "a_df66d414b3d17bd2",
+          "mime": "image/png",
+          "bytes": 104327,
+          "sha256": "df66d414b3d17bd213437e014390dbd9c4d3056ba9e16285f9fa52d9168eeb94"
+        }
+      ]
+    },
+    {
+      "step": "上游调用恰好 1 次（预算纪律）",
+      "ok": true,
+      "at": "2026-11-26T07:39:03.679Z",
+      "calls": 1,
+      "limit": 24
+    }
+  ],
+  "calls": [
+    {
+      "n": 1,
+      "at": "2026-11-26T07:39:00.917Z",
+      "purpose": "场景1: 视觉最小确认（参考图 + 设想，单次上游）",
+      "model": "deepseek-flash",
+      "tools": 11,
+      "imageParts": 1,
+      "imageBytes": 104327,
+      "textParts": 2,
+      "messages": 2,
+      "ok": true,
+      "finishReason": "tool_calls",
+      "toolCalls": [
+        "get_context",
+        "list_files"
+      ]
+    }
+  ],
+  "verdict": "PASS",
+  "notDone": [],
+  "tempRoot": "os.tmpdir()/e-all-real-*",
+  "profile": "os.tmpdir()/e-all-profile-*（拷贝产品 Local State，仅用于解密，不写真实 userData）",
+  "profileDir": "<path>",
+  "wiring": {
+    "coordinatorWired": true,
+    "runtime": {
+      "transport": "direct",
+      "ready": true,
+      "hasCoordinator": true,
+      "hasTransport": true,
+      "defaultTransport": false,
+      "notReadyReason": null,
+      "available": true,
+      "maxTokens": {
+        "default": 6000,
+        "max": 8000
+      },
+      "toolNames": [
+        "get_context",
+        "list_files",
+        "read_file",
+        "search_files",
+        "write_files",
+        "delete_files",
+        "get_diff",
+        "run_check",
+        "verify_wechat",
+        "read_verification",
+        "submit_candidate"
+      ],
+      "limits": {
+        "maxModelCalls": 1,
+        "maxToolCalls": 24,
+        "maxWallClockMs": 300000,
+        "maxToolResultBytes": 16384,
+        "maxReplyCharacters": 4000,
+        "loopSignatureLimit": 3
+      },
+      "model": {
+        "transport": "direct",
+        "wired": true,
+        "supportsVision": true
+      },
+      "orderContract": {
+        "sequence": "写(可多次) → derive bundle(一次) → source.check → composer.dry-run → mini/output → submit → (wechat) → adopt",
+        "writeInvalidatesEvidence": true,
+        "staleEvidenceIssue": "EVIDENCE_STALE_RERUN_CHECKS",
+        "staleEvidenceNextAction": "rerun-checks",
+        "recheckTools": [
+          "run_check"
+        ]
+      },
+      "stopConditions": [
+        "final_answer",
+        "empty_reply",
+        "max_model_calls",
+        "max_tool_calls",
+        "loop_detected",
+        "time_limit",
+        "aborted",
+        "output_truncated",
+        "evidence_stale_after_repeated_submit",
+        "vision_unavailable",
+        "image_invalid",
+        "runtime_tool_missing"
+      ],
+      "images": {
+        "transport": "inline-data-url",
+        "maxImagesPerTurn": 1,
+        "mimes": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ],
+        "acceptsOnlyAssetId": true,
+        "vision": true,
+        "visionSupported": true
+      },
+      "editor": {
+        "readTargetFiles": [
+          "pages/menu/index.wxml",
+          "pages/menu/index.wxss",
+          "pages/menu/index.js",
+          "components/product-card/index.wxml",
+          "components/product-card/index.wxss"
+        ],
+        "targetPage": "menu",
+        "productCardComponent": "components/product-card",
+        "productCardVisualPattern": "(商品卡|商品图|卡片|圆角|价格|图片更大|图更大|更突出|留白)",
+        "requiresComponentChangeForCardVisual": true,
+        "businessGates": [
+          {
+            "id": "category-nav",
+            "label": "分类导航",
+            "files": [
+              "pages/menu/index.wxml"
+            ],
+            "markers": [
+              "<category-nav",
+              "bind:select=\"onSelectCategory\""
+            ]
+          },
+          {
+            "id": "add-to-cart",
+            "label": "加购",
+            "files": [
+              "pages/menu/index.wxml",
+              "components/product-card/index.wxml"
+            ],
+            "markers": [
+              "bind:add=\"onProductAdd\"",
+              "catch:tap=\"onAdd\""
+            ]
+          },
+          {
+            "id": "cart",
+            "label": "购物车",
+            "files": [
+              "pages/menu/index.wxml",
+              "pages/menu/index.wxml"
+            ],
+            "markers": [
+              "<cart-bar",
+              "bind:checkout=\"onCheckout\"",
+              "<cart-panel"
+            ]
+          }
+        ],
+        "capabilityLayers": {
+          "l1Missing": "rejected/degraded",
+          "l2Missing": [
+            "native-wxml",
+            "new-component"
+          ]
+        },
+        "repairTurn": {
+          "maxTurns": 1,
+          "source": "platform-issues-summary"
+        }
+      },
+      "failureShape": {
+        "fields": [
+          "code",
+          "message",
+          "data.status",
+          "data.stopReason",
+          "data.images",
+          "data.multimodal",
+          "data.imageEvidence",
+          "data.toolCalls",
+          "data.steps"
+        ],
+        "messageRedaction": [
+          "api-key",
+          "image-data-url",
+          "base64",
+          "absolute-path"
+        ]
+      }
+    },
+    "modelChat": {
+      "transport": "direct",
+      "wired": true,
+      "supportsVision": true
+    }
+  },
+  "readiness": {
+    "transport": "direct",
+    "ready": true,
+    "hasCoordinator": true,
+    "hasTransport": true,
+    "defaultTransport": false,
+    "notReadyReason": null,
+    "available": true,
+    "maxTokens": {
+      "default": 6000,
+      "max": 8000
+    },
+    "toolNames": [
+      "get_context",
+      "list_files",
+      "read_file",
+      "search_files",
+      "write_files",
+      "delete_files",
+      "get_diff",
+      "run_check",
+      "verify_wechat",
+      "read_verification",
+      "submit_candidate"
+    ],
+    "limits": {
+      "maxModelCalls": 1,
+      "maxToolCalls": 24,
+      "maxWallClockMs": 300000,
+      "maxToolResultBytes": 16384,
+      "maxReplyCharacters": 4000,
+      "loopSignatureLimit": 3
+    },
+    "model": {
+      "transport": "direct",
+      "wired": true,
+      "supportsVision": true
+    },
+    "orderContract": {
+      "sequence": "写(可多次) → derive bundle(一次) → source.check → composer.dry-run → mini/output → submit → (wechat) → adopt",
+      "writeInvalidatesEvidence": true,
+      "staleEvidenceIssue": "EVIDENCE_STALE_RERUN_CHECKS",
+      "staleEvidenceNextAction": "rerun-checks",
+      "recheckTools": [
+        "run_check"
+      ]
+    },
+    "stopConditions": [
+      "final_answer",
+      "empty_reply",
+      "max_model_calls",
+      "max_tool_calls",
+      "loop_detected",
+      "time_limit",
+      "aborted",
+      "output_truncated",
+      "evidence_stale_after_repeated_submit",
+      "vision_unavailable",
+      "image_invalid",
+      "runtime_tool_missing"
+    ],
+    "images": {
+      "transport": "inline-data-url",
+      "maxImagesPerTurn": 1,
+      "mimes": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ],
+      "acceptsOnlyAssetId": true,
+      "vision": true,
+      "visionSupported": true
+    },
+    "editor": {
+      "readTargetFiles": [
+        "pages/menu/index.wxml",
+        "pages/menu/index.wxss",
+        "pages/menu/index.js",
+        "components/product-card/index.wxml",
+        "components/product-card/index.wxss"
+      ],
+      "targetPage": "menu",
+      "productCardComponent": "components/product-card",
+      "productCardVisualPattern": "(商品卡|商品图|卡片|圆角|价格|图片更大|图更大|更突出|留白)",
+      "requiresComponentChangeForCardVisual": true,
+      "businessGates": [
+        {
+          "id": "category-nav",
+          "label": "分类导航",
+          "files": [
+            "pages/menu/index.wxml"
+          ],
+          "markers": [
+            "<category-nav",
+            "bind:select=\"onSelectCategory\""
+          ]
+        },
+        {
+          "id": "add-to-cart",
+          "label": "加购",
+          "files": [
+            "pages/menu/index.wxml",
+            "components/product-card/index.wxml"
+          ],
+          "markers": [
+            "bind:add=\"onProductAdd\"",
+            "catch:tap=\"onAdd\""
+          ]
+        },
+        {
+          "id": "cart",
+          "label": "购物车",
+          "files": [
+            "pages/menu/index.wxml",
+            "pages/menu/index.wxml"
+          ],
+          "markers": [
+            "<cart-bar",
+            "bind:checkout=\"onCheckout\"",
+            "<cart-panel"
+          ]
+        }
+      ],
+      "capabilityLayers": {
+        "l1Missing": "rejected/degraded",
+        "l2Missing": [
+          "native-wxml",
+          "new-component"
+        ]
+      },
+      "repairTurn": {
+        "maxTurns": 1,
+        "source": "platform-issues-summary"
+      }
+    },
+    "failureShape": {
+      "fields": [
+        "code",
+        "message",
+        "data.status",
+        "data.stopReason",
+        "data.images",
+        "data.multimodal",
+        "data.imageEvidence",
+        "data.toolCalls",
+        "data.steps"
+      ],
+      "messageRedaction": [
+        "api-key",
+        "image-data-url",
+        "base64",
+        "absolute-path"
+      ]
+    }
+  },
+  "vision": {
+    "model": "deepseek-flash",
+    "attemptState": {
+      "status": "open",
+      "revision": 1,
+      "treeDigest": "sha256:72b9d9301134ea0b6"
+    }
+  },
+  "checks": [],
+  "injected": {
+    "injected": false
+  },
+  "submitted": null,
+  "adopted": null,
+  "attemptState": {
+    "status": "open",
+    "revision": 1,
+    "treeDigest": "sha256:72b9d9301134ea0b6"
+  },
+  "imageEvidence": {
+    "call": 1,
+    "imageParts": 1,
+    "imageBytes": 104327,
+    "matchFileBytes": true
+  }
+}

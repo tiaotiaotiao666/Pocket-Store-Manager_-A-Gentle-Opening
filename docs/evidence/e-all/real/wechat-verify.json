@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "wechat-devtools-run.v1",
+  "generatedAt": "2026-11-26T07:50:49.339Z",
+  "projectRootLabel": "…\\verification\\dry-run",
+  "cliLabel": "…\\微信web开发者工具\\cli.bat",
+  "status": "BLOCKED",
+  "steps": [
+    {
+      "id": "login",
+      "title": "开发者工具登录态",
+      "status": "PASS",
+      "command": "cli.bat islogin",
+      "startedAt": "2026-11-26T07:50:49.342Z",
+      "finishedAt": "2026-11-26T07:50:49.794Z",
+      "durationMs": 452,
+      "exitCode": 0,
+      "stdout": "{\"login\":true}",
+      "stderr": "- initialize\n\n(node:53232) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.\n(Use `微信开发者工具 --trace-deprecation ...` to show where the warning was created)\n√ IDE server has started, listening on htt<path> preparing\n√ islogin"
+    },
+    {
+      "id": "compile",
+      "title": "cli open --project（真实编译）",
+      "status": "BLOCKED",
+      "command": "cli.bat open --project …\\verification\\dry-run",
+      "startedAt": "2026-11-26T07:50:49.794Z",
+      "finishedAt": "2026-11-26T07:50:54.664Z",
+      "durationMs": 4870,
+      "exitCode": 0,
+      "stdout": "[error] {\n  code: 10,\n  message: 'Error: 错误 Error: 不存在此 AppID 请检查后重新输入 (code 10)Error: 错误 Error: 不存在此 AppID 请检查后重新输入 (code 10)\\n' +\n    '    at Object.GENERIC_ERROR (<path>)\\n' +\n    '    at exports.openProject [as method] (<path>)\\n' +\n    '    at process.processTicksAndRejections (node:internal/process/task_queues:105:5)\\n' +\n    '    at async exports.execV2WSAPI (<path>)\\n' +\n    '    at async exports.handleWsApiMessage (<path>)\\n' +\n    '    at async c._clientMessageHandler (<path>)\\n' +\n    '    at async c._handleClientMessage (<path>)'\n}",
+      "stderr": "- initialize\n\n(node:64452) [DEP0040] DeprecationWarning: The `punycode` module is deprecated. Please use a userland alternative instead.\n(Use `微信开发者工具 --trace-deprecation ...` to show where the warning was created)\n√ IDE server has started, listening on htt<path> preparing\n× preparing"
+    }
+  ],
+  "blocked": "APPID_ERROR：导出工程使用 touristappid 占位，开发者工具拒绝打开；请先在应用内完成 AppID 写入与校验。",
+  "pages": [],
+  "interactions": [],
+  "identity": {
+    "composer": true,
+    "missing": [],
+    "appidKind": "tourist",
+    "appidMasked": "tour****tappid"
+  }
+}

@@ -1079,6 +1079,56 @@ function createRunCoordinator(options) {
   }
 
   /**
+   * R01-R2/F1：**变更集口径的唯一实现**——`candidateFilesOf`（用户可见视图）与 `toolGetDiff`
+   * （模型可见的 11 个工具之一）都只能走这里，禁止各自再写一份过滤/排序。
+   *
+   * 口径（t2-F1 的修复点）：
+   * 1) 先丢掉 `unchanged`：未变更条目不是"改了什么"，绝不允许进入截断预算；
+   * 2) 排序：`pages/**` > `components/**` > 其它，同层按路径字母序（页面改动是用户可见的最终结果，
+   *    不能被一批组件文件按字母序挤掉——这正是 F1 的现场）；
+   * 3) 截断只发生在这之后，且被截掉的项必须如实计数（`omitted`），不静默丢。
+   *
+   * 历史现场：`toolGetDiff` 旧实现把 `maxFiles: 64` 直接喂给 `diffManifests`（含 unchanged 的全量
+   * diff，按路径字母序截断）。真实 Base 有 137 文件，于是 64 项几乎全是 unchanged，只改
+   * `pages/menu/index.wxml` 时模型面看到的变更数是 0（counts.modified=1、truncated=true）——模型对
+   * "改了什么"失明，与用户可见视图结论相反。
+   */
+  const CHANGED_SCOPE_RANK = (relative) => {
+    if (relative.startsWith('pages/')) return 0;
+    if (relative.startsWith('components/')) return 1;
+    return 2;
+  };
+
+  function changedDiffFilesOf(diff) {
+    const all = diff && Array.isArray(diff.files) ? diff.files : [];
+    return all
+      .filter((item) => item.status === 'added' || item.status === 'modified' || item.status === 'deleted')
+      .sort((left, right) => {
+        const rank = CHANGED_SCOPE_RANK(left.path) - CHANGED_SCOPE_RANK(right.path);
+        if (rank !== 0) return rank;
+        if (left.path === right.path) return 0;
+        return left.path < right.path ? -1 : 1;
+      });
+  }
+
+  /** 变更集 → 预算内的条目（maxFiles/maxBytes 任一为 Infinity 表示不限），并如实回报被截掉的数量。 */
+  function sliceChangedDiff(changed, maxFiles, maxBytes) {
+    const fileCap = Number.isInteger(maxFiles) && maxFiles > 0 ? maxFiles : Infinity;
+    const byteCap = Number.isInteger(maxBytes) && maxBytes > 0 ? maxBytes : Infinity;
+    const files = [];
+    let bytes = 0;
+    for (const item of changed) {
+      if (files.length >= fileCap) break;
+      const size = Number.isFinite(item.bytes) && item.bytes > 0 ? item.bytes : 0;
+      if (bytes + size > byteCap) break;
+      files.push(item);
+      bytes += size;
+    }
+    const omitted = Math.max(0, changed.length - files.length);
+    return { files, omitted, truncated: omitted > 0 };
+  }
+
+  /**
    * files[]：base 版本 source ↔ attempt.candidateDir 的**变更集**（路径一律相对，行数有界）。
    * R01-T3/F1：必须先过滤 added/modified/deleted，再按上限截断。
    * 旧实现复用 diffManifests 的限流全量 diff（含 unchanged）并按路径字母序先截断到 diffMaxFiles，
@@ -1102,27 +1152,14 @@ function createRunCoordinator(options) {
     // 不传 maxFiles/maxBytes：maxFiles 缺省即 Infinity，拿回全量条目后再自行过滤+截断。
     const diff = manifestMod.diffManifests(baseManifest.manifest, candidateManifest.manifest, {});
     if (!diff.ok) return none;
-    // 截断优先级：pages/** > components/** > 其它，同层按路径字母序。
-    // 理由：候选视图是给用户看"这次改了哪些页面/组件"的，页面改动是用户可见的最终结果，
-    // 截断时绝不能被一批组件文件挤掉（这正是 F1 的现场：pages/** 排在字母序最后）。
-    const scopeRank = (relative) => {
-      if (relative.startsWith('pages/')) return 0;
-      if (relative.startsWith('components/')) return 1;
-      return 2;
-    };
-    const changed = diff.files
-      .filter((item) => item.status === 'added' || item.status === 'modified' || item.status === 'deleted')
-      .sort((left, right) => {
-        const rank = scopeRank(left.path) - scopeRank(right.path);
-        if (rank !== 0) return rank;
-        if (left.path === right.path) return 0;
-        return left.path < right.path ? -1 : 1;
-      });
+    const changed = changedDiffFilesOf(diff);
     const maxFiles = Number.isInteger(limits.diffMaxFiles) && limits.diffMaxFiles > 0
       ? limits.diffMaxFiles
       : LIMITS_EXTRA.maxCandidateViewFiles;
+    // 视图只按文件数截断（行数统计在内存里算，不占字节预算），截断口径与 get_diff 完全一致。
+    const sliced = sliceChangedDiff(changed, maxFiles, Infinity);
     const files = [];
-    for (const item of changed.slice(0, maxFiles)) {
+    for (const item of sliced.files) {
       const beforeFile = item.status === 'added' ? null : path.join(baseSource.sourceRoot, ...item.path.split('/'));
       const afterFile = item.status === 'deleted' ? null : path.join(attempt.candidateDir, ...item.path.split('/'));
       const stats = alignedLineStats(
@@ -1136,8 +1173,7 @@ function createRunCoordinator(options) {
         removedLines: stats.removedLines,
       });
     }
-    const filesTruncatedCount = Math.max(0, changed.length - files.length);
-    return { files, filesTruncated: filesTruncatedCount > 0, filesTruncatedCount };
+    return { files, filesTruncated: sliced.truncated, filesTruncatedCount: sliced.omitted };
   }
 
   /** issues[]：四项检查证据里的 ≤20 条脱敏问题（相对 file、≤240 字 message）。 */
@@ -2119,19 +2155,26 @@ function createRunCoordinator(options) {
     if (!baseManifest.ok) return fromModuleFailure(baseManifest, CODES.WORKSPACE_INVALID);
     const currentManifest = manifestMod.buildManifest(attempt.candidateDir, { limits });
     if (!currentManifest.ok) return fromModuleFailure(currentManifest, CODES.WORKSPACE_INVALID);
-    const diff = manifestMod.diffManifests(baseManifest.manifest, currentManifest.manifest, {
-      maxFiles: limits.diffMaxFiles,
-      maxBytes: limits.diffMaxBytes,
-    });
+    // R01-R2/F1：**不要**把 maxFiles/maxBytes 交给 diffManifests——那是含 unchanged 的全量字母序
+    // 截断（真实 Base 137 文件 → 64 项几乎全 unchanged，改一页时模型面看不到任何变更）。
+    // 与 candidateFilesOf 同一口径：全量 diff → 只留 added/modified/deleted → 变更优先排序 → 再截断。
+    const diff = manifestMod.diffManifests(baseManifest.manifest, currentManifest.manifest, {});
     if (!diff.ok) return fromModuleFailure(diff, CODES.WORKSPACE_INVALID);
+    const changed = changedDiffFilesOf(diff);
+    const sliced = sliceChangedDiff(changed, limits.diffMaxFiles, limits.diffMaxBytes);
     return success({
       baseVersionId,
       baseTreeDigest: baseManifest.manifest.treeDigest,
       treeDigest: currentManifest.manifest.treeDigest,
-      files: diff.files.map((item) => ({ path: item.path, status: item.status, sha256: item.sha256, bytes: item.bytes })),
+      // files 只含真实变更（unchanged 不是"改了什么"），截断只发生在变更集内部。
+      files: sliced.files.map((item) => ({ path: item.path, status: item.status, sha256: item.sha256, bytes: item.bytes })),
+      // counts 是全树事实（含 unchanged），与 files/truncated 语义正交，不因截断而失真。
       counts: diff.counts,
+      filesTruncated: sliced.truncated,
+      filesTruncatedCount: sliced.omitted,
+      changedFileCount: changed.length,
       subject: subjectOf(attempt.attemptId),
-    }, { truncated: diff.truncated });
+    }, { truncated: sliced.truncated });
   }
 
   async function toolRunCheck(resolved, args) {

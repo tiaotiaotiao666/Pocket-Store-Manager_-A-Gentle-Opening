@@ -1780,3 +1780,118 @@ test('R01-F2：direct 回合自己的 submit_candidate 工具仍可用（冻结�
   // 之后再从外部提交：是真重复提交（RUN_ALREADY_SUBMITTED），不再是“在途冻结”。
   h.assertFailure(coordinator.submitAttempt({ ...ctx, targetPage: 'menu' }), CODES.RUN_ALREADY_SUBMITTED, '重复提交');
 });
+
+/* ==================================================================== */
+/* R01-R2/F1：toolGetDiff 必须与 candidateFilesOf 同一口径（变更优先）    */
+/* ==================================================================== */
+
+test('R01-R2/F1：>64 文件的基础树上只改 pages/menu/index.wxml，get_diff 必须给出该 modified 条目', async (t) => {
+  const { userDataDir } = setup(t);
+  const coordinator = createRunCoordinator({ userDataDir, checks: fakeChecks().registry });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '只改一页',
+  });
+  const ctx = ctxOf(run);
+  const state = coordinator.getAttemptState(ctx);
+  // 前置：这条回归的前提是基础树本身远超 get_diff 的 64 项预算（真实 Base 137+ 文件）。
+  assert.ok(state.fileCount > constants.LIMITS.diffMaxFiles,
+    '基础树必须 >64 文件，回归才有意义：' + state.fileCount);
+
+  /* —— 零改动：files 必须是空集，不能用 unchanged 把 64 项预算填满 —— */
+  const zero = await coordinator.invokeTool({ ...ctx, tool: 'get_diff', args: {} });
+  assert.strictEqual(zero.ok, true, JSON.stringify(zero));
+  assert.deepStrictEqual(zero.data.files, [], '零改动时 get_diff 不得回传 unchanged 条目');
+  assert.strictEqual(zero.data.counts.modified, 0);
+  assert.ok(zero.data.counts.unchanged > constants.LIMITS.diffMaxFiles,
+    'counts 仍是全树事实（unchanged 必须如实计数）：' + JSON.stringify(zero.data.counts));
+  assert.strictEqual(zero.data.filesTruncated, false, '零改动不得声称截断');
+  assert.strictEqual(zero.data.filesTruncatedCount, 0);
+  assert.strictEqual(zero.meta.truncated, false);
+
+  /* —— 只改一页：get_diff 必须看得见这一条 —— */
+  const read = await coordinator.invokeTool({ ...ctx, tool: 'read_file', args: { path: 'pages/menu/index.wxml' } });
+  assert.strictEqual(read.ok, true, JSON.stringify(read));
+  const { text: menuText } = patchMiddleLine(read.data.content, 'pages/menu/index.wxml');
+  assert.notStrictEqual(menuText, read.data.content);
+  const written = await coordinator.invokeTool({
+    ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: menuText }] },
+  });
+  assert.strictEqual(written.ok, true, JSON.stringify(written));
+
+  const diff = await coordinator.invokeTool({ ...ctx, tool: 'get_diff', args: {} });
+  assert.strictEqual(diff.ok, true, JSON.stringify(diff));
+  assert.strictEqual(diff.data.counts.modified, 1, JSON.stringify(diff.data.counts));
+  assert.strictEqual(diff.data.counts.added, 0);
+  assert.strictEqual(diff.data.counts.deleted, 0);
+  const row = diff.data.files.find((item) => item.path === 'pages/menu/index.wxml');
+  assert.ok(row, 'get_diff 的 64 项预算被 unchanged 占满：只改这一页却看不到它（返回 '
+    + diff.data.files.length + ' 项、counts=' + JSON.stringify(diff.data.counts) + '）');
+  assert.strictEqual(row.status, 'modified');
+  assert.match(row.sha256, /^sha256:[0-9a-f]{64}$/, JSON.stringify(row));
+  assert.ok(row.bytes > 0, JSON.stringify(row));
+  assert.strictEqual(diff.data.files.length, 1, 'files 只含真实变更：' + diff.data.files.length);
+  assert.strictEqual(diff.data.files.filter((item) => item.status === 'unchanged').length, 0,
+    'files[] 不得含 unchanged 条目');
+  assert.strictEqual(diff.data.changedFileCount, 1);
+  assert.strictEqual(diff.data.filesTruncated, false, '变更未超预算不得声称截断');
+  assert.strictEqual(diff.data.filesTruncatedCount, 0);
+  assert.strictEqual(diff.meta.truncated, false);
+  // 两个出口（用户视图 / 模型面）必须结论一致，不许互相打脸。
+  const view = coordinator.getCandidateView(ctx);
+  assert.deepStrictEqual(
+    view.files.map((item) => [item.path, item.status]),
+    diff.data.files.map((item) => [item.path, item.status]),
+    'getCandidateView().files 与 get_diff 的变更集必须一致',
+  );
+  h.assertNoPathLeak(diff, [userDataDir, attemptDirOf(userDataDir, run)]);
+
+  /* —— 变更数超预算：仍要显式 truncated、如实计数，且 pages/** 优先占位 —— */
+  const bigRun = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '批量改动',
+  });
+  const bigCtx = ctxOf(bigRun);
+  const pagePaths = [];
+  const bulk = [];
+  for (let index = 0; index < 5; index += 1) {
+    pagePaths.push(index === 0 ? 'pages/menu/index.wxml' : 'pages/menu/index' + index + '.wxml');
+  }
+  for (const relative of pagePaths) {
+    bulk.push({ path: relative, content: '<view class="r01-r2">' + relative + '</view>\n' });
+  }
+  for (let index = 0; index < 70; index += 1) {
+    bulk.push({
+      path: 'components/r01-r2/bulk-' + String(index).padStart(2, '0') + '.js',
+      content: 'module.exports = ' + index + ';\n',
+    });
+  }
+  const batchSize = constants.LIMITS.batchMaxFiles;
+  for (let start = 0; start < bulk.length; start += batchSize) {
+    const chunk = await coordinator.invokeTool({ ...bigCtx, tool: 'write_files', args: { changes: bulk.slice(start, start + batchSize) } });
+    assert.strictEqual(chunk.ok, true, JSON.stringify(chunk));
+  }
+
+  const bigDiff = await coordinator.invokeTool({ ...bigCtx, tool: 'get_diff', args: {} });
+  assert.strictEqual(bigDiff.ok, true, JSON.stringify(bigDiff));
+  assert.strictEqual(bigDiff.data.files.length, constants.LIMITS.diffMaxFiles,
+    '75 个变更必须被截到 64 项：' + bigDiff.data.files.length);
+  assert.strictEqual(bigDiff.data.changedFileCount, 75, JSON.stringify(bigDiff.data.changedFileCount));
+  assert.strictEqual(bigDiff.data.filesTruncated, true, '超预算必须显式 filesTruncated=true');
+  assert.strictEqual(bigDiff.data.filesTruncatedCount, 75 - constants.LIMITS.diffMaxFiles,
+    '被截掉的 11 项必须如实回传：' + bigDiff.data.filesTruncatedCount);
+  assert.strictEqual(bigDiff.meta.truncated, true, '超预算必须显式 meta.truncated=true（不静默丢）');
+  const bigPages = bigDiff.data.files.filter((item) => item.status !== 'unchanged' && item.path.startsWith('pages/'));
+  assert.strictEqual(bigPages.length, pagePaths.length, '5 个页面改动必须全部在预算内：' + JSON.stringify(bigPages.map((i) => i.path)));
+  assert.strictEqual(bigDiff.data.files.filter((item) => item.status === 'unchanged').length, 0,
+    '截断预算里不得混入 unchanged');
+  // counts 与 files 语义正交：全树事实不因截断失真（4 个新页面 + 70 个新组件 = added 74，
+  // pages/menu/index.wxml 是覆盖已有文件 = modified 1，合计 75 个变更）。
+  assert.strictEqual(bigDiff.data.counts.added, 74, JSON.stringify(bigDiff.data.counts));
+  assert.strictEqual(bigDiff.data.counts.modified, 1, JSON.stringify(bigDiff.data.counts));
+  const bigView = coordinator.getCandidateView(bigCtx);
+  assert.strictEqual(bigView.files.length, bigDiff.data.files.length, '两个出口的预算口径必须一致');
+  assert.deepStrictEqual(
+    bigView.files.map((item) => item.path),
+    bigDiff.data.files.map((item) => item.path),
+    '截断后的条目集合与顺序必须与用户视图一致',
+  );
+});

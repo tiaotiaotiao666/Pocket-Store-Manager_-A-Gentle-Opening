@@ -232,6 +232,46 @@ function createDirectWorkspaceRuntime(options) {
     });
   const visionSetting = opts.vision === true || opts.vision === false ? opts.vision : 'auto';
 
+  /**
+   * W01：**模型通道接线自检**（`describe().ready` 的唯一事实源，只读、不含密钥/路径）。
+   *
+   * - `hasChat`：手上有没有可调用的 `modelChat.chat`；
+   * - `declaredWired`：`modelChat.describe().wired === true`（createModelChat 在“有凭据或有注入 chat”时给 true）；
+   * - `wired`：`hasChat && describe().wired !== false`。**只有明确声明未接线才算未接线**——
+   *   测试里手写的 `{ chat }` 模型对象没有 describe 时仍视为可用，行为不变；
+   *   而真实装配（createModelChat + 没有凭据）会明确给 `wired:false`，于是能在**调用前**就判出来。
+   * - `reason`：给 UI/日志用的稳定短码（不含任何敏感信息）。
+   */
+  function modelChannelState() {
+    const hasChat = Boolean(modelChat && typeof modelChat.chat === 'function');
+    let described = {};
+    if (typeof modelChat.describe === 'function') {
+      try {
+        const raw = modelChat.describe();
+        if (isPlainObject(raw)) described = raw;
+      } catch (error) {
+        described = {};
+      }
+    }
+    const declaredUnwired = described.wired === false;
+    const wired = hasChat && !declaredUnwired;
+    let reason = null;
+    if (!hasChat) reason = 'model_chat_missing';
+    else if (declaredUnwired) reason = 'model_channel_not_wired';
+    return { hasChat, declaredWired: described.wired === true, wired, reason, describe: described };
+  }
+
+  /** 凭据层“未配置密钥”类错误（能力缺失，不是事务失败）。与旧 direct 适配器同一口径。 */
+  const MODEL_CREDENTIAL_MISSING_CODES = new Set(['DEEPSEEK_NOT_CONFIGURED', 'MODEL_NOT_CONFIGURED', 'MODEL_CREDENTIALS_MISSING']);
+
+  function isModelCredentialMissing(error) {
+    if (!error) return false;
+    if (typeof error.code === 'string' && MODEL_CREDENTIAL_MISSING_CODES.has(error.code)) return true;
+    // 凭据层也可能只带 reason/serverCode（不吞掉真实判定）。
+    if (typeof error.serverCode === 'string' && MODEL_CREDENTIAL_MISSING_CODES.has(error.serverCode)) return true;
+    return false;
+  }
+
   function progress(stage, status, detail) {
     if (!onProgress) return;
     try {
@@ -326,6 +366,8 @@ function createDirectWorkspaceRuntime(options) {
         issues: scrubIssues(Array.isArray(source.issues) ? source.issues : [], {
           promptFragments: [request.utterance, systemPrompt],
         }),
+        // W01：能力缺失给 UI 一个可执行下一步（只放稳定码，不放密钥/路径）。
+        ...(typeof source.nextAction === 'string' && source.nextAction ? { nextAction: source.nextAction } : {}),
         data: {
           status: typeof source.status === 'string' ? source.status : 'failed',
           stopReason: source.stopReason === undefined ? null : source.stopReason,
@@ -467,6 +509,24 @@ function createDirectWorkspaceRuntime(options) {
     }
 
     const tools = buildToolDefinitions(request.tools);
+
+    /**
+     * W01：模型通道未接线时**在调用前**就如实失败（零上游调用、零候选写入），
+     * 而不是把“没有密钥”包成 AGENT_TXN_ABORTED 让用户以为上游坏了。
+     * 顺序刻意排在图片/消息校验之后：输入本身不合法时优先报输入错（IMAGE_INVALID / PAYLOAD_INVALID）。
+     */
+    const channel = modelChannelState();
+    if (!channel.wired) {
+      progress('model', 'failed', channel.reason);
+      return failureEnvelope({
+        code: RUNTIME_CODES.RUNTIME_TOOL_MISSING,
+        message: 'direct 通道未接线模型通道（缺少模型凭据），请先在设置里配置模型密钥。',
+        issues: [{ code: channel.reason || 'model_channel_not_wired', nextAction: 'configure-model-credentials' }],
+        status: 'needs_input',
+        stopReason: 'runtime_tool_missing',
+        nextAction: 'configure-model-credentials',
+      });
+    }
     const signatureCounts = new Map();
     const deadline = startedAt + limits.maxWallClockMs;
 
@@ -526,6 +586,21 @@ function createDirectWorkspaceRuntime(options) {
         } catch (error) {
           const cancelledMid = await cancellationOf(context, signal, coordinator);
           if (cancelledMid) return cancelledResult(cancelledMid, { modelCalls, steps, toolTraces, images: imageMeta, imageEvidence });
+          // W01：凭据层明确“未配置密钥” → 能力缺失（AGENT_RUNTIME_TOOL_MISSING + 下一步配置密钥），
+          // 不是事务失败；网络/超时/上游 5xx 仍然走 AGENT_TXN_ABORTED 并保留真实 trace（W02 不变）。
+          if (isModelCredentialMissing(error)) {
+            return failureEnvelope({
+              code: RUNTIME_CODES.RUNTIME_TOOL_MISSING,
+              message: 'direct 通道未配置模型凭据，请先在设置里配置模型密钥。',
+              issues: [{ code: 'model_channel_not_wired', nextAction: 'configure-model-credentials' }],
+              status: 'needs_input',
+              stopReason: 'runtime_tool_missing',
+              nextAction: 'configure-model-credentials',
+              modelCalls,
+              toolCalls: toolTraces,
+              steps,
+            });
+          }
           // 失败保留真实 code/message 与 trace 摘要，但 message 脱敏（可能含请求体片段/路径/Key）。
           return failureEnvelope({
             code: RUNTIME_CODES.TXN_ABORTED,
@@ -848,46 +923,68 @@ function createDirectWorkspaceRuntime(options) {
       return runTurn({ context: payload.context, request: payload.request });
     },
     runTurn,
-    describe: () => ({
-      transport: 'direct',
-      available: Boolean(resolveCoordinator()),
-      maxTokens: { default: MAX_TOKENS.directEditDefault, max: MAX_TOKENS.directEditMax },
-      toolNames: buildToolDefinitions().map((tool) => tool.function.name),
-      limits: { ...baseLimits },
-      model: modelChat.describe ? modelChat.describe() : { transport: 'direct', wired: true },
-      // §14.13-3：顺序契约与停止条件也在这里对外可查（工具说明里同一份文本）。
-      orderContract: {
-        sequence: ORDER_CONTRACT,
-        writeInvalidatesEvidence: true,
-        staleEvidenceIssue: EVIDENCE_STALE_ISSUE,
-        staleEvidenceNextAction: NEXT_ACTION_RERUN_CHECKS,
-        recheckTools: RECHECK_TOOL_NAMES.slice(),
-      },
-      stopConditions: [
-        'final_answer', 'empty_reply', 'max_model_calls', 'max_tool_calls', 'loop_detected', 'time_limit',
-        'aborted', 'output_truncated', 'evidence_stale_after_repeated_submit',
-        'vision_unavailable', 'image_invalid',
-      ],
-      // X2：图片能力口径（图片只进调用内存，不落盘）。
-      images: {
-        transport: 'inline-data-url',
-        maxImagesPerTurn: MAX_IMAGES_PER_TURN,
-        mimes: ['image/png', 'image/jpeg', 'image/webp'],
-        acceptsOnlyAssetId: true,
-        vision: visionSetting,
-        visionSupported: resolveVisionSupport({
+    describe: () => {
+      /**
+       * `ready`（W01）：本 Runtime **现在能不能跑一轮真实的 direct 回合**——只读自检，供 UI/验证器判断，
+       * 不用猜。语义与旧 direct 适配器同口径：
+       *   ready = hasCoordinator && hasTransport
+       *   - hasCoordinator：`coordinator` 可解析（工具执行唯一入口在场）；
+       *   - hasTransport：模型通道已接线（`modelChat.chat` 存在，且 `modelChat.describe().wired !== false`）；
+       * 未接线/无凭据 → `ready:false`，并且 `runTurn/invoke` 会在**发起上游调用前**返回
+       * `AGENT_RUNTIME_TOOL_MISSING`（零上游调用、零候选写入），而不是包成 `AGENT_TXN_ABORTED`。
+       * 字段只含布尔与稳定短码，绝不回密钥、baseUrl 或任何本机路径。
+       */
+      const channel = modelChannelState();
+      const hasCoordinator = Boolean(resolveCoordinator());
+      return {
+        transport: 'direct',
+        ready: hasCoordinator && channel.wired,
+        hasCoordinator,
+        hasTransport: channel.wired,
+        defaultTransport: Boolean(opts.credentials && typeof opts.credentials.chat === 'function'),
+        // 未 ready 时的稳定原因码（null 表示已就绪）：model_chat_missing / model_channel_not_wired / coordinator_missing
+        notReadyReason: hasCoordinator && channel.wired
+          ? null
+          : (channel.wired ? 'coordinator_missing' : (channel.reason || 'model_channel_not_wired')),
+        available: hasCoordinator,
+        maxTokens: { default: MAX_TOKENS.directEditDefault, max: MAX_TOKENS.directEditMax },
+        toolNames: buildToolDefinitions().map((tool) => tool.function.name),
+        limits: { ...baseLimits },
+        model: modelChat.describe ? modelChat.describe() : { transport: 'direct', wired: true },
+        // §14.13-3：顺序契约与停止条件也在这里对外可查（工具说明里同一份文本）。
+        orderContract: {
+          sequence: ORDER_CONTRACT,
+          writeInvalidatesEvidence: true,
+          staleEvidenceIssue: EVIDENCE_STALE_ISSUE,
+          staleEvidenceNextAction: NEXT_ACTION_RERUN_CHECKS,
+          recheckTools: RECHECK_TOOL_NAMES.slice(),
+        },
+        stopConditions: [
+          'final_answer', 'empty_reply', 'max_model_calls', 'max_tool_calls', 'loop_detected', 'time_limit',
+          'aborted', 'output_truncated', 'evidence_stale_after_repeated_submit',
+          'vision_unavailable', 'image_invalid', 'runtime_tool_missing',
+        ],
+        // X2：图片能力口径（图片只进调用内存，不落盘）。
+        images: {
+          transport: 'inline-data-url',
+          maxImagesPerTurn: MAX_IMAGES_PER_TURN,
+          mimes: ['image/png', 'image/jpeg', 'image/webp'],
+          acceptsOnlyAssetId: true,
           vision: visionSetting,
-          modelDescribe: typeof modelChat.describe === 'function' ? modelChat.describe() : {},
-        }).ok,
-      },
-      // E1/E2：编辑策略与系统提示词同一份事实（真实源码必读、组件内部必改、门禁不得删除、L1/L2 分层）。
-      editor: describeEditorPolicy(opts.targetPage),
-      // §7：失败体形状（UI 只写一套分支即可）。
-      failureShape: {
-        fields: ['code', 'message', 'data.status', 'data.stopReason', 'data.images', 'data.multimodal', 'data.imageEvidence', 'data.toolCalls', 'data.steps'],
-        messageRedaction: ['api-key', 'image-data-url', 'base64', 'absolute-path'],
-      },
-    }),
+          visionSupported: resolveVisionSupport({
+            vision: visionSetting,
+            modelDescribe: typeof modelChat.describe === 'function' ? modelChat.describe() : {},
+          }).ok,
+        },
+        // E1/E2：编辑策略与系统提示词同一份事实（真实源码必读、组件内部必改、门禁不得删除、L1/L2 分层）。
+        editor: describeEditorPolicy(opts.targetPage),
+        // §7：失败体形状（UI 只写一套分支即可）。
+        failureShape: {
+          fields: ['code', 'message', 'data.status', 'data.stopReason', 'data.images', 'data.multimodal', 'data.imageEvidence', 'data.toolCalls', 'data.steps'],
+          messageRedaction: ['api-key', 'image-data-url', 'base64', 'absolute-path'],
+        },
+      };
+    },
   };
 }
 

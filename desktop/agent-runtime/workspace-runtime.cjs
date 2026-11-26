@@ -36,7 +36,22 @@ const {
 const { buildToolDefinitions, classifyModelToolName, ORDER_CONTRACT } = require('./tools.cjs');
 const { createModelChat } = require('./model-chat.cjs');
 const { resolveAssetImages, imageInvalid, MAX_IMAGES_PER_TURN, ASSET_ID_PATTERN } = require('./images.cjs');
-const { buildMultimodalContent, assertChannelAccepts, resolveVisionSupport } = require('./multimodal.cjs');
+const {
+  buildMultimodalContent,
+  assertChannelAccepts,
+  resolveVisionSupport,
+  classifyImageEvidence,
+} = require('./multimodal.cjs');
+const {
+  MAX_TRACKED_PATHS,
+  normalizeRelativePath,
+  summarizeComponentImpact,
+  requiredAreasOf,
+  missingAreasOf,
+  buildSystemPrompt,
+  describeEditorPolicy,
+} = require('./editor-policy.cjs');
+const { scrubMessage, scrubIssues } = require('./redact.cjs');
 
 /**
  * rev15 §14.13-3（F3）顺序契约 + 停止条件，写进系统提示词（工具说明由 tools.cjs 负责）：
@@ -45,7 +60,7 @@ const { buildMultimodalContent, assertChannelAccepts, resolveVisionSupport } = r
  * - 收到 AGENT_EVIDENCE_STALE / EVIDENCE_STALE_RERUN_CHECKS 必须按 nextAction="rerun-checks" 重跑检查，
  *   不得重复 submit，也不得改证据。
  */
-const DEFAULT_SYSTEM_PROMPT = [
+const DEFAULT_SYSTEM_PROMPT = buildSystemPrompt([
   '你是智能开店桌面应用里的源码编辑助手，只能通过工具修改当前 attempt 工作树。',
   '改写文件时必须给出完整文件内容；不要输出绝对路径、密钥或与本次目标无关的内容。',
   '【唯一合法顺序】' + ORDER_CONTRACT + '。其中 derive bundle 是平台步骤，你不需要也不能自己调用。',
@@ -54,7 +69,7 @@ const DEFAULT_SYSTEM_PROMPT = [
   '【证据陈旧】若工具返回 AGENT_EVIDENCE_STALE（issue EVIDENCE_STALE_RERUN_CHECKS，nextAction="rerun-checks"），',
   '你必须先按 nextAction 重跑检查（run_check），再考虑 submit；不要重复 submit，也不要试图修改或伪造证据。',
   '【停止条件】改完并跑完必要检查后，用一句简体中文说明你做了什么以及还剩什么风险。',
-].join('\n');
+]);
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -250,10 +265,12 @@ function createDirectWorkspaceRuntime(options) {
 
   function cancelledResult(cancelled, extra) {
     const tails = extra || {};
+    // §7：取消也是失败路径的一种，images/multimodal/trace 摘要照样保留（data URL 绝不出现）。
+    const cancelledImages = Array.isArray(tails.images) ? tails.images : [];
     return {
       ok: false,
       code: cancelled.code || RUNTIME_CODES.CANCELLED,
-      message: cancelled.message || 'run 已取消',
+      message: scrubMessage(cancelled.message || 'run 已取消'),
       issues: [{ code: 'cancelled' }],
       data: {
         status: 'aborted',
@@ -261,6 +278,11 @@ function createDirectWorkspaceRuntime(options) {
         modelCalls: tails.modelCalls || 0,
         toolCalls: tails.toolTraces || [],
         steps: tails.steps || [],
+        images: cancelledImages,
+        multimodal: cancelledImages.length > 0,
+        ...(tails.imageEvidence && typeof tails.imageEvidence.kind === 'string'
+          ? { imageEvidence: tails.imageEvidence.kind }
+          : {}),
       },
     };
   }
@@ -277,16 +299,68 @@ function createDirectWorkspaceRuntime(options) {
     const limits = resolveRuntimeLimits({ ...baseLimits, ...(isPlainObject(request.limits) ? request.limits : {}) });
     const signal = isAbortSignalLike(request.signal) ? request.signal : null;
     const maxTokens = request.maxTokens; // 由 model-credentials 统一解析（6000/8000），这里不写数字
+    const profileIsEdit = request.profile !== 'chat';
+
+    /** X2：本轮图像证据状态（`image_parts` / `asset_id_text_only` / `none`），失败体也必须带。 */
+    let imageEvidence = classifyImageEvidence({ images: [], utterance: request.utterance });
+    let images = [];
+    let imageMeta = [];
+    const steps = [];
+    const toolTraces = [];
+    /** E1/E2 影响摘要：只统计**成功写入**的相对路径（有界，只进 data，绝不进 trace）。 */
+    const effects = { writeCalls: 0, deleteCalls: 0, checkCalls: 0, submitCalls: 0, readCalls: 0, okToolCalls: 0 };
+    const changedPaths = new Set();
+    const requiredAreas = requiredAreasOf({ utterance: request.utterance, profile: request.profile });
+
+    /**
+     * 失败体统一形状（§7）：code/message/images/multimodal/tool trace 摘要一律保留真实值，
+     * 但 message 与 issue.message 一律脱敏（无 Key / data URL / 完整 prompt / 绝对路径）。
+     */
+    function failureEnvelope(init) {
+      const source = isPlainObject(init) ? init : {};
+      const extra = isPlainObject(source.data) ? source.data : {};
+      return {
+        ok: false,
+        code: typeof source.code === 'string' && source.code ? source.code : RUNTIME_CODES.TXN_ABORTED,
+        message: scrubMessage(source.message, { promptFragments: [request.utterance, systemPrompt] }),
+        issues: scrubIssues(Array.isArray(source.issues) ? source.issues : [], {
+          promptFragments: [request.utterance, systemPrompt],
+        }),
+        data: {
+          status: typeof source.status === 'string' ? source.status : 'failed',
+          stopReason: source.stopReason === undefined ? null : source.stopReason,
+          modelCalls: Number.isInteger(source.modelCalls) ? source.modelCalls : 0,
+          toolCalls: Array.isArray(source.toolCalls) ? source.toolCalls : [],
+          steps: Array.isArray(source.steps) ? source.steps : [],
+          images: imageMeta,
+          multimodal: images.length > 0,
+          imageEvidence: imageEvidence.kind,
+          ...extra,
+        },
+      };
+    }
+
+    /** 写入类工具参数里的相对路径（只用于影响摘要，不做任何路径裁决）。 */
+    function pathsOfToolArgs(toolName, args) {
+      const out = [];
+      const list = toolName === 'write_files'
+        ? (isPlainObject(args) && Array.isArray(args.changes) ? args.changes : [])
+        : (isPlainObject(args) && Array.isArray(args.paths) ? args.paths : []);
+      for (const item of list) {
+        if (out.length >= MAX_TRACKED_PATHS) break;
+        const relative = normalizeRelativePath(isPlainObject(item) ? item.path : null);
+        if (relative && !out.includes(relative)) out.push(relative);
+      }
+      return out;
+    }
 
     const coordinator = resolveCoordinator();
     if (!coordinator) {
-      return {
-        ok: false,
+      return failureEnvelope({
         code: RUNTIME_CODES.RUNTIME_TOOL_MISSING,
         message: 'direct 通道缺少 Coordinator（工具执行唯一入口）。',
         issues: [{ code: 'runtime_tool_missing' }],
-        data: null,
-      };
+      });
     }
 
     /**
@@ -295,54 +369,41 @@ function createDirectWorkspaceRuntime(options) {
      */
     const imageRequest = normalizeImageRequest(request.images);
     if (!imageRequest.ok) {
-      return {
-        ok: false,
+      return failureEnvelope({
         code: RUNTIME_CODES.IMAGE_INVALID,
         message: imageRequest.message,
         issues: [{ code: imageRequest.reason }],
-        data: { status: 'failed', stopReason: 'image_invalid', modelCalls: 0, toolCalls: [], steps: [], images: [] },
-      };
+        status: 'failed',
+        stopReason: 'image_invalid',
+      });
     }
-    let images = [];
-    let imageMeta = [];
     if (imageRequest.assetIds.length > 0) {
       if (Array.isArray(request.messages) && request.messages.length > 0) {
-        return {
-          ok: false,
+        return failureEnvelope({
           code: RUNTIME_CODES.PAYLOAD_INVALID,
           message: '参考图只能随 utterance 发送，不能与自定义 messages 混用。',
           issues: [{ code: 'images_with_messages' }],
-          data: null,
-        };
+        });
       }
       if (typeof request.utterance !== 'string' || request.utterance.trim() === '') {
-        return {
-          ok: false,
+        return failureEnvelope({
           code: RUNTIME_CODES.PAYLOAD_INVALID,
           message: '发送参考图时必须同时给出用户指令。',
           issues: [{ code: 'images_without_utterance' }],
-          data: null,
-        };
+        });
       }
       const vision = resolveVisionSupport({
         vision: request.vision === true || request.vision === false ? request.vision : visionSetting,
         modelDescribe: typeof modelChat.describe === 'function' ? modelChat.describe() : {},
       });
       if (!vision.ok) {
-        return {
-          ok: false,
+        return failureEnvelope({
           code: RUNTIME_CODES.VISION_UNAVAILABLE,
           message: vision.error.message,
           issues: [{ code: vision.error.reason, nextAction: 'attach-vision-model' }],
-          data: {
-            status: 'needs_input',
-            stopReason: 'vision_unavailable',
-            modelCalls: 0,
-            toolCalls: [],
-            steps: [],
-            images: [],
-          },
-        };
+          status: 'needs_input',
+          stopReason: 'vision_unavailable',
+        });
       }
       progress('image', 'running');
       try {
@@ -355,21 +416,15 @@ function createDirectWorkspaceRuntime(options) {
         imageMeta = Array.isArray(resolved.meta) ? resolved.meta : [];
       } catch (error) {
         progress('image', 'failed', (error && error.code) || RUNTIME_CODES.IMAGE_INVALID);
-        return {
-          ok: false,
+        return failureEnvelope({
           code: (error && error.code) || RUNTIME_CODES.IMAGE_INVALID,
           message: (error && error.message) || '图片不可用。',
           issues: [{ code: (error && error.reason) || 'image_invalid' }],
-          data: {
-            status: 'needs_input',
-            stopReason: 'image_invalid',
-            modelCalls: 0,
-            toolCalls: [],
-            steps: [],
-            images: [],
-          },
-        };
+          status: 'needs_input',
+          stopReason: 'image_invalid',
+        });
       }
+      imageEvidence = classifyImageEvidence({ images, utterance: request.utterance });
       progress('image', 'succeeded', imageMeta.map((item) => item.assetId).join(','));
     }
 
@@ -391,38 +446,27 @@ function createDirectWorkspaceRuntime(options) {
             assertChannelAccepts([{ role: 'user', content: userContent }]);
           } catch (error) {
             progress('image', 'failed', (error && error.code) || RUNTIME_CODES.IMAGE_INVALID);
-            return {
-              ok: false,
+            return failureEnvelope({
               code: (error && error.code) || RUNTIME_CODES.IMAGE_INVALID,
               message: (error && error.message) || '图片无法作为多模态消息发送。',
               issues: [{ code: (error && error.reason) || 'image_invalid' }],
-              data: {
-                status: 'needs_input',
-                stopReason: 'image_invalid',
-                modelCalls: 0,
-                toolCalls: [],
-                steps: [],
-                images: imageMeta,
-              },
-            };
+              status: 'needs_input',
+              stopReason: 'image_invalid',
+            });
           }
         }
         messages.push({ role: 'user', content: userContent });
       }
     }
     if (!messages.some((message) => message && message.role === 'user')) {
-      return {
-        ok: false,
+      return failureEnvelope({
         code: RUNTIME_CODES.PAYLOAD_INVALID,
         message: 'direct 回合缺少用户消息。',
         issues: [{ code: 'utterance_missing' }],
-        data: null,
-      };
+      });
     }
 
     const tools = buildToolDefinitions(request.tools);
-    const steps = [];
-    const toolTraces = [];
     const signatureCounts = new Map();
     const deadline = startedAt + limits.maxWallClockMs;
 
@@ -446,6 +490,10 @@ function createDirectWorkspaceRuntime(options) {
     let staleRejections = 0;
     const WRITE_TOOLS = new Set(WRITE_TOOL_NAMES);
     const RECHECK_TOOLS = new Set(RECHECK_TOOL_NAMES);
+    /** 只读类工具：只用于影响摘要里的 readCalls 计数，不参与任何门禁。 */
+    const READ_TOOL_NAMES = new Set([
+      'get_context', 'list_files', 'read_file', 'search_files', 'get_diff', 'read_verification',
+    ]);
 
     const cancelAtStart = await cancellationOf(context, signal, coordinator);
     if (cancelAtStart) return cancelledResult(cancelAtStart, {});
@@ -455,7 +503,7 @@ function createDirectWorkspaceRuntime(options) {
     try {
       while (modelCalls < limits.maxModelCalls) {
         const cancelled = await cancellationOf(context, signal, coordinator);
-        if (cancelled) return cancelledResult(cancelled, { modelCalls, steps, toolTraces });
+        if (cancelled) return cancelledResult(cancelled, { modelCalls, steps, toolTraces, images: imageMeta, imageEvidence });
         if (clock() >= deadline) {
           timedOut = true;
           break;
@@ -477,22 +525,21 @@ function createDirectWorkspaceRuntime(options) {
           });
         } catch (error) {
           const cancelledMid = await cancellationOf(context, signal, coordinator);
-          if (cancelledMid) return cancelledResult(cancelledMid, { modelCalls, steps, toolTraces });
-          return {
-            ok: false,
+          if (cancelledMid) return cancelledResult(cancelledMid, { modelCalls, steps, toolTraces, images: imageMeta, imageEvidence });
+          // 失败保留真实 code/message 与 trace 摘要，但 message 脱敏（可能含请求体片段/路径/Key）。
+          return failureEnvelope({
             code: RUNTIME_CODES.TXN_ABORTED,
             message: (error && error.message) || '模型调用失败。',
             issues: [{ code: 'model_call_failed', step }],
-            data: {
-              status: 'failed', stopReason: null, modelCalls, toolCalls: toolTraces, steps,
-              images: imageMeta, multimodal: images.length > 0,
-            },
-          };
+            modelCalls,
+            toolCalls: toolTraces,
+            steps,
+          });
         }
 
         // 迟到结果：调用返回时已被取消 → 丢弃，不入库、不执行工具。
         const cancelledLate = await cancellationOf(context, signal, coordinator);
-        if (cancelledLate) return cancelledResult(cancelledLate, { modelCalls, steps, toolTraces });
+        if (cancelledLate) return cancelledResult(cancelledLate, { modelCalls, steps, toolTraces, images: imageMeta, imageEvidence });
 
         if (completion.model) modelName = completion.model;
         if (Number.isInteger(completion.maxTokens)) effectiveMaxTokens = completion.maxTokens;
@@ -520,22 +567,17 @@ function createDirectWorkspaceRuntime(options) {
         if (stepTrace.truncated) {
           steps.push(stepTrace);
           progress('edit', 'failed', 'output_truncated');
-          return {
-            ok: false,
+          return failureEnvelope({
             code: RUNTIME_CODES.OUTPUT_TRUNCATED,
             message: '模型输出被截断（finish_reason=length），本批工具未执行；可以缩小目标后定向重试。',
             issues: [{ code: 'output_truncated', step }],
-            data: {
-              status: 'output_truncated',
-              stopReason: 'output_truncated',
-              retryable: true,
-              modelCalls,
-              toolCalls: [],
-              steps,
-              maxTokens: effectiveMaxTokens,
-              images: imageMeta,
-            },
-          };
+            status: 'output_truncated',
+            stopReason: 'output_truncated',
+            modelCalls,
+            toolCalls: toolTraces,
+            steps,
+            data: { retryable: true, maxTokens: effectiveMaxTokens },
+          });
         }
 
         steps.push(stepTrace);
@@ -580,19 +622,14 @@ function createDirectWorkspaceRuntime(options) {
         for (const call of calls) {
           const verdict = classifyModelToolName(call.name);
           if (!verdict.ok) {
-            return {
-              ok: false,
+            return failureEnvelope({
               code: verdict.code,
               message: verdict.message,
               issues: [{ code: 'tool_not_allowed', step, tool: typeof call.name === 'string' ? call.name.slice(0, 64) : '' }],
-              data: {
-                status: 'failed',
-                stopReason: null,
-                modelCalls,
-                toolCalls: toolTraces,
-                steps,
-              },
-            };
+              modelCalls,
+              toolCalls: toolTraces,
+              steps,
+            });
           }
         }
 
@@ -621,7 +658,7 @@ function createDirectWorkspaceRuntime(options) {
         toolCallCount += calls.length;
         for (const call of calls) {
           const cancelledBeforeTool = await cancellationOf(context, signal, coordinator);
-          if (cancelledBeforeTool) return cancelledResult(cancelledBeforeTool, { modelCalls, steps, toolTraces });
+          if (cancelledBeforeTool) return cancelledResult(cancelledBeforeTool, { modelCalls, steps, toolTraces, images: imageMeta, imageEvidence });
 
           const parsed = parseToolArguments(call.arguments);
           const toolStartedAt = clock();
@@ -652,16 +689,14 @@ function createDirectWorkspaceRuntime(options) {
               note: 'blocked_by_order_contract',
             });
             if (staleRejections >= 2) {
-              return {
-                ok: false,
+              return failureEnvelope({
                 code: RUNTIME_CODES.EVIDENCE_STALE,
                 message: '模型未按 nextAction="' + NEXT_ACTION_RERUN_CHECKS + '" 重跑检查就重复 submit，已终止本轮。',
                 issues: [{ code: EVIDENCE_STALE_ISSUE, nextAction: NEXT_ACTION_RERUN_CHECKS }],
-                data: {
-                  status: 'failed', stopReason: null, modelCalls, toolCalls: toolTraces, steps,
-                  images: imageMeta, multimodal: images.length > 0,
-                },
-              };
+                modelCalls,
+                toolCalls: toolTraces,
+                steps,
+              });
             }
             continue;
           }
@@ -683,10 +718,27 @@ function createDirectWorkspaceRuntime(options) {
           const cancelledAfterTool = await cancellationOf(context, signal, coordinator);
           if (cancelledAfterTool) {
             // 迟到工具结果：不入库、不回填给模型。
-            return cancelledResult(cancelledAfterTool, { modelCalls, steps, toolTraces });
+            return cancelledResult(cancelledAfterTool, { modelCalls, steps, toolTraces, images: imageMeta, imageEvidence });
           }
 
           const ok = Boolean(envelope && envelope.ok === true);
+          /**
+           * E1/E2 影响摘要：只认**成功**的写入/检查（UI 与验证器据此判断“本轮到底改了什么”，
+           * 与模型 reply 无关，符合 X9）。路径只做相对化 + 有界，绝不进 trace。
+           */
+          if (ok) {
+            effects.okToolCalls += 1;
+            if (call.name === 'write_files') effects.writeCalls += 1;
+            else if (call.name === 'delete_files') effects.deleteCalls += 1;
+            else if (call.name === 'run_check') effects.checkCalls += 1;
+            else if (call.name === 'submit_candidate') effects.submitCalls += 1;
+            else if (READ_TOOL_NAMES.has(call.name)) effects.readCalls += 1;
+          }
+          if (ok && WRITE_TOOLS.has(call.name)) {
+            for (const relative of pathsOfToolArgs(call.name, parsed.ok ? parsed.args : {})) {
+              if (changedPaths.size < MAX_TRACKED_PATHS) changedPaths.add(relative);
+            }
+          }
           // 写入成功 → 提醒模型证据已失效；其余情况不加解读。
           const note = ok && WRITE_TOOLS.has(call.name)
             ? '写入已生效：既有检查证据失效，必须先重新派生 bundle 并重跑 source.check / composer.dry-run / mini/output，再 submit。'
@@ -712,21 +764,19 @@ function createDirectWorkspaceRuntime(options) {
           if (envelope && envelope.code === RUNTIME_CODES.CANCELLED) {
             return cancelledResult(
               { code: RUNTIME_CODES.CANCELLED, message: envelope.message || 'run 已取消' },
-              { modelCalls, steps, toolTraces },
+              { modelCalls, steps, toolTraces, images: imageMeta, imageEvidence },
             );
           }
           // 已提交/只读 attempt：整轮立刻停，不再让模型继续试写。
           if (!ok && envelope && envelope.code === RUNTIME_CODES.ATTEMPT_IMMUTABLE) {
-            return {
-              ok: false,
+            return failureEnvelope({
               code: RUNTIME_CODES.ATTEMPT_IMMUTABLE,
               message: envelope.message || '该 attempt 已提交/已采用，只读',
               issues: [{ code: 'attempt_immutable', step }],
-              data: {
-                status: 'failed', stopReason: null, modelCalls, toolCalls: toolTraces, steps,
-                images: imageMeta, multimodal: images.length > 0,
-              },
-            };
+              modelCalls,
+              toolCalls: toolTraces,
+              steps,
+            });
           }
           // §14.13-3：观察证据陈旧 → 上闸；重跑检查成功 → 解锁。
           if (!ok && envelope && envelope.code === RUNTIME_CODES.EVIDENCE_STALE) {
@@ -749,6 +799,18 @@ function createDirectWorkspaceRuntime(options) {
 
     const truncatedSteps = steps.some((step) => step.truncated);
     const stopReasonFinal = STOP_REASONS.includes(stopReason) ? stopReason : 'final_answer';
+    /**
+     * E1/E2 影响摘要（只来自成功工具调用的参数与 envelope，不读 reply，符合 X9）：
+     * - changedFiles / componentImpact：本轮真的改了哪些相对路径 / 哪些组件内部被动过；
+     * - requiredAreas / missingAreas：商品卡视觉请求是否真的落进 components/product-card 内部；
+     * - degraded：非 completed，或 direct-edit 回合一个文件都没改成（L1 业务能力缺失时必须如实降级）。
+     */
+    const changedFiles = Array.from(changedPaths).sort().slice(0, MAX_TRACKED_PATHS);
+    const componentImpact = summarizeComponentImpact(changedFiles);
+    const missingAreas = missingAreasOf(requiredAreas, changedFiles);
+    const wroteAnything = changedFiles.length > 0 && (effects.writeCalls > 0 || effects.deleteCalls > 0);
+    const degraded = status !== 'completed' || reply.length === 0
+      || (profileIsEdit && !wroteAnything) || missingAreas.length > 0;
     return {
       ok: true,
       data: {
@@ -761,12 +823,20 @@ function createDirectWorkspaceRuntime(options) {
         usage: { promptTokens, completionTokens },
         model: modelName,
         truncated: truncatedSteps,
-        degraded: status !== 'completed' || reply.length === 0,
+        degraded,
         latencyMs: Math.max(0, clock() - startedAt),
         maxTokens: effectiveMaxTokens,
         // X2：只报元数据（assetId/mime/bytes/sha256），**data URL 绝不进结果/trace**。
         images: imageMeta,
         multimodal: images.length > 0,
+        imageEvidence: imageEvidence.kind,
+        // E1/E2：本轮真实影响（相对路径有界）；组件影响供 UI 做“组件影响”面板。
+        effects,
+        changed: wroteAnything,
+        changedFiles,
+        componentImpact,
+        requiredAreas,
+        missingAreas,
       },
       issues: [],
     };
@@ -809,6 +879,13 @@ function createDirectWorkspaceRuntime(options) {
           vision: visionSetting,
           modelDescribe: typeof modelChat.describe === 'function' ? modelChat.describe() : {},
         }).ok,
+      },
+      // E1/E2：编辑策略与系统提示词同一份事实（真实源码必读、组件内部必改、门禁不得删除、L1/L2 分层）。
+      editor: describeEditorPolicy(opts.targetPage),
+      // §7：失败体形状（UI 只写一套分支即可）。
+      failureShape: {
+        fields: ['code', 'message', 'data.status', 'data.stopReason', 'data.images', 'data.multimodal', 'data.imageEvidence', 'data.toolCalls', 'data.steps'],
+        messageRedaction: ['api-key', 'image-data-url', 'base64', 'absolute-path'],
       },
     }),
   };

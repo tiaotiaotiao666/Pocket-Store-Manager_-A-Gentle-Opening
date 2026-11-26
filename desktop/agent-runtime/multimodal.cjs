@@ -117,10 +117,42 @@ function resolveVisionSupport(options) {
   };
 }
 
+/** 文本里出现的 assetId（`a_` + 16 位十六进制）；只用于判定“这算不算图像证据”。 */
+const ASSET_ID_IN_TEXT_PATTERN = /\ba_[0-9a-f]{16}\b/g;
+
+/**
+ * 本轮**图像证据**判定（E1 验收第 1 条）：
+ * - `images` 里有解析后的图片对象 → `image_parts`（真实 bytes 进了 content parts，multimodal=true）；
+ * - 只在文本里看到 assetId → `asset_id_text_only`：这**不是**图像证据，本轮 multimodal=false；
+ * - 都没有 → `none`。
+ *
+ * 为什么单列：用户把 assetId 当文字贴进来时，模型并没有看到图，
+ * 结果与 trace 都不能声称“看过参考图”（否则就是伪造视觉证据）。
+ */
+function classifyImageEvidence(options) {
+  const opts = isPlainObject(options) ? options : {};
+  const images = Array.isArray(opts.images) ? opts.images : [];
+  const utterance = typeof opts.utterance === 'string' ? opts.utterance : '';
+  const assetIdsInText = [];
+  ASSET_ID_IN_TEXT_PATTERN.lastIndex = 0;
+  for (const match of utterance.matchAll(ASSET_ID_IN_TEXT_PATTERN)) {
+    if (!assetIdsInText.includes(match[0])) assetIdsInText.push(match[0]);
+  }
+  if (images.length > 0) {
+    return { kind: 'image_parts', multimodal: true, imageCount: images.length, assetIdsInText };
+  }
+  if (assetIdsInText.length > 0) {
+    return { kind: 'asset_id_text_only', multimodal: false, imageCount: 0, assetIdsInText };
+  }
+  return { kind: 'none', multimodal: false, imageCount: 0, assetIdsInText: [] };
+}
+
 module.exports = {
   buildMultimodalContent,
   assertChannelAccepts,
   resolveVisionSupport,
+  classifyImageEvidence,
   IMAGE_ONLY_TEXT,
   DATA_URL_PATTERN,
+  ASSET_ID_IN_TEXT_PATTERN,
 };

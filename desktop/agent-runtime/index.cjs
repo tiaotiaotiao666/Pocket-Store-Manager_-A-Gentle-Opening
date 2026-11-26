@@ -32,8 +32,22 @@ const {
   buildMultimodalContent,
   assertChannelAccepts,
   resolveVisionSupport,
+  classifyImageEvidence,
   IMAGE_ONLY_TEXT,
 } = require('./multimodal.cjs');
+const {
+  DEFAULT_TARGET_PAGE,
+  PRODUCT_CARD_COMPONENT,
+  BUSINESS_GATES,
+  readTargetFiles,
+  missingGateMarkers,
+  classifyPath,
+  summarizeComponentImpact,
+  requiredAreasOf,
+  missingAreasOf,
+  describeEditorPolicy,
+} = require('./editor-policy.cjs');
+const { scrubText, scrubMessage, scrubIssues } = require('./redact.cjs');
 const { buildToolDefinitions, classifyModelToolName, toolDescription, SCHEMAS } = require('./tools.cjs');
 const {
   RUNTIME_CODES,
@@ -81,7 +95,23 @@ module.exports = {
   buildMultimodalContent,
   assertChannelAccepts,
   resolveVisionSupport,
+  classifyImageEvidence,
   IMAGE_ONLY_TEXT,
+  // E1/E2：《页面 + 组件真实写入》策略与门禁（提示词与 describe() 同一份事实）
+  DEFAULT_TARGET_PAGE,
+  PRODUCT_CARD_COMPONENT,
+  BUSINESS_GATES,
+  readTargetFiles,
+  missingGateMarkers,
+  classifyPath,
+  summarizeComponentImpact,
+  requiredAreasOf,
+  missingAreasOf,
+  describeEditorPolicy,
+  // §7：失败体脱敏（message/issue.message 用；code/nextAction 原样保留）
+  scrubText,
+  scrubMessage,
+  scrubIssues,
   MAX_IMAGE_BYTES,
   MAX_IMAGES_PER_TURN,
   HTTP_BRIDGE_UNAVAILABLE_REASON: UNAVAILABLE_REASON,

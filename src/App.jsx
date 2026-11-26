@@ -186,16 +186,18 @@ const COMPOSER_PHASES = [PHASES.ONBOARDING, PHASES.STORE_INFO, PHASES.TEMPLATE_P
 const DEFAULT_PREVIEW_APPID = 'wx3b1c04f63cf6cfd0';
 
 /**
- * T4：工作区面板的导出**支持度**是宿主事实，不是面板自选。
+ * T4 / T12：工作区面板的导出**宿主事实**，不是面板自选。
  *
- * 核心（facade 的 24 个方法）里只有 `versions` 这类版本/证据读取，没有
- * 「把 adopted 版本导出成可交付目录」的 IPC；Composer 导出链（exportProject）
- * 导出的是项目组合计划，不是 agent-workspace 的 adopted 版本树。
- * 因此面板如实标 BLOCKED，并把用户送到项目既有导出入口，绝不显示「已导出」。
+ * T12 起判据由 core 给：adopt 期按同一 treeSha256 口径重算派生导出树，
+ * 并经 `agent:get-attempt` 只读暴露 `adoptedVersionId` + `treeDigest` + `exportTreeDigest`。
+ * 但核心（facade 的 24 个方法）里**没有**「把 adopted 版本导出成可交付目录」的 IPC，
+ * Composer 导出链（exportProject）导出的是项目组合计划，不是 agent-workspace 的 adopted 版本树。
+ * 所以：面板显示同源判据 + 指路项目既有「部署与导出」入口；宿主执行器这里如实是 MISSING，
+ * 任何分支都不出现「已导出」。
  */
-const WORKSPACE_EXPORT_SUPPORT = Object.freeze({
-  available: false,
-  reason: '核心未提供「按 adopted 版本导出」的入口（facade 只有 versions 等读取）；候选版本导出 BLOCKED，导出请走项目既有「部署与导出」',
+const WORKSPACE_EXPORT_HOST = Object.freeze({
+  executor: 'MISSING',
+  note: '本应用未接 Composer 导出执行器：导出物只走项目既有「部署与导出」入口，面板只给同源判据',
 });
 
 function resolvePreviewAppId(project) {
@@ -1313,7 +1315,7 @@ export default function App() {
   // `test/e-all-workspace-ui.test.cjs` 里有一条静态顺序断言守着这个回归点。
   const handleWorkspaceOpenExport = () => {
     goToStage(PHASES.DEPLOY);
-    setNotice('已切到「部署与导出」：导出由项目既有入口真实执行；工作区面板不自称已导出（候选版本导出 BLOCKED）');
+    setNotice('已切到「部署与导出」：导出物由项目既有入口执行；工作区面板只给同源判据（adoptedVersionId + treeDigest + exportTreeDigest），不显示「已导出」');
   };
 
   const panelCards = useMemo(() => {
@@ -1331,7 +1333,7 @@ export default function App() {
         node: (
           <WorkspacePanel
             projectId={workspaceProjectId}
-            exportSupport={WORKSPACE_EXPORT_SUPPORT}
+            exportHost={WORKSPACE_EXPORT_HOST}
             onOpenProjectExport={handleWorkspaceOpenExport}
           />
         ),

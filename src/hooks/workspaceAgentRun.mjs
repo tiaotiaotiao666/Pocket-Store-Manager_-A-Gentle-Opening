@@ -18,6 +18,7 @@ import {
   WS_UI_ERROR_CODES,
   WS_VERIFICATION_EMPTY_TEXT,
   WS_EXPORT_HOST_MISSING_TEXT,
+  WS_EXPORT_NOT_ADOPTED_TEXT,
   appendWorkspaceProgress,
   describeFailure,
   evaluateCandidateAcceptance,
@@ -79,6 +80,7 @@ function initialState(projectId, bridgeAvailable) {
       export: false,
       verification: false,
       versions: false,
+      exportBinding: false,
     }),
     projectVersion: {
       status: 'NOT_RUN',
@@ -97,7 +99,22 @@ function initialState(projectId, bridgeAvailable) {
     partialConfirm: { required: false, confirmed: false },
     adopt: { status: 'NOT_RUN', data: null, at: null },
     lifecycle: { last: null },
-    export: { status: 'NOT_RUN', versionId: null, treeDigest: null, note: '', at: null },
+    export: { status: 'NOT_RUN', versionId: null, treeDigest: null, exportTreeDigest: null, exportRelative: null, note: '', at: null },
+    // T12：「同源导出」只读判据（adoptedVersionId + 源码树摘要 + 派生导出树摘要）。
+    // 状态只用 NOT_ADOPTED / READY / MISSING / STALE / AGENT_RUNTIME_TOOL_MISSING —— 没有「已导出」这一态。
+    exportBinding: {
+      status: 'NOT_ADOPTED',
+      adoptedVersionId: null,
+      currentVersionId: null,
+      sourceTreeDigest: null,
+      exportTreeDigest: null,
+      exportRelative: null,
+      submissionExportTreeDigest: null,
+      matchesSubmission: null,
+      hostExecutor: 'MISSING',
+      note: WS_EXPORT_NOT_ADOPTED_TEXT,
+      at: null,
+    },
     verification: { status: 'NOT_RUN', screenshots: [], note: '' },
     error: null,
     errorHistory: [],
@@ -821,6 +838,8 @@ export function createWorkspaceAgentRun(options = {}) {
     await refreshAttempt();
     await refreshCandidate();
     await refreshVersions();
+    // T12：采用后用 get-attempt 读回 adopt 期重算的导出树摘要，形成只读「同源导出」判据
+    await refreshExportBinding();
     return envelope;
   }
 
@@ -863,6 +882,8 @@ export function createWorkspaceAgentRun(options = {}) {
     if (state.run && state.run.runId) await refreshCandidate();
     // 版本指针以主进程为准：撤销/重做/重开后重新读一次，面板不自己算
     await refreshVersions();
+    // T12：指针一变，「同源导出」判据要么失效（STALE）要么跟着更新，必须同步重读
+    await refreshExportBinding();
     return envelope;
   }
 
@@ -879,15 +900,129 @@ export function createWorkspaceAgentRun(options = {}) {
   }
 
   /**
-   * 导出入口：只复用既有 facade 方法（`versions` 复核版本指针），不新增 IPC、不伪造导出成功。
-   * 真正把导出物交给用户是宿主的执行器（`onExport`，T4 接 Composer）；没接就显式 BLOCKED。
+   * T12：只读「同源导出」判据。
+   *
+   * 事实来源只有两个既有方法：
+   * - `versions`（`agent:versions`）→ 版本指针，判断“采用的版本是否仍是当前版本”；
+   * - `getAttempt`（`agent:get-attempt`）→ 采用期**按当前派生导出树重算并四方比对通过**的
+   *   `exportTreeDigest` / `exportRelative`，以及候选源码树 `treeDigest`。
+   *
+   * 24 个 facade 方法里没有“按 adopted 版本再导出一次”的命令，`agent:versions` 也不含导出树摘要，
+   * 所以“同源导出”只能表达成 digest 绑定 + 导出走项目既有入口；本函数**永不**产出“已导出”。
+   */
+  async function refreshExportBinding() {
+    const adoptedData = state.adopt && state.adopt.data ? state.adopt.data : null;
+    const adoptedVersionId = adoptedData
+      ? (adoptedData.adoptedVersionId || adoptedData.currentVersionId || null)
+      : null;
+
+    if (!bridgeAvailable) {
+      setState({
+        exportBinding: {
+          ...state.exportBinding,
+          status: 'AGENT_RUNTIME_TOOL_MISSING',
+          hostExecutor: 'MISSING',
+          note: '桥不可用（AGENT_RUNTIME_TOOL_MISSING）',
+          at: now(),
+        },
+      });
+      return null;
+    }
+
+    if (state.adopt.status !== 'ADOPTED' || !adoptedVersionId) {
+      setState({
+        exportBinding: {
+          status: 'NOT_ADOPTED',
+          adoptedVersionId: null,
+          currentVersionId: (state.projectVersion && state.projectVersion.currentVersionId) || null,
+          sourceTreeDigest: null,
+          exportTreeDigest: null,
+          exportRelative: null,
+          submissionExportTreeDigest: null,
+          matchesSubmission: null,
+          hostExecutor: onExport ? 'READY' : 'MISSING',
+          note: WS_EXPORT_NOT_ADOPTED_TEXT,
+          at: now(),
+        },
+      });
+      return null;
+    }
+
+    setBusy('exportBinding', true);
+    const attemptEnvelope = state.run && state.run.runId
+      ? await facade.getAttempt({
+        projectId,
+        runId: state.run.runId,
+        turnId: state.run.turnId,
+        attemptId: state.run.attemptId,
+      })
+      : null;
+    const listed = await facade.versions({ projectId });
+    setBusy('exportBinding', false);
+
+    const attemptData = attemptEnvelope && attemptEnvelope.ok === true ? (attemptEnvelope.data || {}) : {};
+    const versionsData = listed && listed.ok === true ? (listed.data || {}) : {};
+    const submission = attemptData.verification && attemptData.verification.submission
+      ? attemptData.verification.submission
+      : null;
+    const asText = (value) => (typeof value === 'string' && value !== '' ? value : null);
+
+    const sourceTreeDigest = asText(attemptData.treeDigest) || asText(adoptedData.treeDigest);
+    const submissionExportTreeDigest = submission ? asText(submission.exportTreeDigest) : null;
+    const exportTreeDigest = asText(attemptData.exportTreeDigest) || submissionExportTreeDigest;
+    const exportRelative = asText(attemptData.exportRelative) || (submission ? asText(submission.exportRelative) : null);
+    const currentVersionId = asText(versionsData.currentVersionId)
+      || (state.adopt.data && asText(state.adopt.data.currentVersionId))
+      || (state.projectVersion && state.projectVersion.currentVersionId)
+      || null;
+
+    let status = 'READY';
+    let note = '';
+    if (!exportTreeDigest) {
+      status = 'MISSING';
+      note = 'getAttempt 与提交证据里都没有 exportTreeDigest：同源无法证明，不显示「已导出」';
+    } else if (currentVersionId && currentVersionId !== adoptedVersionId) {
+      status = 'STALE';
+      note = `当前版本指针是 ${currentVersionId}，不是被采用的 ${adoptedVersionId}（撤销/重做/重开后判据失效，需重新采用）`;
+    } else if (submissionExportTreeDigest && exportTreeDigest !== submissionExportTreeDigest) {
+      status = 'STALE';
+      note = '采用期导出树摘要与提交证据不一致（exportTreeDigest 变了）：按陈旧处理，需重跑检查并重新提交';
+    }
+
+    setState({
+      exportBinding: {
+        status,
+        adoptedVersionId,
+        currentVersionId,
+        sourceTreeDigest,
+        exportTreeDigest,
+        exportRelative,
+        submissionExportTreeDigest,
+        matchesSubmission: submissionExportTreeDigest && exportTreeDigest
+          ? submissionExportTreeDigest === exportTreeDigest
+          : null,
+        hostExecutor: onExport ? 'READY' : 'MISSING',
+        note,
+        at: now(),
+      },
+    });
+    return attemptEnvelope;
+  }
+
+  /**
+   * 导出入口：只复用既有 facade 方法（`versions` 复核版本指针 + `getAttempt` 读导出树判据），
+   * 不新增 IPC、不伪造导出成功。真正把导出物交给用户是宿主的执行器（`onExport`）；
+   * 宿主没接就落成 MISSING（面板只给判据），任何分支都不出现“已导出”。
    */
   async function exportCandidate() {
     if (state.busy.export) return null;
     setError(null);
     if (!guardBridge()) return null;
     if (state.adopt.status !== 'ADOPTED') {
-      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有采用候选（NOT_RUN）：导出入口只在采用后可用' });
+      // 未采用：明确“无导出判据”，不写笼统 BLOCKED（也不需要读 versions/getAttempt）
+      await refreshExportBinding();
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: WS_EXPORT_NOT_ADOPTED_TEXT });
+      setState({ export: { ...state.export, status: 'NOT_ADOPTED', note: WS_EXPORT_NOT_ADOPTED_TEXT, at: now() } });
       return null;
     }
     const adoptedVersionId = (state.adopt.data && (state.adopt.data.adoptedVersionId || state.adopt.data.currentVersionId)) || null;
@@ -896,52 +1031,55 @@ export function createWorkspaceAgentRun(options = {}) {
       return null;
     }
     setBusy('export', true);
-    const listed = await facade.versions({ projectId });
+    const envelope = await refreshExportBinding();
     setBusy('export', false);
-    if (!listed || listed.ok !== true) {
-      setError(listed);
-      setState({ export: { status: 'FAILED', versionId: adoptedVersionId, treeDigest: null, note: '读取版本列表失败', at: now() } });
-      return listed;
-    }
-    const data = listed.data || {};
-    if (data.currentVersionId !== adoptedVersionId) {
-      const error = {
-        code: WS_UI_ERROR_CODES.exportStale,
-        message: `当前版本指针是 ${data.currentVersionId || '未知'}，不是刚采用的 ${adoptedVersionId}：撤销/重做后必须重新采用再导出`,
-      };
+    const binding = state.exportBinding;
+    const base = {
+      versionId: adoptedVersionId,
+      treeDigest: binding.sourceTreeDigest,
+      exportTreeDigest: binding.exportTreeDigest,
+      exportRelative: binding.exportRelative,
+      at: now(),
+    };
+    if (binding.status === 'STALE') {
+      const error = { code: WS_UI_ERROR_CODES.exportStale, message: binding.note || '导出判据已陈旧' };
       setError(error);
-      setState({ export: { status: 'BLOCKED', versionId: adoptedVersionId, treeDigest: null, note: error.message, at: now() } });
+      setState({ export: { ...base, status: 'STALE', note: error.message } });
       return { ok: false, ...error };
     }
-    const treeDigest = (state.adopt.data && state.adopt.data.treeDigest)
-      || (Array.isArray(data.versions)
-        ? ((data.versions.find((entry) => entry && entry.versionId === adoptedVersionId) || {}).treeDigest || null)
-        : null);
+    if (binding.status !== 'READY') {
+      const status = binding.status === 'MISSING' ? 'MISSING' : 'BLOCKED';
+      const message = binding.note || `${binding.status}：没有可用的导出判据`;
+      setState({ export: { ...base, status, note: message } });
+      return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message };
+    }
     if (!onExport) {
-      setState({
-        export: { status: 'BLOCKED', versionId: adoptedVersionId, treeDigest, note: WS_EXPORT_HOST_MISSING_TEXT, at: now() },
-      });
+      setState({ export: { ...base, status: 'MISSING', note: WS_EXPORT_HOST_MISSING_TEXT } });
       return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message: WS_EXPORT_HOST_MISSING_TEXT };
     }
     let requested = null;
     try {
-      requested = await onExport({ projectId, versionId: adoptedVersionId, treeDigest });
+      requested = await onExport({
+        projectId,
+        versionId: adoptedVersionId,
+        treeDigest: binding.sourceTreeDigest,
+        exportTreeDigest: binding.exportTreeDigest,
+        exportRelative: binding.exportRelative,
+      });
     } catch (error) {
       const message = '宿主导出执行器抛错：本次没有产生导出物';
       setError({ code: WS_UI_ERROR_CODES.exportBlocked, message });
-      setState({ export: { status: 'FAILED', versionId: adoptedVersionId, treeDigest, note: message, at: now() } });
+      setState({ export: { ...base, status: 'FAILED', note: message } });
       return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message };
     }
     setState({
       export: {
+        ...base,
         status: 'REQUESTED',
-        versionId: adoptedVersionId,
-        treeDigest,
-        note: `已把导出请求交给宿主执行器（版本 ${adoptedVersionId}）；导出是否成功以宿主结果为准`,
-        at: now(),
+        note: `已把导出请求交给宿主执行器（版本 ${adoptedVersionId}，导出树 ${binding.exportTreeDigest}）；导出是否成功以宿主结果为准`,
       },
     });
-    return { ok: true, requested };
+    return { ok: true, requested, envelope };
   }
 
   /** 真实微信截图只认 `readVerification` 返回的证据；没有就 BLOCKED，不用预览图顶替。 */
@@ -1019,6 +1157,7 @@ export function createWorkspaceAgentRun(options = {}) {
     redo,
     reopen,
     exportCandidate,
+    refreshExportBinding,
     refreshVerification,
     dismissError,
   });

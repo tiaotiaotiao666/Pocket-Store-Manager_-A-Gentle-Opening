@@ -34,7 +34,9 @@ export default function TargetPageField({ pages, value = null, disabled = false,
             role="radio"
             aria-checked={value === page.id}
             aria-disabled={!page.enabled || Boolean(disabled)}
-            aria-label={`${page.label}（${page.id}）${page.enabled ? '' : '，本轮不可选'}`}
+            // 可读名称里带原因：无障碍树只暴露 aria-label，内层「原因」节点读不到，
+            // 所以不可选页面必须把原因写进名字里（UIA 断言也校验这一点）。
+            aria-label={`${page.label}（${page.id}）${page.enabled ? '' : `，本轮不可选：${page.reason || '平台未给出可改事实'}`}`}
             tabIndex={page.enabled && !disabled ? 0 : -1}
             data-page-id={page.id}
             data-enabled={page.enabled ? 'true' : 'false'}

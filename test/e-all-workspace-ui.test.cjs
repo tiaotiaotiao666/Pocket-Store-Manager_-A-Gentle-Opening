@@ -658,62 +658,200 @@ test('取消：requested / cancelled / too-late 三态如实呈现（不冒充�
   assert.ok(controller3.getState().notices.some((notice) => notice.kind === 'cancelled'));
 });
 
-test('导出入口：采用后先核对版本指针；指针变了就是 STALE，没接执行器就是 BLOCKED', async () => {
-  const { controller } = await loadModules();
-  const exported = [];
-  const adoptHandlers = {
-    runTurn: () => ({ ok: true, data: runTurnData() }),
-    submitCandidate: () => ({ ok: true, data: { candidateId: 'cand-1', revision: 1, treeDigest: 'sha256:abc', exportRelative: 'export/', exportTreeDigest: 'sha256:exp', targetPage: 'menu', status: 'submitted', partial: false } }),
-    adoptAttempt: () => ({ ok: true, data: { currentVersionId: 'ver-2', previousVersionId: 'ver-1', adoptedVersionId: 'ver-2', treeDigest: 'sha256:abc', targetPage: 'menu' } }),
-    getCandidateView: () => ({ ok: true, data: candidateData({ status: 'submitted', canAdopt: true, blockReasons: [], partial: false }) }),
-  };
+/* ------------------------------------------------------------------ */
+/* T12：导出改为如实反映 core 的「同源导出」判据（digest 绑定），不再整体 BLOCKED */
+/* ------------------------------------------------------------------ */
 
-  // 指针一致 + 宿主已接执行器 → REQUESTED
-  const okFacade = createFakeFacade({ ...adoptHandlers, versions: () => ({ ok: true, data: { currentVersionId: 'ver-2', versions: [{ versionId: 'ver-2', treeDigest: 'sha256:abc' }] } }) });
-  const runOk = controller.createWorkspaceAgentRun({ facade: okFacade.bridge, projectId: 'proj-1', onExport: (context) => { exported.push(context); return { ok: true }; } });
-  runOk.actions.setUtterance('x');
-  await runOk.actions.run();
-  await runOk.actions.submit();
-  await runOk.actions.adopt();
-  await runOk.actions.exportCandidate();
-  assert.equal(runOk.getState().export.status, 'REQUESTED');
-  assert.equal(findCall(okFacade.calls, 'versions')[0].payload.projectId, 'proj-1');
-  assert.deepEqual(exported[0], { projectId: 'proj-1', versionId: 'ver-2', treeDigest: 'sha256:abc' });
-
-  // 指针变了 → STALE，不调用宿主
-  const staleFacade = createFakeFacade({ ...adoptHandlers, versions: () => ({ ok: true, data: { currentVersionId: 'ver-1', versions: [] } }) });
-  const hostCalls = [];
-  const runStale = controller.createWorkspaceAgentRun({ facade: staleFacade.bridge, projectId: 'proj-1', onExport: (context) => { hostCalls.push(context); return { ok: true }; } });
-  runStale.actions.setUtterance('x');
-  await runStale.actions.run();
-  await runStale.actions.submit();
-  await runStale.actions.adopt();
-  await runStale.actions.exportCandidate();
-  assert.equal(runStale.getState().export.status, 'BLOCKED');
-  assert.equal(runStale.getState().error.code, 'UI_EXPORT_STALE');
-  assert.equal(runStale.getState().error.kind, 'stale');
-  assert.equal(hostCalls.length, 0);
-
-  // 没接执行器 → BLOCKED，不显示“已导出”
-  const noHostFacade = createFakeFacade({ ...adoptHandlers, versions: () => ({ ok: true, data: { currentVersionId: 'ver-2', versions: [] } }) });
-  const runNoHost = controller.createWorkspaceAgentRun({ facade: noHostFacade.bridge, projectId: 'proj-1' });
-  runNoHost.actions.setUtterance('x');
-  await runNoHost.actions.run();
-  await runNoHost.actions.submit();
-  await runNoHost.actions.adopt();
-  await runNoHost.actions.exportCandidate();
-  assert.equal(runNoHost.getState().export.status, 'BLOCKED');
-  assert.match(runNoHost.getState().export.note, /宿主还没接入导出执行器/);
+const EXPORT_DIGESTS = Object.freeze({
+  sourceTreeDigest: 'sha256:1111111111111111111111111111111111111111111111111111111111111111',
+  exportTreeDigest: 'sha256:2222222222222222222222222222222222222222222222222222222222222222',
+  exportRelative: 'verification/dry-run',
 });
 
-test('导出入口：未采用时直接 NOT_RUN，不调 versions', async () => {
+function exportAttemptData(overrides = {}) {
+  return {
+    runId: 'frun-1',
+    turnId: 'turn-1',
+    attemptId: 'attempt-1',
+    status: 'adopted',
+    revision: 1,
+    treeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+    adoptedVersionId: 'ver-2',
+    exportRelative: EXPORT_DIGESTS.exportRelative,
+    exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+    verification: {
+      checks: [],
+      submission: {
+        candidateId: 'cand-1',
+        revision: 1,
+        treeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+        exportRelative: EXPORT_DIGESTS.exportRelative,
+        exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+        partial: false,
+        at: '2026-11-26T00:00:00.000Z',
+      },
+    },
+    ...overrides,
+  };
+}
+
+function adoptHandlersWith(overrides = {}) {
+  return {
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    submitCandidate: () => ({
+      ok: true,
+      data: {
+        candidateId: 'cand-1',
+        revision: 1,
+        treeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+        exportRelative: EXPORT_DIGESTS.exportRelative,
+        exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+        targetPage: 'menu',
+        status: 'submitted',
+        partial: false,
+      },
+    }),
+    adoptAttempt: () => ({
+      ok: true,
+      data: { currentVersionId: 'ver-2', previousVersionId: 'ver-1', adoptedVersionId: 'ver-2', treeDigest: EXPORT_DIGESTS.sourceTreeDigest, targetPage: 'menu' },
+    }),
+    getCandidateView: () => ({ ok: true, data: candidateData({ status: 'submitted', canAdopt: true, blockReasons: [], partial: false }) }),
+    getAttempt: () => ({ ok: true, data: exportAttemptData() }),
+    versions: () => ({ ok: true, data: { currentVersionId: 'ver-2', versions: [{ versionId: 'ver-2', treeDigest: EXPORT_DIGESTS.sourceTreeDigest }] } }),
+    ...overrides,
+  };
+}
+
+async function adoptedController(controller, handlers, options = {}) {
+  const facade = createFakeFacade(handlers);
+  const run = controller.createWorkspaceAgentRun({ facade: facade.bridge, projectId: 'proj-1', ...options });
+  run.actions.setUtterance('x');
+  await run.actions.run();
+  await run.actions.submit();
+  await run.actions.adopt();
+  return { run, facade };
+}
+
+test('导出判据：未采用 → NOT_ADOPTED「尚未采用，无导出判据」，不调 versions/getAttempt', async () => {
   const { controller } = await loadModules();
   const { bridge, calls } = createFakeFacade();
   const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  assert.equal(run.getState().exportBinding.status, 'NOT_ADOPTED');
+  assert.match(run.getState().exportBinding.note, /尚未采用，无导出判据/);
   await run.actions.exportCandidate();
   assert.equal(findCall(calls, 'versions').length, 0);
+  assert.equal(findCall(calls, 'getAttempt').length, 0);
   assert.equal(run.getState().error.code, 'UI_NOT_RUN');
   assert.equal(run.getState().error.kind, 'not-run');
+  assert.match(run.getState().error.message, /尚未采用，无导出判据/);
+});
+
+test('导出判据：采用后读回 adoptedVersionId + 源码树 treeDigest + 派生导出树 exportTreeDigest（同源绑定）', async () => {
+  const { controller } = await loadModules();
+  const { run, facade } = await adoptedController(controller, adoptHandlersWith());
+  const binding = run.getState().exportBinding;
+  assert.equal(binding.status, 'READY');
+  assert.equal(binding.adoptedVersionId, 'ver-2');
+  assert.equal(binding.sourceTreeDigest, EXPORT_DIGESTS.sourceTreeDigest, '源码树摘要来自 getAttempt.treeDigest');
+  assert.equal(binding.exportTreeDigest, EXPORT_DIGESTS.exportTreeDigest, '导出树摘要来自 getAttempt.exportTreeDigest');
+  assert.equal(binding.exportRelative, EXPORT_DIGESTS.exportRelative);
+  assert.equal(binding.matchesSubmission, true, '采用期导出树摘要必须与提交证据一致');
+  assert.equal(binding.hostExecutor, 'MISSING', 'App 没接宿主执行器 → 如实 MISSING');
+  // 两个摘要是两棵不同的树，不能相等/互相顶替
+  assert.notEqual(binding.sourceTreeDigest, binding.exportTreeDigest);
+  const attemptCalls = findCall(facade.calls, 'getAttempt');
+  assert.ok(attemptCalls.length >= 1, '判据必须来自既有 getAttempt，不新增 IPC');
+  assert.deepEqual(attemptCalls[0].payload, { projectId: 'proj-1', runId: 'frun-1', turnId: 'turn-1', attemptId: 'attempt-1' });
+});
+
+test('导出判据：core 没给 exportTreeDigest → MISSING，且绝不出现「已导出」', async () => {
+  const { controller } = await loadModules();
+  const { run } = await adoptedController(controller, adoptHandlersWith({
+    getAttempt: () => ({ ok: true, data: exportAttemptData({ exportTreeDigest: null, verification: { checks: [], submission: null } }) }),
+  }));
+  const binding = run.getState().exportBinding;
+  assert.equal(binding.status, 'MISSING');
+  assert.match(binding.note, /exportTreeDigest/);
+  await run.actions.exportCandidate();
+  assert.equal(run.getState().export.status, 'MISSING');
+  assert.match(run.getState().export.note, /导出执行器|exportTreeDigest/);
+  // 只允许“不显示已导出”这种否定表述，绝不能出现正向的「已导出」结论
+  assert.match(run.getState().export.note, /不显示|未产生/);
+  assert.doesNotMatch(run.getState().export.note, /已导出成功|导出完成|已导出：/);
+});
+
+test('导出判据：撤销后版本指针变了 → STALE，点导出也不调宿主', async () => {
+  const { controller } = await loadModules();
+  const hostCalls = [];
+  let pointer = 'ver-2';
+  const { run } = await adoptedController(
+    controller,
+    adoptHandlersWith({
+      versions: () => ({ ok: true, data: { currentVersionId: pointer, versions: [] } }),
+      undo: () => {
+        pointer = 'ver-1';
+        return { ok: true, data: { currentVersionId: 'ver-1' } };
+      },
+    }),
+    { onExport: (context) => { hostCalls.push(context); return { ok: true }; } },
+  );
+  assert.equal(run.getState().exportBinding.status, 'READY');
+  await run.actions.undo();
+  const binding = run.getState().exportBinding;
+  assert.equal(binding.status, 'STALE', '撤销后当前版本指针不是被采用的版本 → 判据失效');
+  assert.match(binding.note, /ver-1/);
+  await run.actions.exportCandidate();
+  assert.equal(run.getState().export.status, 'STALE');
+  assert.equal(run.getState().error.code, 'UI_EXPORT_STALE');
+  assert.equal(run.getState().error.kind, 'stale');
+  assert.equal(hostCalls.length, 0);
+});
+
+test('导出判据：宿主执行器已接 → REQUESTED，并把两个摘要一起交给宿主', async () => {
+  const { controller } = await loadModules();
+  const exported = [];
+  const { run } = await adoptedController(controller, adoptHandlersWith(), {
+    onExport: (context) => { exported.push(context); return { ok: true }; },
+  });
+  assert.equal(run.getState().exportBinding.hostExecutor, 'READY');
+  await run.actions.exportCandidate();
+  assert.equal(run.getState().export.status, 'REQUESTED');
+  assert.deepEqual(exported[0], {
+    projectId: 'proj-1',
+    versionId: 'ver-2',
+    treeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+    exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+    exportRelative: EXPORT_DIGESTS.exportRelative,
+  });
+  // 依然不能出现“已导出”
+  assert.doesNotMatch(run.getState().export.note, /已导出/);
+  assert.match(run.getState().export.note, /以宿主结果为准/);
+});
+
+test('导出判据：采用期导出树摘要与提交证据不一致 → 按陈旧处理（STALE）', async () => {
+  const { controller } = await loadModules();
+  const { run } = await adoptedController(controller, adoptHandlersWith({
+    getAttempt: () => ({
+      ok: true,
+      data: exportAttemptData({
+        exportTreeDigest: 'sha256:' + '3'.repeat(64),
+        verification: {
+          checks: [],
+          submission: {
+            candidateId: 'cand-1',
+            revision: 1,
+            treeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+            exportRelative: EXPORT_DIGESTS.exportRelative,
+            exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+            partial: false,
+          },
+        },
+      }),
+    }),
+  }));
+  assert.equal(run.getState().exportBinding.status, 'STALE');
+  assert.equal(run.getState().exportBinding.matchesSubmission, false);
+  assert.match(run.getState().exportBinding.note, /不一致/);
 });
 
 test('真实微信截图：没有截图就是 BLOCKED，并用 readVerification 证据', async () => {
@@ -803,7 +941,7 @@ function buildState(model, overrides = {}) {
     runDispatchedImage: false,
     turnBudget: model.normalizeTurnBudget(null),
     turns: [],
-    busy: { context: false, run: false, cancel: false, candidate: false, submit: false, adopt: false, lifecycle: false, export: false, verification: false },
+    busy: { context: false, run: false, cancel: false, candidate: false, submit: false, adopt: false, lifecycle: false, export: false, verification: false, exportBinding: false },
     progress: { steps: [], hiddenCount: 0 },
     candidate: null,
     candidateStatus: 'NOT_RUN',
@@ -812,7 +950,8 @@ function buildState(model, overrides = {}) {
     partialConfirm: { required: false, confirmed: false },
     adopt: { status: 'NOT_RUN', data: null, at: null },
     lifecycle: { last: null },
-    export: { status: 'NOT_RUN', versionId: null, treeDigest: null, note: '', at: null },
+    export: { status: 'NOT_RUN', versionId: null, treeDigest: null, exportTreeDigest: null, exportRelative: null, note: '', at: null },
+    exportBinding: model.normalizeExportBinding(null),
     verification: { status: 'NOT_RUN', screenshots: [], note: '' },
     error: null,
     errorHistory: [],
@@ -1101,9 +1240,11 @@ test('App 集成：工作区面板挂进既有右栏卡片，不另起第二套�
   assert.match(source, /node: \(\s*<WorkspacePanel/, '卡片要用既有 node 槽渲染面板');
   // 版本指针只读自 agent:versions（state.project.activeId 决定当前项目），不复制版本状态
   assert.match(source, /const workspaceProjectId = state\.project\.activeId \|\| '';/, 'projectId 必须来自既有项目状态');
-  assert.match(source, /exportSupport=\{WORKSPACE_EXPORT_SUPPORT\}/, '导出支持度必须是宿主事实');
+  assert.match(source, /exportHost=\{WORKSPACE_EXPORT_HOST\}/, '导出宿主事实（执行器是否接上）必须由 App 传入');
   assert.match(source, /onOpenProjectExport=\{handleWorkspaceOpenExport\}/, '导出入口必须复用项目既有入口');
-  assert.match(source, /核心未提供「按 adopted 版本导出」的入口/, '导出 BLOCKED 理由必须写在源码里（不伪造已导出）');
+  assert.match(source, /executor: 'MISSING'/, '没接宿主导出执行器时必须如实写 MISSING');
+  assert.match(source, /同源判据/, '导出要表达 core 的同源判据（digest 绑定），不是笼统 BLOCKED');
+  assert.doesNotMatch(source, /候选版本导出：BLOCKED/, 'T12 起禁止笼统 BLOCKED 口径');
   // 不能出现第二套会话 store / 第二个 reducer 承载工作区会话
   assert.doesNotMatch(source, /createWorkspaceAgentRun|useWorkspaceAgentRun/, 'App 不得自己造第二套工作区状态机（只经面板）');
 });
@@ -1136,15 +1277,80 @@ test('App 集成：工作区卡片 + 面板在 react-dom/server 下能真渲染�
   const { model } = await loadModules();
   const html = renderPanel({ projectId: 'proj-app', facade: createFakeFacade().bridge, autoRefreshContext: false });
   assert.match(html, /ws-workspace-panel/);
-  // 面板自身的如实口径：导出 BLOCKED 与项目版本指针都在
+  // 面板自身的如实口径：导出判据与项目版本指针都在
   assert.match(html, /ws-project-version/);
   assert.match(html, /项目当前版本/);
-  const withSupport = renderView({
+  const withHost = renderView({
     state: buildState(model, {}),
     actions: {},
-    exportSupport: { available: false, reason: '核心未提供「按 adopted 版本导出」的入口' },
+    exportHost: { executor: 'MISSING', note: '本应用未接 Composer 导出执行器' },
     onOpenProjectExport: () => {},
   });
-  assert.match(withSupport, /候选版本导出：BLOCKED/);
-  assert.match(withSupport, /去项目的导出入口/);
+  // 未采用 → 明确“尚未采用，无导出判据”，不再整体 BLOCKED
+  assert.match(withHost, /尚未采用，无导出判据/);
+  assert.doesNotMatch(withHost, /候选版本导出：BLOCKED/);
+  assert.match(withHost, /去项目的导出入口/);
+});
+
+test('T12 渲染：已采用 → 显示 adoptedVersionId + treeDigest + exportTreeDigest 与同源说明，且不写「已导出」', async () => {
+  const { model } = await loadModules();
+  const html = renderView({
+    state: buildState(model, {
+      adopt: { status: 'ADOPTED', data: { adoptedVersionId: 'ver-2', currentVersionId: 'ver-2', treeDigest: EXPORT_DIGESTS.sourceTreeDigest }, at: null },
+      exportBinding: model.normalizeExportBinding({
+        status: 'READY',
+        adoptedVersionId: 'ver-2',
+        currentVersionId: 'ver-2',
+        sourceTreeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+        exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+        exportRelative: EXPORT_DIGESTS.exportRelative,
+        submissionExportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+        matchesSubmission: true,
+        hostExecutor: 'MISSING',
+        note: '',
+      }),
+    }),
+    actions: {},
+    onOpenProjectExport: () => {},
+  });
+  assert.match(html, /id="ws-export-binding"[^>]*data-export-binding-status="READY"/);
+  assert.match(html, /id="ws-export-binding-headline"/);
+  assert.ok(html.includes(EXPORT_DIGESTS.sourceTreeDigest), '必须显示源码树 treeDigest');
+  assert.ok(html.includes(EXPORT_DIGESTS.exportTreeDigest), '必须显示派生导出树 exportTreeDigest');
+  assert.ok(html.includes('adoptedVersionId'), '必须显示 adoptedVersionId 字段名');
+  assert.ok(html.includes('ver-2'));
+  assert.match(html, /两棵不同的树/);
+  assert.match(html, /部署与导出/);
+  assert.match(html, /宿主导出执行器：MISSING/);
+  // 正向断言：不得出现“已导出”结论
+  assert.doesNotMatch(html, /已导出成功|导出完成|已导出：/);
+});
+
+test('T12 渲染：未采用 → NOT_ADOPTED；core 缺导出树摘要 → MISSING（都不写已导出）', async () => {
+  const { model } = await loadModules();
+  const notAdopted = renderView({
+    state: buildState(model, {}),
+    actions: {},
+  });
+  assert.match(notAdopted, /data-export-binding-status="NOT_ADOPTED"/);
+  assert.match(notAdopted, /id="ws-export-not-adopted-hint"/);
+  assert.match(notAdopted, /尚未采用，无导出判据/);
+
+  const missing = renderView({
+    state: buildState(model, {
+      adopt: { status: 'ADOPTED', data: { adoptedVersionId: 'ver-2', currentVersionId: 'ver-2', treeDigest: EXPORT_DIGESTS.sourceTreeDigest }, at: null },
+      exportBinding: model.normalizeExportBinding({
+        status: 'MISSING',
+        adoptedVersionId: 'ver-2',
+        currentVersionId: 'ver-2',
+        sourceTreeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+        hostExecutor: 'MISSING',
+        note: 'getAttempt 与提交证据里都没有 exportTreeDigest',
+      }),
+    }),
+    actions: {},
+  });
+  assert.match(missing, /data-export-binding-status="MISSING"/);
+  assert.match(missing, /导出树摘要缺失（MISSING）/);
+  assert.doesNotMatch(missing, /已导出成功|导出完成|已导出：/);
 });

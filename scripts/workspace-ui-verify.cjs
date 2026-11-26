@@ -55,7 +55,10 @@ const REQUIRED_CONTROLS = [
   { label: '重开项目按钮', text: '重开项目：恢复当前版本与工作区', automationId: 'ws-reopen-button' },
   { label: '刷新版本指针按钮', text: '刷新项目当前版本指针', automationId: 'ws-refresh-versions-button' },
   { label: '项目当前版本指针', text: '项目当前版本', automationId: 'ws-project-version' },
-  { label: '导出候选按钮', text: '导出候选', automationId: 'ws-export-button' },
+  { label: '核对导出判据按钮', text: '核对导出同源判据', automationId: 'ws-export-button' },
+  { label: '导出同源判据区块', text: '导出同源判据', automationId: 'ws-export-binding' },
+  { label: '宿主导出执行器状态', text: '宿主导出执行器', automationId: 'ws-export-host-status' },
+  { label: '去既有导出入口按钮', text: '改用项目既有导出入口', automationId: 'ws-open-project-export-button' },
   { label: '读取微信截图按钮', text: '读取真实微信验证截图', automationId: 'ws-verification-button' },
   { label: '微信截图状态', text: '微信截图状态', automationId: 'ws-verification-status' },
 ];
@@ -76,14 +79,46 @@ const CONDITIONAL_CONTROLS = [
     when: (snap) => !hasText(snap, '还没有候选'),
     whenLabel: '已有候选视图（运行过一次）',
   },
+  {
+    // T12：只有已采用（判据 READY）时才有摘要行可读；未采用时如实 SKIPPED
+    label: '源码树摘要行',
+    text: '源码树 treeDigest',
+    automationId: 'ws-export-source-digest',
+    when: (snap) => hasText(snap, '导出同源判据：READY'),
+    whenLabel: '已采用且判据 READY',
+  },
+  {
+    label: '派生导出树摘要行',
+    text: '派生导出树 exportTreeDigest',
+    automationId: 'ws-export-tree-digest',
+    when: (snap) => hasText(snap, '导出同源判据：READY'),
+    whenLabel: '已采用且判据 READY',
+  },
+  {
+    label: '两个摘要的语义区别说明',
+    text: '两棵不同的树',
+    automationId: 'ws-export-digest-semantics',
+    when: (snap) => hasText(snap, '导出同源判据：READY'),
+    whenLabel: '已采用且判据 READY',
+  },
 ];
 
-/** 必须出现的「如实口径」：没证据就写 BLOCKED，不得拿预览图顶替。 */
+/**
+ * 必须出现的「如实口径」：
+ * - 导出不再整体 BLOCKED（T12）：未采用写「尚未采用，无导出判据」，已采用写 digest 绑定；
+ * - 宿主执行器没接就写 MISSING；任何情况都不出现「已导出」正向结论；
+ * - 微信截图没证据就 BLOCKED，不得拿预览图顶替。
+ */
 const REQUIRED_TRUTHFUL_TEXTS = [
-  { label: '候选版本导出必须显式 BLOCKED', text: '候选版本导出', automationId: 'ws-export-blocked', needBlocked: true },
+  { label: '导出必须是「同源判据」口径（不再笼统 BLOCKED）', text: '导出同源判据', automationId: 'ws-export-binding', needBlocked: false },
+  { label: '未采用时必须写「尚未采用，无导出判据」', text: '尚未采用，无导出判据', automationId: 'ws-export-not-adopted-hint', needBlocked: false },
+  { label: '宿主执行器必须如实标 MISSING/READY', text: '宿主导出执行器', automationId: 'ws-export-host-status', needBlocked: false },
   { label: '微信截图状态必须落在 BLOCKED/READY 口径', text: '微信截图状态', automationId: 'ws-verification-status', needBlocked: false },
   { label: '项目当前版本必须是 MISSING/READY 口径', text: '项目当前版本', automationId: 'ws-project-version', needBlocked: false },
 ];
+
+/** 明确禁止的伪造口径：面板绝不能出现“已导出”的正向结论。 */
+const FORBIDDEN_TEXTS = ['已导出成功', '导出完成', '已导出：', '候选版本导出：BLOCKED'];
 
 function parseArgs(argv) {
   const flags = {};
@@ -124,6 +159,12 @@ function nodeMatches(node, { text, automationId }) {
 }
 
 function findControl(snap, control) {
+  // 先按 automation_id 精确找（稳定锚点优先），找不到再退回名称/值包含匹配。
+  // 这样「导出同源判据」这类文案既出现在按钮上又出现在区块上时，不会误把按钮当成区块。
+  if (control.automationId) {
+    const byId = snap.nodes.find((node) => node.automationId === control.automationId);
+    if (byId) return byId;
+  }
   return snap.nodes.find((node) => nodeMatches(node, control)) || null;
 }
 
@@ -320,22 +361,46 @@ function main(argv) {
     }
   }
 
-  // 平台把 8 页全禁用时，必须出现如实的「平台禁用」说明（不许静默或偷偷放开菜单页）
+  // 目标页必须**如实**反映平台事实，两种合法形态都要严格校验（不许静默、不许替平台盖章）：
+  //   A) 平台给出候选/基线树事实 → menu 可选，其余 7 页禁用且每条都带原因；
+  //   B) 平台拿不到任何树（全部 disabled）→ 必须出现「目标页全部被平台禁用」的说明。
   const radios = full.nodes.filter((node) => node.role === 'radiobutton' && /^ws-target-page-/.test(node.automationId || ''));
-  const disabledRadios = radios.filter((node) => node.states.includes('disabled') || /本轮不可选/.test(node.name || ''));
+  const isDisabled = (node) => node.states.includes('disabled') || /本轮不可选/.test(node.name || '');
+  const disabledRadios = radios.filter((node) => isDisabled(node));
+  const enabledRadios = radios.filter((node) => !isDisabled(node));
   const allDisabled = radios.length > 0 && disabledRadios.length === radios.length;
   report.targetPages = {
     radios: radios.length,
     disabled: disabledRadios.length,
+    enabled: enabledRadios.map((node) => node.automationId),
     allDisabled,
+    mode: allDisabled ? 'platform-blocked' : 'menu-open',
   };
   if (allDisabled) {
     const note = findControl(full, { automationId: 'ws-target-page-blocked', text: '目标页全部被平台禁用' });
     report.truthfulTexts.push({ label: '平台全禁用时必须如实说明（不替平台盖章）', expectedAutomationId: 'ws-target-page-blocked', found: Boolean(note), name: note ? note.name : null });
     if (!note) missing.push('如实口径：8 页全被平台禁用时，必须出现「目标页全部被平台禁用」说明（id=ws-target-page-blocked）');
+  } else {
+    // A 形态：只能开放菜单页；其余每页必须有原因说明
+    const enabledIds = enabledRadios.map((node) => String(node.automationId || '').replace('ws-target-page-', ''));
+    const extra = enabledIds.filter((id) => id !== 'menu');
+    if (extra.length > 0) missing.push(`目标页策略：本轮只允许开放 menu，但 UIA 里还看到可选页面 ${extra.join('、')}`);
+    if (!enabledIds.includes('menu')) missing.push('目标页策略：平台有树事实时 menu 必须可选（否则 runTurn 发不出去）');
+    const reasons = full.nodes.filter((node) => /本轮不可选：/.test(node.name || ''));
+    report.targetPages.reasonNodes = reasons.length;
+    if (reasons.length < 7) missing.push(`目标页策略：其余 7 页禁用时必须逐页给出原因（当前只有 ${reasons.length} 条带原因的禁用项）`);
   }
 
-  line(`[4/4] 断言 ${REQUIRED_CONTROLS.length} 个控件 + ${report.conditional.length} 个条件控件 + ${report.truthfulTexts.length} 条如实口径`);
+  // 禁止伪造：面板里不能出现“已导出”这类正向结论（只允许“不显示已导出”的否定表述）
+  report.forbidden = [];
+  const allNames = full.nodes.map((node) => `${node.name || ''} ${node.value || ''}`).join(' \u0000 ');
+  for (const forbidden of FORBIDDEN_TEXTS) {
+    const hit = allNames.includes(forbidden);
+    report.forbidden.push({ text: forbidden, present: hit });
+    if (hit) missing.push(`禁止出现的伪造口径：「${forbidden}」（面板不得显示已导出/笼统 BLOCKED）`);
+  }
+
+  line(`[4/4] 断言 ${REQUIRED_CONTROLS.length} 个控件 + ${report.conditional.length} 个条件控件 + ${report.truthfulTexts.length} 条如实口径 + ${FORBIDDEN_TEXTS.length} 条禁止口径`);
   line(`  目标页单选 ${radios.length} 个，其中平台禁用 ${disabledRadios.length} 个`);
   for (const entry of report.controls) {
     line(`  ${entry.found ? '✓' : '✗'} ${entry.label}${entry.found ? ` → ${entry.role} "${entry.name || ''}"${entry.automationId ? ` id=${entry.automationId}` : ''}` : ''}`);
@@ -360,8 +425,9 @@ function main(argv) {
   report.result = 'PASS';
   report.snapshotId = prepared.snap.snapshotId;
   line('');
-  line('PASS 工作区面板新增控件全部可在 UIA 读到（目标页/参考图+同意/设想/运行/取消/候选/提交/采用/撤销/重做/重开/版本/导出/微信截图）');
-  line('说明：导出显式 BLOCKED、微信截图无证据即 BLOCKED —— 面板不伪造导出与微信证据。');
+  line('PASS 工作区面板新增控件全部可在 UIA 读到（目标页/参考图+同意/设想/运行/取消/候选/提交/采用/撤销/重做/重开/版本/导出同源判据/微信截图）');
+  line('说明：导出按 core 的 digest 绑定口径呈现（未采用=无导出判据，已采用=adoptedVersionId+treeDigest+exportTreeDigest）；');
+  line('      宿主执行器如实标 MISSING，面板既不显示「已导出」，也不再用笼统 BLOCKED；微信截图无证据即 BLOCKED。');
   if (flags.json) line(JSON.stringify(report, null, 2));
   return 0;
 }

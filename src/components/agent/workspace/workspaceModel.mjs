@@ -195,6 +195,80 @@ export const WS_VERIFICATION_EMPTY_TEXT =
 export const WS_EXPORT_HOST_MISSING_TEXT =
   '导出入口已就绪，但宿主还没接入导出执行器（T3 只提供入口；执行在 T4/Composer）：本次点击没有产生导出物';
 
+/* ------------------------------------------------------------------ */
+/* 「同源导出」判据（T12）                                             */
+/*                                                                     */
+/* 平台没有“按 adopted 版本再导出一次”的命令（24 个 facade 方法里没有， */
+/* `agent:versions` 也不含导出树摘要）。因此“同源导出”只能表达成两件事： */
+/*   1) 采用期按同一 treeSha256 口径复算、并与四处证据比对通过的摘要绑定； */
+/*   2) 导出物仍走**项目既有**的「部署与导出」入口。                     */
+/* 本模块只给判据与文案口径，绝不产出“已导出”字样。                     */
+/* ------------------------------------------------------------------ */
+
+export const WS_EXPORT_BINDING_STATUSES = Object.freeze({
+  notAdopted: 'NOT_ADOPTED',
+  ready: 'READY',
+  missing: 'MISSING',
+  stale: 'STALE',
+  bridgeMissing: 'AGENT_RUNTIME_TOOL_MISSING',
+});
+
+export const WS_EXPORT_NOT_ADOPTED_TEXT =
+  '尚未采用，无导出判据（NOT_ADOPTED）：采用之后才有 adoptedVersionId + treeDigest + exportTreeDigest 可绑定';
+
+export const WS_EXPORT_SAME_SOURCE_TEXT =
+  '同源判定：采用期按同一 treeSha256 口径重算派生导出树，并与候选树 / dry-run 证据 / 提交证据逐项比对通过；'
+  + '导出物只能走项目既有「部署与导出」入口，本面板只给判据，永不显示「已导出」';
+
+export const WS_EXPORT_DIGEST_SEMANTICS_TEXT =
+  'treeDigest = 候选/版本源码树摘要，exportTreeDigest = 派生导出树摘要；两棵不同的树，语义不同，不得互相顶替';
+
+export const WS_EXPORT_HOST_MISSING_LINE =
+  '宿主导出执行器：MISSING（本应用未接 Composer 导出执行器）｜点击不产生导出物，也不会显示「已导出」';
+
+/** 控制器产出的只读导出判据 → 展示层口径（有界、去噪、不回传任何路径）。 */
+export function normalizeExportBinding(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const allowed = Object.values(WS_EXPORT_BINDING_STATUSES);
+  const status = allowed.includes(source.status) ? source.status : WS_EXPORT_BINDING_STATUSES.notAdopted;
+  const digest = (value) => {
+    const text = boundedText(value, 80);
+    return text || null;
+  };
+  return Object.freeze({
+    status,
+    adoptedVersionId: boundedText(source.adoptedVersionId, 64) || null,
+    currentVersionId: boundedText(source.currentVersionId, 64) || null,
+    sourceTreeDigest: digest(source.sourceTreeDigest),
+    exportTreeDigest: digest(source.exportTreeDigest),
+    exportRelative: boundedText(source.exportRelative, 160) || null,
+    submissionExportTreeDigest: digest(source.submissionExportTreeDigest),
+    matchesSubmission: typeof source.matchesSubmission === 'boolean' ? source.matchesSubmission : null,
+    hostExecutor: boundedText(source.hostExecutor, 24) || 'MISSING',
+    note: boundedText(source.note, 240),
+    at: source.at || null,
+  });
+}
+
+/** 导出判据的标题 + 说明（组件只用这两个字符串，不在 JSX 里另编一套文案）。 */
+export function describeExportBinding(raw) {
+  const binding = normalizeExportBinding(raw);
+  const ready = binding.status === WS_EXPORT_BINDING_STATUSES.ready;
+  let explanation = WS_EXPORT_SAME_SOURCE_TEXT;
+  if (binding.status === WS_EXPORT_BINDING_STATUSES.notAdopted) explanation = WS_EXPORT_NOT_ADOPTED_TEXT;
+  else if (binding.status === WS_EXPORT_BINDING_STATUSES.missing) {
+    explanation = `导出树摘要缺失（MISSING）：${binding.note || 'core 没有返回 exportTreeDigest，同源无法证明'}｜${WS_EXPORT_HOST_MISSING_LINE}`;
+  } else if (binding.status === WS_EXPORT_BINDING_STATUSES.stale) {
+    explanation = `判据失效（STALE）：${binding.note || '当前版本指针已不是被采用的版本'}`;
+  } else if (binding.status === WS_EXPORT_BINDING_STATUSES.bridgeMissing) {
+    explanation = '桥不可用（AGENT_RUNTIME_TOOL_MISSING）：读不到导出判据，更不得显示「已导出」';
+  }
+  const headline = ready
+    ? `导出同源判据：READY（已采用 ${binding.adoptedVersionId || '未知版本'}）`
+    : `导出同源判据：${binding.status}`;
+  return Object.freeze({ binding, ready, headline, explanation });
+}
+
 function boundedText(value, max) {
   if (typeof value !== 'string') return '';
   const text = value.replace(/\s+/g, ' ').trim();

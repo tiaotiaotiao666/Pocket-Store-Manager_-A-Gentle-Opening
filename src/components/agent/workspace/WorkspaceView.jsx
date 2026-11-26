@@ -30,7 +30,7 @@ export default function WorkspaceView({
   actions,
   className = '',
   title = '参考图改源码（Workspace Agent）',
-  exportSupport = null,
+  exportHost = null,
   onOpenProjectExport = null,
 }) {
   const safeState = state || {};
@@ -117,7 +117,7 @@ export default function WorkspaceView({
         onRefreshVerification={safeActions.refreshVerification}
         onRefreshVersions={safeActions.refreshVersions}
         onOpenProjectExport={onOpenProjectExport}
-        exportSupport={exportSupport}
+        exportHost={exportHost}
       />
 
       {Array.isArray(safeState.turns) && safeState.turns.length > 0 ? (

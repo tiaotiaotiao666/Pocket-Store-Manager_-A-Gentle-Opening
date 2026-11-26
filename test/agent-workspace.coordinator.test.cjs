@@ -1430,3 +1430,353 @@ test('R01-T5/F1 截断可见性：变更数 >64 时显式回传 filesTruncated/f
   }
   assert.ok(!/[A-Za-z]:[\\/]/.test(JSON.stringify(view)), '视图不得含盘符绝对路径');
 });
+
+/* ==================================================================== */
+/* R01-F1/F2/F3：在途生命周期、单 direct 锁、持久化预算（真实异步竞态）  */
+/* ==================================================================== */
+
+/**
+ * 可控 direct 回合：`entered` 让测试精确知道“模型已经进入调用”（不是猜时间），
+ * `release()` 决定它何时返回。全程不 sleep —— 竞态由 Promise 的先后顺序构造。
+ */
+function controlledDirect(behavior) {
+  const calls = [];
+  let release = () => {};
+  let markEntered = () => {};
+  const gate = new Promise((resolve) => { release = resolve; });
+  const entered = new Promise((resolve) => { markEntered = resolve; });
+  return {
+    calls,
+    entered,
+    release: () => release(),
+    runtime: {
+      invoke: async (payload) => {
+        calls.push(payload);
+        markEntered(payload);
+        if (typeof behavior === 'function') await behavior(payload);
+        await gate;
+        return { ok: true, data: { modelCalls: 1, latencyMs: 2 } };
+      },
+    },
+  };
+}
+
+test('R01-F1：continueTurn 在途取消 → AGENT_CANCELLED，候选/证据/失效标记零写入，预留仍记账', async (t) => {
+  const { userDataDir } = setup(t);
+  const direct = controlledDirect();
+  const coordinator = createRunCoordinator({
+    userDataDir, checks: fakeChecks().registry, directRuntime: direct.runtime,
+  });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '第 1 回合',
+  });
+  const ctx = ctxOf(run);
+  const attemptDir = attemptDirOf(userDataDir, run);
+  const candidateDir = path.join(attemptDir, 'candidate');
+  const verificationDir = path.join(attemptDir, 'verification');
+  const attemptFile = path.join(attemptDir, 'attempt.json');
+
+  // 先制造真实候选改动 + 四项检查证据，取消前候选/证据都有内容可比对。
+  await coordinator.invokeTool({
+    ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: '<view>F1</view>' }] },
+  });
+  await runGateChecks(coordinator, ctx);
+  const candidateBefore = treeSnapshot(candidateDir);
+  const checksBefore = treeSnapshot(path.join(verificationDir, 'checks'));
+  const viewBefore = coordinator.getCandidateView(ctx);
+  const digestBefore = viewBefore.treeDigest;
+  const revisionBefore = viewBefore.revision;
+
+  // 发起修复回合：同步段已进入 direct 调用（含预算预留与 activeCalls 记账）。
+  const pending = coordinator.continueTurn({ ...ctx, utterance: '按提示修一下' });
+  assert.strictEqual(direct.calls.length, 1, '回合必须只发起一次 direct 调用');
+  assert.strictEqual(readJson(attemptFile).directTurns, 2, '预算必须在调用前就落盘（F3）');
+
+  // 在途取消 → requested；迟到结果必须被门控成 AGENT_CANCELLED。
+  const requested = coordinator.cancelRun({ projectId: PROJECT_ID, runId: run.runId });
+  assert.strictEqual(requested.state, 'requested', '在途取消必须是 requested：' + JSON.stringify(requested));
+  direct.release();
+  const result = await pending;
+
+  assertFailureEnvelope(result, CODES.CANCELLED, '在途取消后的 continueTurn');
+  assert.strictEqual(result.code, 'AGENT_CANCELLED');
+  // 候选树、检查证据、失效标记：一个字都不能多写。
+  assert.deepStrictEqual(treeSnapshot(candidateDir), candidateBefore, '取消前后候选文件摘要必须不变');
+  assert.deepStrictEqual(treeSnapshot(path.join(verificationDir, 'checks')), checksBefore, '取消不得写检查证据');
+  assert.strictEqual(fs.existsSync(path.join(verificationDir, 'evidence-invalidated.json')), false,
+    '取消不得写证据失效标记');
+  const view = coordinator.getCandidateView(ctx);
+  assert.strictEqual(view.treeDigest, digestBefore, '取消后组合摘要（treeDigest）必须不变');
+  const metaAfter = readJson(attemptFile);
+  assert.strictEqual(metaAfter.status, 'open', '取消不得推进 attempt 状态');
+  assert.strictEqual(view.revision, revisionBefore, '取消不得推进 revision');
+  assert.strictEqual(coordinator.getRun({ projectId: PROJECT_ID, runId: run.runId }).state, 'cancelled');
+
+  // 取消后的迟到调用不得绕过门控，也不再发模型调用。
+  const afterCancel = await coordinator.continueTurn({ ...ctx, utterance: '再修一次' });
+  assertFailureEnvelope(afterCancel, CODES.CANCELLED, '取消后的 continueTurn');
+  assert.strictEqual(direct.calls.length, 1, '取消后不得再发起 direct 调用');
+  assert.deepStrictEqual(treeSnapshot(candidateDir), candidateBefore);
+});
+
+test('R01-F1：invokeDirect 在途取消 → AGENT_CANCELLED（lead 探针同构，结果不得回落成 ok）', async (t) => {
+  const { userDataDir } = setup(t);
+  const direct = controlledDirect();
+  const coordinator = createRunCoordinator({
+    userDataDir, checks: fakeChecks().registry, directRuntime: direct.runtime,
+  });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: 'x',
+  });
+  const ctx = ctxOf(run);
+  const candidateDir = path.join(attemptDirOf(userDataDir, run), 'candidate');
+  const candidateBefore = treeSnapshot(candidateDir);
+
+  const pending = coordinator.invokeDirect({ ...ctx, request: { utterance: 'probe' } });
+  assert.strictEqual(direct.calls.length, 1);
+  const requested = coordinator.cancelRun({ projectId: PROJECT_ID, runId: run.runId });
+  assert.strictEqual(requested.state, 'requested', JSON.stringify(requested));
+  direct.release();
+  const result = await pending;
+
+  // invokeDirect 是内部通道，失败体是裸 failure（不是 envelope），只用码/消息断言。
+  h.assertFailure(result, CODES.CANCELLED, '在途取消后的 invokeDirect');
+  assert.strictEqual(result.code, 'AGENT_CANCELLED');
+  assert.deepStrictEqual(treeSnapshot(candidateDir), candidateBefore, '取消前后候选文件摘要必须不变');
+  assert.strictEqual(coordinator.getRun({ projectId: PROJECT_ID, runId: run.runId }).state, 'cancelled');
+  // 同一 attempt 的第二个 direct 在取消后同样被拒（不再发模型调用）。
+  const late = await coordinator.invokeDirect({ ...ctx, request: { utterance: 'late' } });
+  h.assertFailure(late, CODES.CANCELLED, '取消后的 invokeDirect');
+  assert.strictEqual(direct.calls.length, 1);
+});
+
+test('R01-F2：同一 attempt 同时只有一个 direct；在途 submit/adopt/第二个回合 → AGENT_ATTEMPT_BUSY', async (t) => {
+  const { userDataDir } = setup(t);
+  const direct = controlledDirect();
+  const coordinator = createRunCoordinator({
+    userDataDir, checks: fakeChecks().registry, directRuntime: direct.runtime,
+  });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '第 1 回合',
+  });
+  const ctx = ctxOf(run);
+  const attemptDir = attemptDirOf(userDataDir, run);
+  const attemptFile = path.join(attemptDir, 'attempt.json');
+
+  // 让静态门禁本该通过：不这样的话“submit 被拒”可能被误当成门禁失败。
+  await coordinator.invokeTool({
+    ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: '<view>F2</view>' }] },
+  });
+  await runGateChecks(coordinator, ctx);
+
+  const pending = coordinator.continueTurn({ ...ctx, utterance: '修复一次' });
+  assert.strictEqual(direct.calls.length, 1, '回合必须只发起一次 direct 调用');
+
+  // 并发第二个 direct 回合：同步段直接被拒，不再发模型调用。
+  const second = await coordinator.continueTurn({ ...ctx, utterance: '并发回合' });
+  assertFailureEnvelope(second, CODES.ATTEMPT_BUSY, '在途并发 continueTurn');
+  assert.strictEqual(second.code, 'AGENT_ATTEMPT_BUSY');
+  assert.strictEqual(direct.calls.length, 1, '并发回合不得发起第二次 direct 调用');
+
+  // 在途 submit / adopt：明确冻结码 + 状态不推进 + 不写提交证据。
+  const submittedDuring = coordinator.submitAttempt({ ...ctx, targetPage: 'menu' });
+  h.assertFailure(submittedDuring, CODES.ATTEMPT_BUSY, '在途 submit');
+  const adoptedDuring = coordinator.adoptAttempt({ ...ctx, targetPage: 'menu', partialConfirmed: true });
+  h.assertFailure(adoptedDuring, CODES.ATTEMPT_BUSY, '在途 adopt');
+  assert.strictEqual(readJson(attemptFile).status, 'open', '在途 submit/adopt 不得推进 attempt 状态');
+  assert.strictEqual(
+    fs.existsSync(path.join(attemptDir, 'verification', 'submission.json')), false,
+    '在途 submit 不得写提交证据',
+  );
+  // 状态视图必须如实告诉 UI “有回合在途 + 预算已用尽”。
+  const budgetInFlight = coordinator.getAttemptState(ctx).turnBudget;
+  assert.deepStrictEqual(Object.keys(budgetInFlight).sort(), [
+    'directTurns', 'inFlight', 'maxDirectTurns', 'remainingTurns', 'reservedBeforeCall', 'turnLimitReached',
+  ], '状态视图 turnBudget 字段必须与契约冻结一致');
+  assert.strictEqual(budgetInFlight.inFlight, true, '状态视图必须暴露 inFlight：' + JSON.stringify(budgetInFlight));
+  assert.strictEqual(budgetInFlight.directTurns, 2);
+  assert.strictEqual(budgetInFlight.maxDirectTurns, 2);
+  assert.strictEqual(budgetInFlight.remainingTurns, 0);
+  assert.strictEqual(budgetInFlight.turnLimitReached, true);
+
+  direct.release();
+  const finished = await pending;
+  assert.strictEqual(finished.ok, true, JSON.stringify(finished));
+  assert.strictEqual(finished.turnNumber, 2);
+  assert.strictEqual(coordinator.getAttemptState(ctx).turnBudget.inFlight, false, '回合结束后锁必须释放');
+
+  // 锁释放后同样的 submit 立刻可用（证明此前拒绝的是锁，不是门禁）。
+  const submittedAfter = coordinator.submitAttempt({ ...ctx, targetPage: 'menu' });
+  assert.strictEqual(submittedAfter.ok, true, JSON.stringify(submittedAfter));
+  // 已提交后取消仍是 too-late（不冒充失败）。
+  const tooLate = coordinator.cancelRun({ projectId: PROJECT_ID, runId: run.runId });
+  assert.strictEqual(tooLate.state, 'too-late', JSON.stringify(tooLate));
+  assert.strictEqual(tooLate.cancelled, false);
+});
+
+test('R01-F2：direct 返回后重读磁盘——外部已提交 → AGENT_ATTEMPT_IMMUTABLE 且零落盘', async (t) => {
+  const { userDataDir } = setup(t);
+  const direct = controlledDirect();
+  const coordinator = createRunCoordinator({
+    userDataDir, checks: fakeChecks().registry, directRuntime: direct.runtime,
+  });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '第 1 回合',
+  });
+  const ctx = ctxOf(run);
+  const attemptDir = attemptDirOf(userDataDir, run);
+  const attemptFile = path.join(attemptDir, 'attempt.json');
+  const verificationDir = path.join(attemptDir, 'verification');
+
+  await coordinator.invokeTool({
+    ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: '<view>F2b</view>' }] },
+  });
+  await runGateChecks(coordinator, ctx);
+
+  const pending = coordinator.continueTurn({ ...ctx, utterance: '修复一次' });
+  assert.strictEqual(direct.calls.length, 1);
+
+  // 另一个 coordinator 实例（= 另一个进程）没有共享内存锁，真把 attempt 提交掉了。
+  const otherProcess = createRunCoordinator({ userDataDir, checks: fakeChecks().registry });
+  const submittedElsewhere = otherProcess.submitAttempt({ ...ctx, targetPage: 'menu', summary: '外部提交' });
+  assert.strictEqual(submittedElsewhere.ok, true, '另一个实例的提交必须真实成功：' + JSON.stringify(submittedElsewhere));
+  const submittedMeta = readJson(attemptFile);
+  assert.strictEqual(submittedMeta.status, 'submitted');
+  const checksBeforeFinish = treeSnapshot(path.join(verificationDir, 'checks'));
+
+  direct.release();
+  const result = await pending;
+  assertFailureEnvelope(result, CODES.ATTEMPT_IMMUTABLE, 'direct 返回后发现已提交');
+  assert.strictEqual(result.code, 'AGENT_ATTEMPT_IMMUTABLE');
+
+  // 非 open 时不得写回合元数据 / 失效标记 / 检查证据，也不得回滚别人的提交事实。
+  const metaAfter = readJson(attemptFile);
+  assert.strictEqual(metaAfter.status, 'submitted', '不得回滚外部提交');
+  assert.strictEqual(metaAfter.submittedAt, submittedMeta.submittedAt);
+  assert.strictEqual(fs.existsSync(path.join(verificationDir, 'evidence-invalidated.json')), false,
+    '非 open 时不得写证据失效标记');
+  assert.deepStrictEqual(treeSnapshot(path.join(verificationDir, 'checks')), checksBeforeFinish);
+  assert.strictEqual(coordinator.getRun({ projectId: PROJECT_ID, runId: run.runId }).state, 'submitted');
+  // 提交后取消仍是 too-late。
+  assert.strictEqual(coordinator.cancelRun({ projectId: PROJECT_ID, runId: run.runId }).state, 'too-late');
+});
+
+test('R01-F3：失败/取消的 direct 已预留预算——同实例与新实例都不能免费重试，第 3 次 AGENT_TURN_LIMIT', async (t) => {
+  const { userDataDir } = setup(t);
+  const failing = { calls: 0, runtime: { invoke: async () => {
+    failing.calls += 1;
+    return { ok: false, code: 'AGENT_DEEPSEEK_UNAVAILABLE', message: '上游不可用（注入）' };
+  } } };
+  const coordinator = createRunCoordinator({
+    userDataDir, checks: fakeChecks().registry, directRuntime: failing.runtime,
+  });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '第 1 回合',
+  });
+  const ctx = ctxOf(run);
+  const attemptFile = path.join(attemptDirOf(userDataDir, run), 'attempt.json');
+
+  // 失败的修复回合：如实失败，但预算已经花掉（不允许“失败就免费重试”）。
+  const failed = await coordinator.continueTurn({ ...ctx, utterance: '第一次修复' });
+  assert.strictEqual(failed.ok, false, JSON.stringify(failed));
+  assert.strictEqual(failed.code, 'AGENT_DEEPSEEK_UNAVAILABLE');
+  assert.strictEqual(failing.calls, 1);
+  assert.strictEqual(readJson(attemptFile).directTurns, 2, '失败的 direct 必须已预留回合号');
+
+  // 同一实例再试 → 上限拒绝，且不再发模型调用。
+  const again = await coordinator.continueTurn({ ...ctx, utterance: '再修一次' });
+  assertFailureEnvelope(again, CODES.TURN_LIMIT, '失败后重试');
+  assert.strictEqual(failing.calls, 1, '超限不得再发起 direct 调用');
+
+  // “进程重开”：全新 coordinator 实例读同一磁盘，同样不能免费重试。
+  const reopened = createRunCoordinator({
+    userDataDir,
+    checks: fakeChecks().registry,
+    directRuntime: { invoke: async () => { failing.calls += 1; return { ok: true, data: {} }; } },
+  });
+  const afterRestart = await reopened.continueTurn({ ...ctx, utterance: '重开后重试' });
+  assertFailureEnvelope(afterRestart, CODES.TURN_LIMIT, '新实例重试');
+  assert.strictEqual(afterRestart.code, 'AGENT_TURN_LIMIT');
+  assert.strictEqual(failing.calls, 1, '新实例也不得发起 direct 调用');
+  assert.strictEqual(reopened.getAttemptState(ctx).turnBudget.turnLimitReached, true);
+  assert.strictEqual(reopened.getAttemptState(ctx).turnBudget.directTurns, 2);
+});
+
+test('R01-F3：预留写盘失败 → 直接拒绝且不发起任何模型调用（真实只读落盘注入）', async (t) => {
+  const { userDataDir } = setup(t);
+  const direct = recordingDirectRuntime();
+  const coordinator = createRunCoordinator({
+    userDataDir, checks: fakeChecks().registry, directRuntime: direct.runtime,
+  });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '第 1 回合',
+  });
+  const ctx = ctxOf(run);
+  const attemptDir = attemptDirOf(userDataDir, run);
+  const attemptFile = path.join(attemptDir, 'attempt.json');
+  const metaBefore = readJson(attemptFile);
+
+  // 注入真实写盘失败：把 attempt.json 设为只读，原子写的 rename 会 EPERM（Windows 实测）。
+  fs.chmodSync(attemptFile, 0o444);
+  try {
+    const rejected = await coordinator.continueTurn({ ...ctx, utterance: '预留会失败' });
+    assertFailureEnvelope(rejected, CODES.IO_FAILED, '预留写盘失败');
+    assert.strictEqual(direct.calls.length, 0, '预留失败绝不能先调模型后记账');
+    assert.deepStrictEqual(readJson(attemptFile), metaBefore, '预留失败不得改变 attempt 元数据');
+  } finally {
+    fs.chmodSync(attemptFile, 0o666);
+  }
+
+  // 解锁后同一 attempt 仍能正常回合（失败没有把锁卡死，也没有消耗预算）。
+  const afterFix = await coordinator.continueTurn({ ...ctx, utterance: '恢复后修复' });
+  assert.strictEqual(afterFix.ok, true, JSON.stringify(afterFix));
+  assert.strictEqual(afterFix.turnNumber, 2);
+  assert.strictEqual(direct.calls.length, 1);
+  assert.strictEqual(readJson(attemptFile).directTurns, 2);
+});
+
+test('R01-F2：direct 回合自己的 submit_candidate 工具仍可用（冻结的是外部并发提交）', async (t) => {
+  const { userDataDir } = setup(t);
+  let coordinator;
+  const ctxRef = { current: null };
+  const direct = {
+    calls: [],
+    runtime: {
+      invoke: async (payload) => {
+        direct.calls.push(payload);
+        const ctx = ctxRef.current;
+        // 模型在回合内按正常工具顺序提交自己的候选（E0 用户链：read → write → check → submit）。
+        const written = await coordinator.invokeTool({
+          ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: '<view>链</view>' }] },
+        });
+        assert.strictEqual(written.ok, true, JSON.stringify(written));
+        for (const checkId of ['source.check', 'composer.dry-run', 'mini.check', 'output.consistency']) {
+          const checked = await coordinator.invokeTool({ ...ctx, tool: 'run_check', args: { checkId } });
+          assert.strictEqual(checked.ok, true, JSON.stringify(checked));
+        }
+        const submitted = await coordinator.invokeTool({
+          ...ctx, tool: 'submit_candidate', args: { targetPage: 'menu', summary: '回合内提交' },
+        });
+        assert.strictEqual(submitted.ok, true, '回合内 submit_candidate 不得被单 direct 锁挡住：' + JSON.stringify(submitted));
+        return { ok: true, data: { modelCalls: 1, latencyMs: 3 } };
+      },
+    },
+  };
+  coordinator = createRunCoordinator({
+    userDataDir, checks: fakeChecks().registry, directRuntime: direct.runtime,
+  });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: 'x',
+  });
+  const ctx = ctxOf(run);
+  ctxRef.current = ctx;
+
+  const result = await coordinator.invokeDirect({ ...ctx, request: { utterance: 'x' } });
+  assert.strictEqual(result.ok, true, '本轮自己提交的 direct 结果必须照常返回：' + JSON.stringify(result));
+  const state = coordinator.getAttemptState(ctx);
+  assert.strictEqual(state.status, 'submitted');
+  assert.strictEqual(state.turnBudget.inFlight, false, '回合结束后锁必须释放');
+  assert.strictEqual(coordinator.getRun({ projectId: PROJECT_ID, runId: run.runId }).state, 'submitted');
+  // 之后再从外部提交：是真重复提交（RUN_ALREADY_SUBMITTED），不再是“在途冻结”。
+  h.assertFailure(coordinator.submitAttempt({ ...ctx, targetPage: 'menu' }), CODES.RUN_ALREADY_SUBMITTED, '重复提交');
+});

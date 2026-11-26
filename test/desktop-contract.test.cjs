@@ -756,4 +756,34 @@ test('E1-A：contracts/workspace-agent.v1.json 冻结 continueTurn / getCandidat
   assert.strictEqual(contract.limits.maxRepairIssues, 8);
   assert.strictEqual(contract.limits.maxRepairIssueMessageChars, 200);
   assert.strictEqual(contract.limits.maxRepairContextChars, 1200);
+
+  // 6) R01-F2/F3：单 direct 锁 + 持久化预算的冻结事实（契约 / 实现 / 状态视图三方同源）。
+  assert.ok(contract.errorCodes.includes('AGENT_ATTEMPT_BUSY'), '顶层 errorCodes 必须并入 AGENT_ATTEMPT_BUSY');
+  assert.ok(Object.values(IMPLEMENTED_CODES).includes('AGENT_ATTEMPT_BUSY'),
+    'AGENT_ATTEMPT_BUSY 必须是实现码表里的真码');
+  assert.ok(continueTurn.errorCodes.includes('AGENT_ATTEMPT_BUSY'),
+    'continueTurn 必须声明 AGENT_ATTEMPT_BUSY（同一 attempt 同时最多一个 direct）');
+  const lifecycle = contract.directLifecycle;
+  assert.ok(lifecycle && typeof lifecycle === 'object', '契约必须冻结 directLifecycle');
+  assert.strictEqual(lifecycle.singleInFlightPerAttempt, true);
+  assert.strictEqual(lifecycle.busyCode, 'AGENT_ATTEMPT_BUSY');
+  assert.deepStrictEqual([...lifecycle.busyAppliesTo].sort(),
+    ['adoptAttempt', 'continueTurn', 'invokeDirect', 'submitAttempt']);
+  assert.strictEqual(lifecycle.cancel.inFlightRunState, 'requested');
+  assert.strictEqual(lifecycle.cancel.inFlightResultCode, 'AGENT_CANCELLED');
+  assert.strictEqual(lifecycle.cancel.inFlightWrites, 'none');
+  assert.strictEqual(lifecycle.cancel.afterSubmit, 'too-late');
+  assert.strictEqual(lifecycle.budget.persistedIn, 'attempt.json#directTurns');
+  assert.strictEqual(lifecycle.budget.reservedBeforeCall, true);
+  assert.strictEqual(lifecycle.budget.countsFailedCancelledAndRestart, true);
+  assert.strictEqual(lifecycle.budget.startRunTurns, 1);
+  assert.strictEqual(lifecycle.budget.maxContinueTurnSuccesses, 1);
+  assert.strictEqual(lifecycle.budget.maxDirectTurnsPerAttempt, contract.limits.maxDirectTurnsPerAttempt,
+    'directLifecycle 与 limits 必须同值（禁止第二份上限）');
+  assert.strictEqual(lifecycle.budget.limitCode, 'AGENT_TURN_LIMIT');
+  assert.strictEqual(lifecycle.stateView.command, 'agent:get-attempt');
+  assert.strictEqual(lifecycle.stateView.field, 'turnBudget');
+  assert.deepStrictEqual([...lifecycle.stateView.properties].sort(), [
+    'directTurns', 'inFlight', 'maxDirectTurns', 'remainingTurns', 'reservedBeforeCall', 'turnLimitReached',
+  ], '状态视图 turnBudget 的字段必须与契约冻结一致');
 });

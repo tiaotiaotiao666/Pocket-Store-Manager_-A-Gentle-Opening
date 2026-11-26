@@ -1029,3 +1029,68 @@ test('E1-A：continue-turn / get-candidate-view 走真实 Coordinator；字段�
   const viewCrossTurn = await ipc.invoke('agent:get-candidate-view', { ...base, turnId: 'turn-9' });
   assert.strictEqual(viewCrossTurn.code, CODES.ATTEMPT_NOT_FOUND, JSON.stringify(viewCrossTurn));
 });
+
+test('R01-F2/F3：IPC 层把“direct 在途冻结 + 回合预算”如实暴露给渲染层', async (t) => {
+  const coordinatorMod = require(path.join(REPO, 'desktop', 'agent-workspace', 'run-coordinator.cjs'));
+  const { userDataDir } = setup(t);
+  let release = () => {};
+  const gate = new Promise((resolve) => { release = resolve; });
+  let callIndex = 0;
+  let markEntered = () => {};
+  const entered = new Promise((resolve) => { markEntered = resolve; });
+  const coordinator = coordinatorMod.createRunCoordinator({
+    userDataDir,
+    checks: false,
+    directRuntime: {
+      invoke: async () => {
+        callIndex += 1;
+        if (callIndex === 1) return { ok: true, data: { modelCalls: 1, latencyMs: 1 } };
+        markEntered();
+        await gate;
+        return { ok: true, data: { modelCalls: 1, latencyMs: 2 } };
+      },
+    },
+  });
+  const ipc = toolsIpc.createAgentToolsIpc({ userDataDir, coordinator });
+  const run = await ipc.invoke('agent:run-turn', {
+    projectId: PROJECT_ID, targetPage: 'menu', utterance: '第一轮', imageAssetIds: [],
+  });
+  assert.strictEqual(run.ok, true, JSON.stringify(run));
+  const base = {
+    projectId: PROJECT_ID, runId: run.data.runId, turnId: run.data.turnId, attemptId: run.data.attemptId,
+  };
+
+  // 在途修复回合（direct 挂住不返回）。
+  const pending = ipc.invoke('agent:continue-turn', { ...base, utterance: '修复一次' });
+  await entered;
+  assert.strictEqual(callIndex, 2, '在途回合必须已经发起 direct 调用');
+
+  // 渲染层提交：明确冻结码（不是 CHECK_FAILED、不是 STATIC_GATE_FAILED），状态不推进。
+  const busy = await ipc.invoke('agent:submit-candidate', { ...base, targetPage: 'menu' });
+  assertEnvelopeShape(busy);
+  assert.strictEqual(busy.ok, false, JSON.stringify(busy));
+  // 渲染层的写命令先被 IPC 的项目级写锁挡下（AGENT_BUSY）；即使绕过它，Coordinator 的
+  // 单 direct 锁也会回 AGENT_ATTEMPT_BUSY。两条都是冻结码，绝不出现“提交成功”。
+  assert.ok(['AGENT_BUSY', 'AGENT_ATTEMPT_BUSY'].includes(busy.code), JSON.stringify(busy));
+  const state = await ipc.invoke('agent:get-attempt', base);
+  assert.strictEqual(state.ok, true, JSON.stringify(state));
+  assert.strictEqual(state.data.status, 'open', '在途提交不得推进状态');
+  assert.strictEqual(state.data.turnBudget.inFlight, true, JSON.stringify(state.data.turnBudget));
+  assert.strictEqual(state.data.turnBudget.directTurns, 2, '预算必须在调用前就落盘（F3）');
+  assert.strictEqual(state.data.turnBudget.turnLimitReached, true);
+  assertNoAbsolutePath(state, [userDataDir, REPO]);
+
+  // 回合结束后锁释放，预算如实显示已用尽。
+  release();
+  const done = await pending;
+  assertEnvelopeShape(done);
+  assert.strictEqual(done.ok, true, JSON.stringify(done));
+  assert.strictEqual(done.data.turnNumber, 2);
+  const after = await ipc.invoke('agent:get-attempt', base);
+  assert.strictEqual(after.data.turnBudget.inFlight, false, '回合结束后必须无在途标记');
+  assert.strictEqual(after.data.turnBudget.remainingTurns, 0);
+  // 第 3 个回合仍是 AGENT_TURN_LIMIT（IPC 不改写码表）。
+  const limited = await ipc.invoke('agent:continue-turn', { ...base, utterance: '第三轮' });
+  assertEnvelopeShape(limited);
+  assert.strictEqual(limited.code, 'AGENT_TURN_LIMIT', JSON.stringify(limited));
+});

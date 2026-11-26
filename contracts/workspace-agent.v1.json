@@ -368,6 +368,7 @@
         "AGENT_ATTEMPT_NOT_FOUND",
         "AGENT_PROJECT_MISMATCH",
         "AGENT_TURN_LIMIT",
+        "AGENT_ATTEMPT_BUSY",
         "AGENT_CANCELLED",
         "AGENT_PAYLOAD_INVALID",
         "AGENT_RUNTIME_TOOL_MISSING"
@@ -566,8 +567,40 @@
     "AGENT_RUNTIME_TOOL_MISSING",
     "AGENT_EVIDENCE_STALE",
     "AGENT_STATIC_GATE_FAILED",
-    "AGENT_ADOPTION_FAILED"
+    "AGENT_ADOPTION_FAILED",
+    "AGENT_ATTEMPT_BUSY"
   ],
+  "directLifecycle": {
+    "description": "R01-F1/F2/F3 关闭后的冻结生命周期事实（Runtime/UI 可直接依赖，不必自行猜测或加本地 sleep）。",
+    "singleInFlightPerAttempt": true,
+    "busyCode": "AGENT_ATTEMPT_BUSY",
+    "busyAppliesTo": ["continueTurn", "submitAttempt", "adoptAttempt", "invokeDirect"],
+    "cancel": {
+      "inFlightRunState": "requested",
+      "inFlightResultCode": "AGENT_CANCELLED",
+      "inFlightWrites": "none",
+      "inFlightWritesNote": "在途取消后 continueTurn/invokeDirect 一律 AGENT_CANCELLED，且不写回合元数据、不写检查证据、不写失效标记；候选文件摘要不变。",
+      "afterSubmit": "too-late",
+      "afterSubmitNote": "已提交/已采用后的 cancelRun 返回 state:\"too-late\"、cancelled:false，不冒充失败、不回滚任何事实。"
+    },
+    "budget": {
+      "unit": "reserved-direct-turns",
+      "persistedIn": "attempt.json#directTurns",
+      "reservedBeforeCall": true,
+      "reservationFailure": "预留写盘失败时直接拒绝（AGENT_IO_FAILED/AGENT_TXN_ABORTED），不发起任何模型调用",
+      "countsFailedCancelledAndRestart": true,
+      "startRunTurns": 1,
+      "maxDirectTurnsPerAttempt": 2,
+      "maxContinueTurnSuccesses": 1,
+      "limitCode": "AGENT_TURN_LIMIT",
+      "limitNote": "startRun 占第 1 次；最多一次 continueTurn（第 2 次）；第 3 次起恒为 AGENT_TURN_LIMIT。失败/取消/进程重开（新建 coordinator 实例）都不回退，因此没有免费重试。"
+    },
+    "stateView": {
+      "command": "agent:get-attempt",
+      "field": "turnBudget",
+      "properties": ["directTurns", "maxDirectTurns", "remainingTurns", "turnLimitReached", "reservedBeforeCall", "inFlight"]
+    }
+  },
   "mock": {
     "requestKey": "mock",
     "responseMetaKey": "mock",

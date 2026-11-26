@@ -77,6 +77,9 @@ const CODES = Object.freeze({
   RUNTIME_TOOL_MISSING: 'AGENT_RUNTIME_TOOL_MISSING',
   // R01/E1-A：单 attempt direct 回合上限（码表冻结，禁止临时拼字符串）。
   TURN_LIMIT: 'AGENT_TURN_LIMIT',
+  // R01-F2：同一 attempt 同时最多一个 direct 回合；在途期间 submit/adopt/第二个 direct
+  // 一律 AGENT_ATTEMPT_BUSY（明确拒绝且状态不推进），不是 TURN_LIMIT，也不是 ATTEMPT_IMMUTABLE。
+  ATTEMPT_BUSY: 'AGENT_ATTEMPT_BUSY',
 });
 
 /** §14.9 冻结码之外的**证据问题码**（issue.code，不是 envelope code）与唯一合法后续动作。 */
@@ -560,10 +563,59 @@ function createRunCoordinator(options) {
     const key = projectId + '/' + runId;
     let entry = runtimeMap.get(key);
     if (!entry) {
-      entry = { key, activeCalls: 0 };
+      // R01-F2：`directLocks` 是**进程内**的单 direct 锁（attemptId → token）。
+      entry = { key, activeCalls: 0, directLocks: new Map() };
       runtimeMap.set(key, entry);
     }
     return entry;
+  }
+
+  /**
+   * R01-F2：单 attempt 单 direct 回合。
+   *
+   * 锁在 `continueTurn`/`invokeDirect` 的**同步段**（任何 await、任何写盘之前）登记，因此：
+   * - 同进程内第二个 direct 回合、以及渲染层在途 submit/adopt，都会被确定性地拒绝；
+   * - `directLockFor` 也用于状态视图（`turnBudget.inFlight`），UI 不必猜。
+   * 跨进程（另建 coordinator 实例）的并发由 `attempt.json#directTurns` 的持久化预留兜底（F3）。
+   */
+  function acquireDirectLock(runtime, attemptId) {
+    if (!runtime || !(runtime.directLocks instanceof Map)) return null;
+    if (runtime.directLocks.has(attemptId)) return null;
+    const token = { attemptId, turnNumber: null, selfSubmitted: false };
+    runtime.directLocks.set(attemptId, token);
+    return token;
+  }
+
+  function releaseDirectLock(runtime, token) {
+    if (!runtime || !(runtime.directLocks instanceof Map) || !token) return;
+    if (runtime.directLocks.get(token.attemptId) === token) runtime.directLocks.delete(token.attemptId);
+  }
+
+  function directLockFor(runtime, attemptId) {
+    if (!runtime || !(runtime.directLocks instanceof Map)) return null;
+    return runtime.directLocks.has(attemptId) ? runtime.directLocks.get(attemptId) : null;
+  }
+
+  /**
+   * R01-F3：direct 回合预算的唯一读法。
+   * `directTurns` 记的是**已预留**的 direct 回合数（startRun 占第 1 个，此后每次 continueTurn
+   * 在发起调用前 +1 并落盘）。失败/取消/进程重开都不回退，所以不存在“免费重试”。
+   */
+  function directTurnsOf(attempt) {
+    const value = attempt && attempt.meta ? attempt.meta.directTurns : null;
+    return Number.isInteger(value) && value > 0 ? value : 1;
+  }
+
+  function turnBudgetOf(attempt) {
+    const used = directTurnsOf(attempt);
+    const max = LIMITS_EXTRA.maxDirectTurnsPerAttempt;
+    return {
+      directTurns: used,
+      maxDirectTurns: max,
+      remainingTurns: Math.max(0, max - used),
+      turnLimitReached: used >= max,
+      reservedBeforeCall: true,
+    };
   }
 
   /**
@@ -1338,6 +1390,12 @@ function createRunCoordinator(options) {
       submittedAt: attempt.meta.submittedAt || null,
       candidateId: attempt.meta.candidateId || null,
       adoptedVersionId: attempt.meta.adoptedVersionId || null,
+      // R01-F3：回合预算的**只读事实**（directTurns 是已预留回合数，含失败/取消）。
+      // `inFlight` 是进程内单 direct 锁的当前值：true 时 UI 不得再发 continueTurn/submit/adopt。
+      turnBudget: {
+        ...turnBudgetOf(attempt),
+        inFlight: directLockFor(runtimeOf(attempt.projectId, attempt.runId), attempt.attemptId) !== null,
+      },
       verification: {
         checks: evidence.entries.map((entry) => ({
           checkId: entry.checkId,
@@ -1375,8 +1433,15 @@ function createRunCoordinator(options) {
 
   /**
    * R01/E1-A：在既有 open attempt 上追加一个平台编排的修复回合。
+   *
+   * R01-F1/F2/F3 关闭后的冻结语义：
    * - 句柄只走 resolveAttempt：跨 project/run/turn/伪造 attemptId 一律拒绝且零落盘；
    * - repair 上下文由平台自建，请求里**只有**平台生成的 utterance（绝不传 messages/root/命令）；
+   * - 同一 attempt 同时最多一个 direct：锁在同步段登记，并发回合 AGENT_ATTEMPT_BUSY；
+   * - 预算在**发起调用前**原子预留并落盘（`attempt.json#directTurns`）：写盘失败就直接拒绝，
+   *   绝不“先调模型后记账”；失败/取消/进程重开都不能免费重试；
+   * - 回合返回后重读磁盘：取消 → AGENT_CANCELLED（丢弃结果，不写回合元数据/检查证据/失效标记）；
+   *   非 open → AGENT_ATTEMPT_IMMUTABLE（同样零落盘）；
    * - attempt 非 open → AGENT_ATTEMPT_IMMUTABLE；directTurns 用尽 → AGENT_TURN_LIMIT（码表冻结）。
    */
   async function continueTurn(input) {
@@ -1400,115 +1465,140 @@ function createRunCoordinator(options) {
       return platformFailure(failure(CODES.CANCELLED, 'run 已取消，拒绝继续回合'), meta);
     }
 
-    const attempt = resolved.attempt;
-    const status = attemptStatusOf(attempt);
-    if (status !== ATTEMPT_STATUSES.OPEN) {
-      return platformFailure(failure(CODES.ATTEMPT_IMMUTABLE,
-        '该 attempt 已 ' + status + '，只读，不能再继续回合'), meta);
-    }
-    if (typeof payload.utterance !== 'string' || payload.utterance.trim() === ''
-      || payload.utterance.length > LIMITS_EXTRA.maxContinueTurnUtteranceChars) {
-      return platformFailure(failure(CODES.PAYLOAD_INVALID, 'utterance 必须是非空字符串且不超过 '
-        + LIMITS_EXTRA.maxContinueTurnUtteranceChars + ' 字'), meta);
-    }
-    const directTurns = Number.isInteger(attempt.meta && attempt.meta.directTurns) && attempt.meta.directTurns > 0
-      ? attempt.meta.directTurns
-      : 1;
-    if (directTurns >= LIMITS_EXTRA.maxDirectTurnsPerAttempt) {
-      return platformFailure(failure(CODES.TURN_LIMIT, '单个 attempt 最多 '
-        + LIMITS_EXTRA.maxDirectTurnsPerAttempt + ' 个 direct 回合（已用 ' + directTurns + '）'), meta);
+    // F2：同步登记单 direct 锁（先于任何 await / 写盘），并发第二个回合被确定性拒绝。
+    const runtime = runtimeOf(resolved.attempt.projectId, resolved.attempt.runId);
+    const token = acquireDirectLock(runtime, resolved.attempt.attemptId);
+    if (!token) {
+      return platformFailure(failure(CODES.ATTEMPT_BUSY,
+        '该 attempt 已有 direct 回合在途（同一 attempt 同时最多一个），拒绝并发回合'), meta);
     }
 
-    const turnNumber = directTurns + 1;
-    const beforeRevision = Number.isInteger(attempt.revision) ? attempt.revision : 1;
-    const beforeTreeDigest = attempt.treeDigest;
-    const built = buildRepairUtterance(attempt, turnNumber, payload.utterance);
-
-    emit({
-      projectId: attempt.projectId,
-      runId: attempt.runId,
-      turnId: attempt.turnId,
-      attemptId: attempt.attemptId,
-      phase: 'repair',
-      stage: 'repair',
-      status: 'running',
-      message: '第 ' + turnNumber + ' 个 direct 回合开始',
-    });
-
-    const direct = await invokeDirect({
-      projectId: attempt.projectId,
-      runId: attempt.runId,
-      turnId: attempt.turnId,
-      attemptId: attempt.attemptId,
-      // 只走 utterance 通道：system prompt 与工具面由 runtime 自己装配，平台绝不传 messages。
-      request: { utterance: built.text },
-    });
-    if (!direct || direct.ok !== true) {
-      return platformFailure(directFailureOf(direct), meta);
-    }
-
-    // 1) 刷新句柄（revision/treeDigest 以磁盘为准），再写回 directTurns。
-    const refreshed = resolveAttempt({
-      projectId: attempt.projectId,
-      runId: attempt.runId,
-      turnId: attempt.turnId,
-      attemptId: attempt.attemptId,
-    });
-    if (!refreshed.ok) return platformFailure(refreshed, meta);
-    const current = refreshed.attempt;
-    const patched = manifestMod.writeAttemptMeta(current, { directTurns: directTurns + 1 });
-    if (!patched.ok) return platformFailure(fromModuleFailure(patched, CODES.TXN_ABORTED), meta);
-
-    const revisionAfter = Number.isInteger(current.revision) ? current.revision : beforeRevision;
-    const treeDigestAfter = current.treeDigest;
-    const invalidated = [];
-    for (const entry of evidenceIndex(current).values()) {
-      if (entry.treeDigest !== treeDigestAfter && !invalidated.includes(entry.checkId)) {
-        invalidated.push(entry.checkId);
+    try {
+      // 1) 锁内重读磁盘：状态 / 取消 / 预算一律以最新落盘事实为准。
+      const fresh = resolveAttempt(payload);
+      if (!fresh.ok) return platformFailure(fresh, meta);
+      if (runCancelPending(fresh.runMeta)) {
+        return platformFailure(failure(CODES.CANCELLED, 'run 已取消，拒绝继续回合'), meta);
       }
-    }
-    invalidated.sort();
-    const invalidatedChecks = invalidated.slice(0, LIMITS_EXTRA.maxIssues);
+      const attempt = fresh.attempt;
+      const status = attemptStatusOf(attempt);
+      if (status !== ATTEMPT_STATUSES.OPEN) {
+        return platformFailure(failure(CODES.ATTEMPT_IMMUTABLE,
+          '该 attempt 已 ' + status + '，只读，不能再继续回合'), meta);
+      }
+      if (typeof payload.utterance !== 'string' || payload.utterance.trim() === ''
+        || payload.utterance.length > LIMITS_EXTRA.maxContinueTurnUtteranceChars) {
+        return platformFailure(failure(CODES.PAYLOAD_INVALID, 'utterance 必须是非空字符串且不超过 '
+          + LIMITS_EXTRA.maxContinueTurnUtteranceChars + ' 字'), meta);
+      }
+      // direct 通道没接线：先拒绝（不消耗预算、不写盘、不发请求）。
+      if (!directRuntime || typeof directRuntime.invoke !== 'function') {
+        return platformFailure(failure(CODES.RUNTIME_TOOL_MISSING, 'direct 通道不可用'), meta);
+      }
+      const budget = turnBudgetOf(attempt);
+      if (budget.turnLimitReached) {
+        return platformFailure(failure(CODES.TURN_LIMIT, '单个 attempt 最多 '
+          + LIMITS_EXTRA.maxDirectTurnsPerAttempt + ' 个 direct 回合（已留 ' + budget.directTurns
+          + ' 个，含失败/取消的预留）'), meta);
+      }
 
-    // 2) 证据失效标记（不是证据本身）：evaluateStaticGate 仍按 treeDigest 判 stale。
-    if (revisionAfter !== beforeRevision || treeDigestAfter !== beforeTreeDigest) {
-      const written = writeEvidenceFile(current, 'evidence-invalidated.json', {
-        reason: 'direct-turn-changed-candidate',
-        turnNumber,
-        revision: revisionAfter,
-        treeDigest: treeDigestAfter,
-        invalidatedChecks,
-        at: nowIso(),
+      const turnNumber = budget.directTurns + 1;
+      const beforeRevision = Number.isInteger(attempt.revision) ? attempt.revision : 1;
+      const beforeTreeDigest = attempt.treeDigest;
+      const built = buildRepairUtterance(attempt, turnNumber, payload.utterance);
+
+      // 2) F3：**调用前**原子预留并持久化。写盘失败 → 直接拒绝，绝不先调模型后记账。
+      const reserved = manifestMod.writeAttemptMeta(attempt, { directTurns: turnNumber });
+      if (!reserved.ok) return platformFailure(fromModuleFailure(reserved, CODES.TXN_ABORTED), meta);
+      attempt.meta = reserved.meta;
+      token.turnNumber = turnNumber;
+
+      emit({
+        projectId: attempt.projectId,
+        runId: attempt.runId,
+        turnId: attempt.turnId,
+        attemptId: attempt.attemptId,
+        phase: 'repair',
+        stage: 'repair',
+        status: 'running',
+        message: '第 ' + turnNumber + ' 个 direct 回合开始',
       });
-      if (!written.ok) return platformFailure(written, meta);
+
+      // 只走 utterance 通道：system prompt 与工具面由 runtime 自己装配，平台绝不传 messages。
+      const direct = await runDirectTurn(fresh, { request: { utterance: built.text }, token });
+      if (!direct || direct.ok !== true) {
+        return platformFailure(directFailureOf(direct), meta);
+      }
+
+      // 3) F1/F2：direct 返回后重读磁盘——取消 / 非 open 一律失败且**不写**任何东西。
+      const afterRun = readRun(attempt.projectId, attempt.runId);
+      if (!afterRun.ok) return platformFailure(afterRun, meta);
+      if (runCancelPending(afterRun.runMeta)) {
+        return platformFailure(failure(CODES.CANCELLED, 'direct 回合期间 run 已取消，本轮结果已丢弃'), meta);
+      }
+      const refreshed = resolveAttempt(payload);
+      if (!refreshed.ok) return platformFailure(refreshed, meta);
+      const current = refreshed.attempt;
+      const statusAfter = attemptStatusOf(current);
+      if (statusAfter !== ATTEMPT_STATUSES.OPEN) {
+        return platformFailure(failure(CODES.ATTEMPT_IMMUTABLE,
+          'direct 回合期间 attempt 已 ' + statusAfter + '，本轮结果不得写回'), meta);
+      }
+
+      const revisionAfter = Number.isInteger(current.revision) ? current.revision : beforeRevision;
+      const treeDigestAfter = current.treeDigest;
+      const invalidated = [];
+      for (const entry of evidenceIndex(current).values()) {
+        if (entry.treeDigest !== treeDigestAfter && !invalidated.includes(entry.checkId)) {
+          invalidated.push(entry.checkId);
+        }
+      }
+      invalidated.sort();
+      const invalidatedChecks = invalidated.slice(0, LIMITS_EXTRA.maxIssues);
+
+      // 4) 证据失效标记（不是证据本身）：evaluateStaticGate 仍按 treeDigest 判 stale。
+      if (revisionAfter !== beforeRevision || treeDigestAfter !== beforeTreeDigest) {
+        const written = writeEvidenceFile(current, 'evidence-invalidated.json', {
+          reason: 'direct-turn-changed-candidate',
+          turnNumber,
+          revision: revisionAfter,
+          treeDigest: treeDigestAfter,
+          invalidatedChecks,
+          at: nowIso(),
+        });
+        if (!written.ok) return platformFailure(written, meta);
+      }
+
+      const data = direct.data && typeof direct.data === 'object' ? direct.data : {};
+      const usage = {
+        calls: Number.isInteger(data.modelCalls) ? data.modelCalls : 1,
+        ms: Number.isInteger(data.latencyMs) ? Math.max(0, data.latencyMs) : Math.max(0, clock() - startedAt),
+      };
+      emit({
+        projectId: current.projectId,
+        runId: current.runId,
+        turnId: current.turnId,
+        attemptId: current.attemptId,
+        phase: 'repair',
+        stage: 'repair',
+        status: 'succeeded',
+        message: '第 ' + turnNumber + ' 个 direct 回合完成（revision ' + revisionAfter + '）',
+      });
+
+      return {
+        ok: true,
+        turnNumber,
+        attempt: { revision: revisionAfter, treeDigest: treeDigestAfter },
+        usage,
+        checksRerunRequired: true,
+        invalidatedChecks,
+        issues: [],
+        truncated: built.truncated,
+      };
+    } finally {
+      // 锁必须释放（包括所有失败/取消路径），否则该 attempt 会永久 AGENT_ATTEMPT_BUSY。
+      releaseDirectLock(runtime, token);
     }
-
-    const data = direct.data && typeof direct.data === 'object' ? direct.data : {};
-    const usage = {
-      calls: Number.isInteger(data.modelCalls) ? data.modelCalls : 1,
-      ms: Number.isInteger(data.latencyMs) ? Math.max(0, data.latencyMs) : Math.max(0, clock() - startedAt),
-    };
-    emit({
-      projectId: current.projectId,
-      runId: current.runId,
-      turnId: current.turnId,
-      attemptId: current.attemptId,
-      phase: 'repair',
-      stage: 'repair',
-      status: 'succeeded',
-      message: '第 ' + turnNumber + ' 个 direct 回合完成（revision ' + revisionAfter + '）',
-    });
-
-    return {
-      ok: true,
-      turnNumber,
-      attempt: { revision: revisionAfter, treeDigest: treeDigestAfter },
-      usage,
-      checksRerunRequired: true,
-      invalidatedChecks,
-      issues: [],
-      truncated: built.truncated,
-    };
   }
 
   /**
@@ -1678,8 +1768,67 @@ function createRunCoordinator(options) {
   }
 
   /**
+   * R01-F1/F2：**一次** direct 调用的唯一执行体（`invokeDirect` 与 `continueTurn` 共用）。
+   *
+   * 不做锁登记（由调用方在同步段持有 token）；只负责：
+   * 1) 计数 activeCalls（取消才能记成 requested）；
+   * 2) 调用 directRuntime；
+   * 3) **返回后**重读磁盘 run/attempt 做取消与生命周期复查：
+   *    - 期间被取消 → 丢弃结果，`AGENT_CANCELLED`（绝不把结果交回调用方去写元数据）；
+   *    - 期间 attempt 变为非 open（仅本轮回合自己 submit 的除外）→ `AGENT_ATTEMPT_IMMUTABLE`；
+   *    - run 已消失 → 原样返回 run 级失败。
+   */
+  async function runDirectTurn(resolved, options) {
+    const opts = options || {};
+    const attempt = resolved.attempt;
+    const runtime = runtimeOf(attempt.projectId, attempt.runId);
+    runtime.activeCalls += 1;
+    let result;
+    try {
+      result = await directRuntime.invoke({
+        context: {
+          projectId: attempt.projectId,
+          runId: attempt.runId,
+          turnId: attempt.turnId,
+          attemptId: attempt.attemptId,
+          subject: subjectOf(attempt.attemptId),
+        },
+        request: opts.request,
+      });
+      if (!result || typeof result !== 'object') result = success(null);
+    } catch (error) {
+      result = failure(CODES.TXN_ABORTED, (error && error.message) || 'direct 调用失败');
+    } finally {
+      runtime.activeCalls -= 1;
+      settleCancellation(attempt.projectId, attempt.runId);
+    }
+
+    // F1：每个在途 direct 结果都做取消复查（迟到结果不得绕过门控）。
+    const freshRun = readRun(attempt.projectId, attempt.runId);
+    if (!freshRun.ok) return fromModuleFailure(freshRun, CODES.RUN_NOT_FOUND);
+    if (runCancelPending(freshRun.runMeta)) {
+      return failure(CODES.CANCELLED, 'direct 回合期间 run 已取消，本轮结果已丢弃');
+    }
+    // F2：direct 返回后重读磁盘 attempt；非 open 一律失败（本轮回合自己 submit 的除外）。
+    const freshAttempt = resolveAttempt({
+      projectId: attempt.projectId,
+      runId: attempt.runId,
+      turnId: attempt.turnId,
+      attemptId: attempt.attemptId,
+    });
+    if (!freshAttempt.ok) return freshAttempt;
+    const statusAfter = attemptStatusOf(freshAttempt.attempt);
+    if (statusAfter !== ATTEMPT_STATUSES.OPEN && !(opts.token && opts.token.selfSubmitted === true)) {
+      return failure(CODES.ATTEMPT_IMMUTABLE,
+        'direct 回合期间 attempt 已 ' + statusAfter + '，本轮结果不得写回');
+    }
+    return result;
+  }
+
+  /**
    * direct 模型调用唯一入口（E0-R1 接线用；内部方法，不属于 §14.2 冻结 8 签名）。
-   * 取消后不发起调用；在途期间取消 → 结果丢弃并返回 AGENT_CANCELLED。
+   * 取消后不发起调用；在途期间取消 → 结果丢弃并返回 AGENT_CANCELLED；
+   * 同一 attempt 已有 direct 在途 → AGENT_ATTEMPT_BUSY（不会并行第二个）。
    */
   async function invokeDirect(input) {
     const payload = isPlainObject(input) ? input : {};
@@ -1691,24 +1840,15 @@ function createRunCoordinator(options) {
     if (runCancelPending(resolved.runMeta)) return failure(CODES.CANCELLED, 'run 已取消');
 
     const runtime = runtimeOf(resolved.attempt.projectId, resolved.attempt.runId);
-    runtime.activeCalls += 1;
+    const token = acquireDirectLock(runtime, resolved.attempt.attemptId);
+    if (!token) {
+      return failure(CODES.ATTEMPT_BUSY,
+        '该 attempt 已有 direct 回合在途（同一 attempt 同时最多一个），拒绝并发调用');
+    }
     try {
-      const result = await directRuntime.invoke({
-        context: {
-          projectId: resolved.attempt.projectId,
-          runId: resolved.attempt.runId,
-          turnId: resolved.attempt.turnId,
-          attemptId: resolved.attempt.attemptId,
-          subject: subjectOf(resolved.attempt.attemptId),
-        },
-        request: payload.request,
-      });
-      return result && typeof result === 'object' ? result : success(null);
-    } catch (error) {
-      return failure(CODES.TXN_ABORTED, (error && error.message) || 'direct 调用失败');
+      return await runDirectTurn(resolved, { request: payload.request, token });
     } finally {
-      runtime.activeCalls -= 1;
-      settleCancellation(resolved.attempt.projectId, resolved.attempt.runId);
+      releaseDirectLock(runtime, token);
     }
   }
 
@@ -2346,14 +2486,16 @@ function createRunCoordinator(options) {
           result = toolReadVerification(resolved, args);
           break;
         case 'submit_candidate':
-          result = submitAttempt({
+          // 这是 direct 回合内部的顺序步骤（模型自己的工具链），不是渲染层并发提交，
+          // 因此显式允许通过（F2 冻结的是外部 submit 与在途 direct 并发的情形）。
+          result = submitAttemptInternal({
             projectId: attempt.projectId,
             runId: attempt.runId,
             turnId: attempt.turnId,
             attemptId: attempt.attemptId,
             targetPage: args.targetPage,
             summary: args.summary,
-          });
+          }, { fromDirectTurn: true });
           break;
         default:
           result = failure(CODES.TOOL_NOT_ALLOWED, '未知工具：' + String(tool));
@@ -2395,11 +2537,24 @@ function createRunCoordinator(options) {
   /* submitAttempt / adoptAttempt                                      */
   /* ---------------------------------------------------------------- */
 
-  function submitAttempt(input) {
+  /**
+   * R01-F2：submit 的唯一实现。
+   * - `options.fromDirectTurn === true` 只由 direct 回合**自己的**模型工具链
+   *   （`invokeTool({ tool: 'submit_candidate' })`）传入：那是回合内部顺序执行的一步，不是并发；
+   * - 渲染层/平台发起的 submit 走公开 `submitAttempt`：direct 在途时一律 AGENT_ATTEMPT_BUSY，
+   *   既不写元数据也不推进状态。
+   */
+  function submitAttemptInternal(input, options) {
     const payload = isPlainObject(input) ? input : {};
     const resolved = resolveAttempt(payload);
     if (!resolved.ok) return resolved;
     const attempt = resolved.attempt;
+    const runtime = runtimeOf(attempt.projectId, attempt.runId);
+    const lock = directLockFor(runtime, attempt.attemptId);
+    if (lock && !(options && options.fromDirectTurn === true)) {
+      return failure(CODES.ATTEMPT_BUSY,
+        '该 attempt 有 direct 回合在途，提交已冻结（等回合结束后再提交）');
+    }
     if (runCancelPending(resolved.runMeta)) return failure(CODES.CANCELLED, 'run 已取消，不能提交');
 
     const status = attemptStatusOf(attempt);
@@ -2465,6 +2620,8 @@ function createRunCoordinator(options) {
     if (!written.ok) return written;
 
     writeRun(resolved.ws, attempt.runId, { state: RUN_STATES.SUBMITTED });
+    // F2：若是 direct 回合自己提交的，记在 token 上——回合返回后的生命周期复查据此放行本轮。
+    if (lock) lock.selfSubmitted = true;
     emit({
       projectId: attempt.projectId,
       runId: attempt.runId,
@@ -2491,11 +2648,21 @@ function createRunCoordinator(options) {
     };
   }
 
+  /** 公开入口（渲染层/平台）：direct 在途时 AGENT_ATTEMPT_BUSY，见 submitAttemptInternal。 */
+  function submitAttempt(input) {
+    return submitAttemptInternal(input, null);
+  }
+
   function adoptAttempt(input) {
     const payload = isPlainObject(input) ? input : {};
     const resolved = resolveAttempt(payload);
     if (!resolved.ok) return resolved;
     const attempt = resolved.attempt;
+    // R01-F2：采用与 direct 回合并发会破坏“先检查后采用”的因果顺序，在途时一律冻结。
+    if (directLockFor(runtimeOf(attempt.projectId, attempt.runId), attempt.attemptId)) {
+      return failure(CODES.ATTEMPT_BUSY,
+        '该 attempt 有 direct 回合在途，采用已冻结（等回合结束后再采用）');
+    }
     const status = attemptStatusOf(attempt);
     // rev15 §14.12-Q1：attempt.state ≠ submitted（从未提交 / 已取消 / 已被取代 / 已采用）
     // 一律 AGENT_ADOPTION_FAILED + issue code NOT_SUBMITTED，不与 EVIDENCE_STALE / PARTIAL_CONFIRM_REQUIRED 顶替。

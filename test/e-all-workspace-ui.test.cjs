@@ -1,0 +1,1088 @@
+'use strict';
+
+/**
+ * E1-C（T3）工作区 UI 定向测试。
+ *
+ * 三层证据：
+ * 1. **状态机**：`src/hooks/workspaceAgentRun.mjs` 用注入的 fake facade 真跑，
+ *    断言调用参数（payload 键集合）、envelope 归一、错误态、请求防串（runId/attemptId/revision）；
+ * 2. **渲染**：`src/components/agent/workspace/WorkspaceView.jsx` 经 esbuild 打成 CJS 后用
+ *    `react-dom/server.renderToStaticMarkup` 真渲染，断言可见状态（BLOCKED/NOT_RUN/MISSING/stale/
+ *    取消/桥缺失/partial 二次确认/截断提示/未知阶段）与可访问性（aria 名称、id 同屏唯一）；
+ * 3. **静态边界**：组件层不得直连 IPC/window/Node；每个 .jsx 必须能过 JSX 编译（与 vite 同一 esbuild）。
+ *
+ * 只测产品公开面，不 mock 成功：所有 `ok:false` envelope 都必须落成显式错误态。
+ */
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createRequire } = require('node:module');
+const { pathToFileURL } = require('node:url');
+const esbuild = require('esbuild');
+
+const REPO = path.resolve(__dirname, '..');
+const WS_DIR = path.join(REPO, 'src', 'components', 'agent', 'workspace');
+const HOOKS_DIR = path.join(REPO, 'src', 'hooks');
+const MODEL_FILE = path.join(WS_DIR, 'workspaceModel.mjs');
+const CONTROLLER_FILE = path.join(HOOKS_DIR, 'workspaceAgentRun.mjs');
+const VIEW_FILE = path.join(WS_DIR, 'WorkspaceView.jsx');
+
+const REACT_REQUIRE = createRequire(path.join(REPO, 'package.json'));
+
+let cachedModules = null;
+async function loadModules() {
+  if (cachedModules) return cachedModules;
+  const model = await import(pathToFileURL(MODEL_FILE).href);
+  const controller = await import(pathToFileURL(CONTROLLER_FILE).href);
+  cachedModules = { model, controller };
+  return cachedModules;
+}
+
+let cachedView = null;
+function loadView() {
+  if (cachedView) return cachedView;
+  const built = esbuild.buildSync({
+    entryPoints: [VIEW_FILE],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+    target: 'node18',
+    jsx: 'automatic',
+    external: ['react', 'react-dom', 'react/jsx-runtime'],
+    loader: { '.css': 'empty' },
+    logLevel: 'silent',
+  });
+  const code = built.outputFiles[0].text;
+  const mod = { exports: {} };
+  const run = new Function('require', 'module', 'exports', '__filename', '__dirname', code);
+  run(REACT_REQUIRE, mod, mod.exports, path.join(WS_DIR, 'WorkspaceView.bundle.cjs'), WS_DIR);
+  cachedView = mod.exports.default || mod.exports;
+  return cachedView;
+}
+
+function renderView(props) {
+  const React = REACT_REQUIRE('react');
+  const { renderToStaticMarkup } = REACT_REQUIRE('react-dom/server');
+  const View = loadView();
+  return renderToStaticMarkup(React.createElement(View, props));
+}
+
+let cachedPanel = null;
+function loadPanel() {
+  if (cachedPanel) return cachedPanel;
+  const built = esbuild.buildSync({
+    entryPoints: [path.join(WS_DIR, 'WorkspacePanel.jsx')],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+    target: 'node18',
+    jsx: 'automatic',
+    external: ['react', 'react-dom', 'react/jsx-runtime'],
+    loader: { '.css': 'empty' },
+    logLevel: 'silent',
+  });
+  const code = built.outputFiles[0].text;
+  const mod = { exports: {} };
+  const run = new Function('require', 'module', 'exports', '__filename', '__dirname', code);
+  run(REACT_REQUIRE, mod, mod.exports, path.join(WS_DIR, 'WorkspacePanel.bundle.cjs'), WS_DIR);
+  cachedPanel = mod.exports.default || mod.exports;
+  return cachedPanel;
+}
+
+function renderPanel(props) {
+  const React = REACT_REQUIRE('react');
+  const { renderToStaticMarkup } = REACT_REQUIRE('react-dom/server');
+  const Panel = loadPanel();
+  return renderToStaticMarkup(React.createElement(Panel, props));
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const FACADE_METHODS = Object.freeze([
+  'runTurn', 'continueTurn', 'getAttempt', 'getCandidateView', 'getContext',
+  'submitCandidate', 'adoptAttempt', 'versions', 'undo', 'redo', 'reopen',
+  'readVerification', 'cancelRun',
+]);
+
+/** 注入式 fake facade：记录每次调用的 payload，允许按方法覆盖返回。 */
+function createFakeFacade(handlers = {}) {
+  const calls = [];
+  const listeners = new Set();
+  const bridge = {
+    bridgeAvailable: true,
+    onProgress(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    emitProgress(event) {
+      for (const listener of Array.from(listeners)) listener(event);
+    },
+    listenerCount() {
+      return listeners.size;
+    },
+  };
+  for (const method of FACADE_METHODS) {
+    bridge[method] = async (payload) => {
+      calls.push({ method, payload });
+      const handler = handlers[method];
+      if (typeof handler === 'function') return handler(payload, calls);
+      return { ok: true, data: {}, issues: [], meta: {} };
+    };
+  }
+  return { bridge, calls };
+}
+
+function findCall(calls, method) {
+  return calls.filter((call) => call.method === method);
+}
+
+function candidateData(overrides = {}) {
+  return {
+    projectId: 'proj-1',
+    runId: 'frun-1',
+    turnId: 'turn-1',
+    attemptId: 'attempt-1',
+    status: 'open',
+    revision: 1,
+    treeDigest: 'sha256:0123456789abcdef0123456789abcdef',
+    baseVersionId: 'ver-1',
+    baseTreeDigest: 'sha256:aaaa',
+    targetPage: 'menu',
+    files: [{ path: 'pages/menu/index.wxml', status: 'modified', addedLines: 12, removedLines: 3 }],
+    filesTruncated: false,
+    filesTruncatedCount: 0,
+    checks: [
+      { checkId: 'source.check', status: 'PASS', stale: false, at: '2026-11-26T00:00:00.000Z' },
+      { checkId: 'composer.dry-run', status: 'PASS', stale: false, at: '2026-11-26T00:00:01.000Z' },
+      { checkId: 'mini.check', status: 'PASS', stale: false, at: '2026-11-26T00:00:02.000Z' },
+      { checkId: 'output.consistency', status: 'PASS', stale: false, at: '2026-11-26T00:00:03.000Z' },
+    ],
+    issues: [],
+    submission: null,
+    partial: false,
+    adopted: null,
+    canAdopt: false,
+    blockReasons: [{ code: 'AGENT_ADOPTION_FAILED', message: '只有已提交（submitted）的候选才能采用（当前 open）' }],
+    updatedAt: '2026-11-26T00:00:04.000Z',
+    ...overrides,
+  };
+}
+
+function runTurnData(overrides = {}) {
+  return {
+    runId: 'frun-1',
+    turnId: 'turn-1',
+    attemptId: 'attempt-1',
+    baseVersionId: 'ver-1',
+    baseTreeDigest: 'sha256:aaaa',
+    revision: 1,
+    targetPage: 'menu',
+    operation: 'edit-source',
+    subject: 'attempt-1',
+    attempt: { status: 'open', revision: 1 },
+    ...overrides,
+  };
+}
+
+function turnBudgetData(overrides = {}) {
+  return {
+    directTurns: 1,
+    maxDirectTurns: 2,
+    remainingTurns: 1,
+    turnLimitReached: false,
+    inFlight: false,
+    reservedBeforeCall: true,
+    ...overrides,
+  };
+}
+
+/** 一条最小但真实的“运行成功 + 候选视图”链，供各用例复用。 */
+async function startedController(controllerModule, extraHandlers = {}) {
+  const { bridge, calls } = createFakeFacade({
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    getAttempt: () => ({ ok: true, data: { turnBudget: turnBudgetData() } }),
+    getCandidateView: () => ({ ok: true, data: candidateData() }),
+    ...extraHandlers,
+  });
+  const controller = controllerModule.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  controller.actions.setUtterance('把菜单页顶部换成大图');
+  await controller.actions.run();
+  return { controller, bridge, calls };
+}
+
+/* ------------------------------------------------------------------ */
+/* 1. 模型口径（纯函数）                                              */
+/* ------------------------------------------------------------------ */
+
+test('本轮页面策略：只有 menu 可选，其余 7 页禁用并带原因', async () => {
+  const { model } = await loadModules();
+  const pages = model.normalizeERoundTargetPages([]);
+  assert.equal(pages.pages.length, 8);
+  const enabled = pages.pages.filter((page) => page.enabled).map((page) => page.id);
+  assert.deepEqual(enabled, ['menu']);
+  for (const page of pages.pages) {
+    if (page.id === 'menu') continue;
+    assert.equal(page.enabled, false);
+    assert.match(page.reason, /本轮（E1）只开放菜单页/);
+  }
+  const blocked = model.pickERoundTargetPage(pages, 'checkout');
+  assert.equal(blocked.ok, false);
+  assert.equal(blocked.code, 'AGENT_TARGET_PAGE_UNSUPPORTED');
+});
+
+test('平台事实说 menu 不可用时，菜单页也不放开（不替平台盖章）', async () => {
+  const { model } = await loadModules();
+  const pages = model.normalizeERoundTargetPages([
+    { id: 'menu', enabled: false, reasons: ['page-contract 未派生 menu'] },
+  ]);
+  const menu = pages.pages.find((page) => page.id === 'menu');
+  assert.equal(menu.enabled, false);
+  assert.match(menu.reason, /page-contract 未派生 menu/);
+  assert.equal(pages.factsLoaded, true);
+});
+
+test('错误码 → UI 状态一一映射（BLOCKED / NOT_RUN / MISSING / STALE / 取消 / 桥缺失）', async () => {
+  const { model } = await loadModules();
+  const cases = [
+    ['AGENT_RUNTIME_TOOL_MISSING', 'bridge-missing'],
+    ['UI_NOT_RUN', 'not-run'],
+    ['AGENT_VERIFICATION_MISSING', 'missing'],
+    ['AGENT_EVIDENCE_STALE', 'stale'],
+    ['UI_EXPORT_STALE', 'stale'],
+    ['AGENT_STATIC_GATE_FAILED', 'blocked'],
+    ['UI_PARTIAL_CONFIRM_REQUIRED', 'blocked'],
+    ['UI_CONSENT_REQUIRED', 'blocked'],
+    ['AGENT_CANCELLED', 'cancelled'],
+    ['AGENT_ATTEMPT_BUSY', 'busy'],
+    ['AGENT_TURN_LIMIT', 'limit'],
+    ['AGENT_TIMEOUT', 'timeout'],
+    ['AGENT_PAYLOAD_INVALID', 'failed'],
+    ['SOMETHING_UNKNOWN', 'failed'],
+  ];
+  for (const [code, kind] of cases) {
+    const described = model.describeFailure({ code, message: 'x' });
+    assert.equal(described.code, code);
+    assert.equal(described.kind, kind, `${code} 应映射为 ${kind}`);
+    assert.ok(described.label.length > 0);
+    assert.ok(described.hint.length > 0);
+  }
+});
+
+test('候选视图归一：截断显式、四态保真、未知态降级但仍保留原值', async () => {
+  const { model } = await loadModules();
+  const candidate = model.normalizeCandidateView(candidateData({
+    revision: 7,
+    filesTruncated: true,
+    filesTruncatedCount: 3,
+    checks: [
+      { checkId: 'source.check', status: 'PASS', stale: false, at: null },
+      { checkId: 'composer.dry-run', status: 'FAIL', stale: true, at: null },
+      { checkId: 'mini.check', status: 'BLOCKED', stale: false, at: null },
+      { checkId: 'output.consistency', status: 'weird', stale: false, at: null },
+    ],
+    issues: [{ checkId: 'source.check', code: 'SRC_MISSING_TAG', severity: 'high', file: 'pages/menu/index.wxml', line: 42, message: '缺少 button 标签' }],
+  }));
+  assert.equal(candidate.revision, 7);
+  assert.equal(candidate.filesTruncated, true);
+  assert.equal(candidate.filesTruncatedCount, 3);
+  assert.match(candidate.filesTruncatedText, /另有 3 个文件未列出/);
+  assert.deepEqual(candidate.checks.map((check) => check.status), ['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']);
+  assert.equal(candidate.checks[3].statusUnknown, true);
+  assert.equal(candidate.checks[3].rawStatus, 'weird');
+  assert.match(candidate.checks[3].statusLabel, /未运行（原始值未被四态口径接受：weird）/);
+  assert.deepEqual(candidate.staleCheckIds, ['composer.dry-run']);
+  assert.equal(candidate.issues[0].locationText, 'pages/menu/index.wxml:42');
+  assert.match(candidate.files[0].deltaText, /\+12 \/ -3/);
+});
+
+test('请求防串判定：序号过期 / run 不匹配 / attempt 不匹配 / revision 回退都拒收', async () => {
+  const { model } = await loadModules();
+  const current = { projectId: 'proj-1', runId: 'frun-1', turnId: 'turn-1', attemptId: 'attempt-1' };
+  const applied = { runId: 'frun-1', attemptId: 'attempt-1', revision: 5 };
+  assert.equal(model.evaluateCandidateAcceptance({ seq: 2, latestSeq: 3, current, incoming: { runId: 'frun-1', attemptId: 'attempt-1', revision: 9 }, applied }).reason, 'superseded');
+  assert.equal(model.evaluateCandidateAcceptance({ seq: 3, latestSeq: 3, current, incoming: { runId: 'frun-2', attemptId: 'attempt-1', revision: 9 }, applied }).reason, 'run-mismatch');
+  assert.equal(model.evaluateCandidateAcceptance({ seq: 3, latestSeq: 3, current, incoming: { runId: 'frun-1', attemptId: 'attempt-2', revision: 9 }, applied }).reason, 'attempt-mismatch');
+  assert.equal(model.evaluateCandidateAcceptance({ seq: 3, latestSeq: 3, current, incoming: { runId: 'frun-1', attemptId: 'attempt-1', revision: 4 }, applied }).reason, 'revision-regression');
+  assert.equal(model.evaluateCandidateAcceptance({ seq: 3, latestSeq: 3, current, incoming: { runId: 'frun-1', attemptId: 'attempt-1', revision: 6 }, applied }).accepted, true);
+  assert.match(model.selectCandidateRejectionText('revision-regression'), /旧 revision 不得覆盖新候选/);
+});
+
+test('进度：未知 stage 保留一步并显示「未知阶段」，不静默丢弃', async () => {
+  const { model } = await loadModules();
+  const steps = model.appendWorkspaceProgress([], { stage: 'edit', status: 'running', message: '' });
+  const appended = model.appendWorkspaceProgress(steps, { stage: 'made-up-stage', status: 'running', message: '' });
+  assert.equal(appended.length, 2);
+  assert.equal(appended[1].knownStage, false);
+  assert.match(appended[1].stageLabel, /^未知阶段（made-up-stage）/);
+  assert.equal(model.isKnownWorkspaceStage('made-up-stage'), false);
+});
+
+test('回合预算只读口径：inFlight / turnLimitReached 直接决定能否继续', async () => {
+  const { model } = await loadModules();
+  const unknown = model.normalizeTurnBudget(null);
+  assert.equal(unknown.known, false);
+  assert.match(unknown.text, /回合预算未知/);
+  const busy = model.normalizeTurnBudget(turnBudgetData({ inFlight: true }));
+  assert.equal(busy.canContinue, false);
+  assert.equal(busy.canSubmitOrAdopt, false);
+  const exhausted = model.normalizeTurnBudget(turnBudgetData({ directTurns: 3, remainingTurns: 0, turnLimitReached: true }));
+  assert.equal(exhausted.canContinue, false);
+  assert.equal(exhausted.canSubmitOrAdopt, true);
+  assert.match(exhausted.text, /额度已用尽/);
+});
+
+/* ------------------------------------------------------------------ */
+/* 2. 状态机（注入 fake facade，真跑）                                */
+/* ------------------------------------------------------------------ */
+
+test('桥缺失：不调 facade，显示 AGENT_RUNTIME_TOOL_MISSING，运行被拒', async () => {
+  const { controller } = await loadModules();
+  const run = controller.createWorkspaceAgentRun({ facade: null, projectId: 'proj-1' });
+  assert.equal(run.getState().bridge.available, false);
+  run.actions.setUtterance('把菜单页顶部换成大图');
+  const envelope = await run.actions.run();
+  assert.equal(envelope, null);
+  assert.equal(run.getState().error.code, 'AGENT_RUNTIME_TOOL_MISSING');
+  assert.equal(run.getState().error.kind, 'bridge-missing');
+  assert.equal(run.getState().run, null);
+});
+
+test('consent 未勾选：runTurn 一次都不发（参考图选了也不许发图给模型）', async () => {
+  const { controller } = await loadModules();
+  const { bridge, calls } = createFakeFacade();
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  run.actions.setUtterance('把菜单页顶部换成大图');
+  run.actions.selectReferenceImage({ name: 'ref.png', bytes: 2048, mime: 'image/png' });
+  assert.equal(run.getState().consent.required, true);
+  await run.actions.run();
+  assert.equal(findCall(calls, 'runTurn').length, 0);
+  assert.equal(run.getState().error.code, 'UI_CONSENT_REQUIRED');
+  assert.equal(run.getState().error.kind, 'blocked');
+});
+
+test('运行成功：runTurn 只发 4 个键、候选视图只发 4 个 id，envelope 正确归一', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, calls } = await startedController(controller);
+  run.actions.selectReferenceImage({ name: 'ref.png', bytes: 2048, mime: 'image/png', assetId: 'a_0123456789abcdef' });
+  run.actions.setConsent(true);
+  await run.actions.run();
+
+  const runCalls = findCall(calls, 'runTurn');
+  assert.equal(runCalls.length, 2);
+  const last = runCalls[runCalls.length - 1].payload;
+  assert.deepEqual(Object.keys(last).sort(), ['imageAssetIds', 'projectId', 'targetPage', 'utterance']);
+  assert.deepEqual(last, {
+    projectId: 'proj-1',
+    targetPage: 'menu',
+    utterance: '把菜单页顶部换成大图',
+    imageAssetIds: ['a_0123456789abcdef'],
+  });
+
+  const viewCalls = findCall(calls, 'getCandidateView');
+  assert.ok(viewCalls.length >= 1);
+  assert.deepEqual(Object.keys(viewCalls[0].payload).sort(), ['attemptId', 'projectId', 'runId', 'turnId']);
+  assert.deepEqual(viewCalls[0].payload, { projectId: 'proj-1', runId: 'frun-1', turnId: 'turn-1', attemptId: 'attempt-1' });
+
+  const state = run.getState();
+  assert.equal(state.run.state, 'succeeded');
+  assert.equal(state.run.runId, 'frun-1');
+  assert.equal(state.candidate.revision, 1);
+  assert.equal(state.candidateStatus, 'READY');
+  assert.equal(state.turnBudget.known, true);
+  assert.equal(state.error, null);
+});
+
+test('失败保留输入：AGENT_CANCELLED 落成“已取消”，设想/参考图/consent 都还在', async () => {
+  const { controller } = await loadModules();
+  const { bridge, calls } = createFakeFacade({
+    runTurn: () => ({ ok: false, code: 'AGENT_CANCELLED', message: '请求已取消', data: null }),
+  });
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  run.actions.setUtterance('把菜单页顶部换成大图');
+  run.actions.selectReferenceImage({ name: 'ref.png', bytes: 2048, mime: 'image/png', assetId: 'a_0123456789abcdef' });
+  run.actions.setConsent(true);
+  await run.actions.run();
+
+  const state = run.getState();
+  assert.equal(findCall(calls, 'getCandidateView').length, 0);
+  assert.equal(state.run.state, 'cancelled');
+  assert.equal(state.error.code, 'AGENT_CANCELLED');
+  assert.equal(state.error.kind, 'cancelled');
+  assert.equal(state.utterance, '把菜单页顶部换成大图');
+  assert.equal(state.image.assetId, 'a_0123456789abcdef');
+  assert.equal(state.consent.granted, true);
+  assert.equal(state.errorHistory.length, 1);
+});
+
+test('参考图超限/类型不符：图片 BLOCKED，运行被拦且保留旧设想', async () => {
+  const { controller } = await loadModules();
+  const { bridge, calls } = createFakeFacade();
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  run.actions.setUtterance('把菜单页顶部换成大图');
+  run.actions.selectReferenceImage({ name: 'big.png', bytes: 5 * 1024 * 1024, mime: 'image/png' });
+  run.actions.setConsent(true);
+  assert.equal(run.getState().image.state, 'BLOCKED');
+  await run.actions.run();
+  assert.equal(findCall(calls, 'runTurn').length, 0);
+  assert.equal(run.getState().error.code, 'AGENT_IMAGE_INVALID');
+  assert.equal(run.getState().utterance, '把菜单页顶部换成大图');
+
+  run.actions.selectReferenceImage({ name: 'anim.gif', bytes: 1000, mime: 'image/gif' });
+  assert.equal(run.getState().image.state, 'BLOCKED');
+  assert.match(run.getState().image.reason, /只接受 image\/png\/image\/jpeg\/image\/webp/);
+});
+
+test('请求防串：后发起的候选请求胜出，先前的旧响应不覆盖新候选', async () => {
+  const { controller } = await loadModules();
+  const first = deferred();
+  const second = deferred();
+  let served = 0;
+  const { controller: run } = await startedController(controller, {
+    getCandidateView: () => {
+      served += 1;
+      if (served === 1) return { ok: true, data: candidateData({ revision: 1 }) };
+      if (served === 2) return first.promise;
+      return second.promise;
+    },
+  });
+
+  const pendingOld = run.actions.refreshCandidate();
+  const pendingNew = run.actions.refreshCandidate();
+  second.resolve({ ok: true, data: candidateData({ revision: 5, treeDigest: 'sha256:newtree' }) });
+  await pendingNew;
+  assert.equal(run.getState().candidate.revision, 5);
+
+  first.resolve({ ok: true, data: candidateData({ revision: 4, treeDigest: 'sha256:oldtree' }) });
+  await pendingOld;
+
+  const state = run.getState();
+  assert.equal(state.candidate.revision, 5);
+  assert.equal(state.candidate.treeDigest, 'sha256:newtree');
+  assert.equal(state.candidateGuards.lastRejectedReason, 'superseded');
+  assert.equal(state.candidateGuards.rejectedCount, 1);
+  assert.ok(state.notices.some((notice) => notice.kind === 'stale-response'));
+});
+
+test('请求防串：不属于当前 run 的候选响应被丢弃（不覆盖新候选）', async () => {
+  const { controller } = await loadModules();
+  let served = 0;
+  const { controller: run } = await startedController(controller, {
+    getCandidateView: () => {
+      served += 1;
+      if (served === 1) return { ok: true, data: candidateData({ revision: 2 }) };
+      return { ok: true, data: candidateData({ runId: 'frun-old', revision: 9 }) };
+    },
+  });
+  await run.actions.refreshCandidate();
+  const state = run.getState();
+  assert.equal(state.candidate.revision, 2);
+  assert.equal(state.candidate.runId, 'frun-1');
+  assert.equal(state.candidateGuards.lastRejectedReason, 'run-mismatch');
+});
+
+test('submit → partial 二次确认 → adopt：未确认不发 adoptAttempt，确认后带 partialConfirmed', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, calls } = await startedController(controller, {
+    getCandidateView: () => ({
+      ok: true,
+      data: candidateData({
+        status: 'submitted',
+        partial: true,
+        canAdopt: true,
+        blockReasons: [],
+        submission: { candidateId: 'cand-1', revision: 1, treeDigest: 'sha256:0123456789abcdef0123456789abcdef', partial: true, at: '2026-11-26T00:00:09.000Z' },
+        checks: [
+          { checkId: 'source.check', status: 'PASS', stale: false, at: null },
+          { checkId: 'composer.dry-run', status: 'PASS', stale: false, at: null },
+          { checkId: 'mini.check', status: 'BLOCKED', stale: false, at: null },
+          { checkId: 'output.consistency', status: 'NOT_RUN', stale: false, at: null },
+        ],
+      }),
+    }),
+    submitCandidate: () => ({
+      ok: true,
+      data: {
+        candidateId: 'cand-1',
+        revision: 1,
+        treeDigest: 'sha256:0123456789abcdef0123456789abcdef',
+        exportRelative: 'export/',
+        exportTreeDigest: 'sha256:exporttree',
+        targetPage: 'menu',
+        status: 'submitted',
+        partial: true,
+      },
+    }),
+    adoptAttempt: () => ({
+      ok: true,
+      data: {
+        currentVersionId: 'ver-2',
+        previousVersionId: 'ver-1',
+        adoptedVersionId: 'ver-2',
+        treeDigest: 'sha256:0123456789abcdef0123456789abcdef',
+        targetPage: 'menu',
+      },
+    }),
+  });
+
+  await run.actions.submit();
+  let state = run.getState();
+  assert.equal(state.submit.status, 'SUBMITTED');
+  assert.equal(state.partialConfirm.required, true);
+  assert.equal(state.partialConfirm.confirmed, false);
+  const submitPayload = findCall(calls, 'submitCandidate')[0].payload;
+  assert.deepEqual(Object.keys(submitPayload).sort(), ['attemptId', 'projectId', 'runId', 'targetPage', 'turnId']);
+
+  await run.actions.adopt();
+  state = run.getState();
+  assert.equal(findCall(calls, 'adoptAttempt').length, 0);
+  assert.equal(state.error.code, 'UI_PARTIAL_CONFIRM_REQUIRED');
+  assert.equal(state.error.kind, 'blocked');
+
+  run.actions.confirmPartial(true);
+  await run.actions.adopt();
+  state = run.getState();
+  const adoptCalls = findCall(calls, 'adoptAttempt');
+  assert.equal(adoptCalls.length, 1);
+  assert.equal(adoptCalls[0].payload.partialConfirmed, true);
+  assert.equal(state.adopt.status, 'ADOPTED');
+  assert.equal(state.adopt.data.currentVersionId, 'ver-2');
+});
+
+test('inFlight=true 时提交/采用/继续回合都不发请求（AGENT_ATTEMPT_BUSY）', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, calls } = await startedController(controller, {
+    getAttempt: () => ({ ok: true, data: { turnBudget: turnBudgetData({ inFlight: true }) } }),
+  });
+  assert.equal(run.getState().turnBudget.inFlight, true);
+
+  await run.actions.submit();
+  assert.equal(run.getState().error.code, 'AGENT_ATTEMPT_BUSY');
+  assert.equal(findCall(calls, 'submitCandidate').length, 0);
+
+  await run.actions.adopt();
+  assert.equal(findCall(calls, 'adoptAttempt').length, 0);
+
+  await run.actions.continueTurn('再修一次');
+  assert.equal(findCall(calls, 'continueTurn').length, 0);
+  assert.equal(run.getState().error.code, 'AGENT_ATTEMPT_BUSY');
+});
+
+test('回合额度用尽：continueTurn 不发请求（AGENT_TURN_LIMIT），继续按钮禁用', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, calls } = await startedController(controller, {
+    getAttempt: () => ({ ok: true, data: { turnBudget: turnBudgetData({ directTurns: 2, remainingTurns: 0, turnLimitReached: true }) } }),
+  });
+  await run.actions.continueTurn('再修一次');
+  assert.equal(findCall(calls, 'continueTurn').length, 0);
+  assert.equal(run.getState().error.code, 'AGENT_TURN_LIMIT');
+  assert.equal(run.getState().turnBudget.turnLimitReached, true);
+});
+
+test('continueTurn 成功：payload 只有 5 个键，记录修复前后 revision/treeDigest', async () => {
+  const { controller } = await loadModules();
+  let viewServed = 0;
+  const { controller: run, calls } = await startedController(controller, {
+    continueTurn: () => ({
+      ok: true,
+      data: {
+        turnNumber: 2,
+        attempt: { revision: 4, treeDigest: 'sha256:aftercontinue' },
+        usage: { calls: 3, ms: 1200 },
+        checksRerunRequired: true,
+        invalidatedChecks: ['mini.check'],
+      },
+    }),
+    getCandidateView: () => {
+      viewServed += 1;
+      return { ok: true, data: candidateData({ revision: viewServed === 1 ? 1 : 4, treeDigest: 'sha256:aftercontinue' }) };
+    },
+  });
+  await run.actions.continueTurn('按 mini.check 失败项继续修');
+  const state = run.getState();
+  const payload = findCall(calls, 'continueTurn')[0].payload;
+  assert.deepEqual(Object.keys(payload).sort(), ['attemptId', 'projectId', 'runId', 'turnId', 'utterance']);
+  assert.equal(payload.utterance, '按 mini.check 失败项继续修');
+  assert.equal(state.turns.length, 1);
+  assert.equal(state.turns[0].before.revision, 1);
+  assert.equal(state.turns[0].after.revision, 4);
+  assert.equal(state.candidate.revision, 4);
+  assert.ok(state.notices.some((notice) => notice.kind === 'continue-turn'));
+});
+
+test('取消：requested / cancelled / too-late 三态如实呈现（不冒充失败）', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, calls } = await startedController(controller, {
+    cancelRun: () => ({ ok: true, data: { state: 'requested', stage: 'running', cancelled: false, requestedAt: '2026-11-26T00:00:10.000Z' } }),
+  });
+  await run.actions.cancel();
+  assert.equal(findCall(calls, 'cancelRun')[0].payload.projectId, 'proj-1');
+  assert.ok(run.getState().notices.some((notice) => notice.kind === 'cancel-requested'));
+  assert.equal(run.getState().run.state, 'succeeded');
+
+  // too-late：已提交/已采用后取消不生效，不冒充失败，也不回滚事实
+  const tooLate = createFakeFacade({
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    getCandidateView: () => ({ ok: true, data: candidateData() }),
+    cancelRun: () => ({ ok: true, data: { state: 'too-late', cancelled: false } }),
+  });
+  const controller2 = controller.createWorkspaceAgentRun({ facade: tooLate.bridge, projectId: 'proj-1' });
+  controller2.actions.setUtterance('x');
+  await controller2.actions.run();
+  await controller2.actions.cancel();
+  assert.ok(controller2.getState().notices.some((notice) => notice.kind === 'cancel-too-late'));
+  assert.equal(controller2.getState().error, null);
+
+  // cancelled：真取消了就把 run 标成 cancelled 并留通知
+  const cancelled = createFakeFacade({
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    getCandidateView: () => ({ ok: true, data: candidateData() }),
+    cancelRun: () => ({ ok: true, data: { state: 'cancelled', cancelled: true } }),
+  });
+  const controller3 = controller.createWorkspaceAgentRun({ facade: cancelled.bridge, projectId: 'proj-1' });
+  controller3.actions.setUtterance('x');
+  await controller3.actions.run();
+  await controller3.actions.cancel();
+  assert.equal(controller3.getState().run.state, 'cancelled');
+  assert.ok(controller3.getState().notices.some((notice) => notice.kind === 'cancelled'));
+});
+
+test('导出入口：采用后先核对版本指针；指针变了就是 STALE，没接执行器就是 BLOCKED', async () => {
+  const { controller } = await loadModules();
+  const exported = [];
+  const adoptHandlers = {
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    submitCandidate: () => ({ ok: true, data: { candidateId: 'cand-1', revision: 1, treeDigest: 'sha256:abc', exportRelative: 'export/', exportTreeDigest: 'sha256:exp', targetPage: 'menu', status: 'submitted', partial: false } }),
+    adoptAttempt: () => ({ ok: true, data: { currentVersionId: 'ver-2', previousVersionId: 'ver-1', adoptedVersionId: 'ver-2', treeDigest: 'sha256:abc', targetPage: 'menu' } }),
+    getCandidateView: () => ({ ok: true, data: candidateData({ status: 'submitted', canAdopt: true, blockReasons: [], partial: false }) }),
+  };
+
+  // 指针一致 + 宿主已接执行器 → REQUESTED
+  const okFacade = createFakeFacade({ ...adoptHandlers, versions: () => ({ ok: true, data: { currentVersionId: 'ver-2', versions: [{ versionId: 'ver-2', treeDigest: 'sha256:abc' }] } }) });
+  const runOk = controller.createWorkspaceAgentRun({ facade: okFacade.bridge, projectId: 'proj-1', onExport: (context) => { exported.push(context); return { ok: true }; } });
+  runOk.actions.setUtterance('x');
+  await runOk.actions.run();
+  await runOk.actions.submit();
+  await runOk.actions.adopt();
+  await runOk.actions.exportCandidate();
+  assert.equal(runOk.getState().export.status, 'REQUESTED');
+  assert.equal(findCall(okFacade.calls, 'versions')[0].payload.projectId, 'proj-1');
+  assert.deepEqual(exported[0], { projectId: 'proj-1', versionId: 'ver-2', treeDigest: 'sha256:abc' });
+
+  // 指针变了 → STALE，不调用宿主
+  const staleFacade = createFakeFacade({ ...adoptHandlers, versions: () => ({ ok: true, data: { currentVersionId: 'ver-1', versions: [] } }) });
+  const hostCalls = [];
+  const runStale = controller.createWorkspaceAgentRun({ facade: staleFacade.bridge, projectId: 'proj-1', onExport: (context) => { hostCalls.push(context); return { ok: true }; } });
+  runStale.actions.setUtterance('x');
+  await runStale.actions.run();
+  await runStale.actions.submit();
+  await runStale.actions.adopt();
+  await runStale.actions.exportCandidate();
+  assert.equal(runStale.getState().export.status, 'BLOCKED');
+  assert.equal(runStale.getState().error.code, 'UI_EXPORT_STALE');
+  assert.equal(runStale.getState().error.kind, 'stale');
+  assert.equal(hostCalls.length, 0);
+
+  // 没接执行器 → BLOCKED，不显示“已导出”
+  const noHostFacade = createFakeFacade({ ...adoptHandlers, versions: () => ({ ok: true, data: { currentVersionId: 'ver-2', versions: [] } }) });
+  const runNoHost = controller.createWorkspaceAgentRun({ facade: noHostFacade.bridge, projectId: 'proj-1' });
+  runNoHost.actions.setUtterance('x');
+  await runNoHost.actions.run();
+  await runNoHost.actions.submit();
+  await runNoHost.actions.adopt();
+  await runNoHost.actions.exportCandidate();
+  assert.equal(runNoHost.getState().export.status, 'BLOCKED');
+  assert.match(runNoHost.getState().export.note, /宿主还没接入导出执行器/);
+});
+
+test('导出入口：未采用时直接 NOT_RUN，不调 versions', async () => {
+  const { controller } = await loadModules();
+  const { bridge, calls } = createFakeFacade();
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  await run.actions.exportCandidate();
+  assert.equal(findCall(calls, 'versions').length, 0);
+  assert.equal(run.getState().error.code, 'UI_NOT_RUN');
+  assert.equal(run.getState().error.kind, 'not-run');
+});
+
+test('真实微信截图：没有截图就是 BLOCKED，并用 readVerification 证据', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, calls } = await startedController(controller, {
+    readVerification: () => ({ ok: true, data: { source: 'attempt', screenshots: [], files: [] } }),
+  });
+  await run.actions.refreshVerification();
+  assert.equal(findCall(calls, 'readVerification')[0].payload.source, 'attempt');
+  assert.equal(run.getState().verification.status, 'BLOCKED');
+  assert.match(run.getState().verification.note, /不得用 React 预览截图顶替/);
+
+  const withShots = createFakeFacade({
+    runTurn: () => ({ ok: true, data: runTurnData() }),
+    getCandidateView: () => ({ ok: true, data: candidateData() }),
+    readVerification: () => ({ ok: true, data: { source: 'attempt', screenshots: [{ label: 'menu.png', relative: 'shots/menu.png', bytes: 4096 }] } }),
+  });
+  const run2 = controller.createWorkspaceAgentRun({ facade: withShots.bridge, projectId: 'proj-1' });
+  run2.actions.setUtterance('x');
+  await run2.actions.run();
+  await run2.actions.refreshVerification();
+  assert.equal(run2.getState().verification.status, 'READY');
+  assert.equal(run2.getState().verification.screenshots.length, 1);
+});
+
+test('进度订阅：只吃本项目进度，未知 stage 保留，旧 run 的迟到进度被丢弃', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, bridge } = await startedController(controller);
+  bridge.emitProgress({ projectId: 'proj-1', runId: 'frun-1', stage: 'edit', status: 'running', message: '' });
+  bridge.emitProgress({ projectId: 'other-project', runId: 'frun-1', stage: 'plan', status: 'running', message: '' });
+  bridge.emitProgress({ projectId: 'proj-1', runId: 'frun-1', stage: 'totally-new-stage', status: 'running', message: '' });
+  let steps = run.getState().progress.steps;
+  assert.equal(steps.length, 2);
+  assert.equal(steps[0].stage, 'edit');
+  assert.equal(steps[1].knownStage, false);
+  assert.match(steps[1].stageLabel, /未知阶段（totally-new-stage）/);
+
+  bridge.emitProgress({ projectId: 'proj-1', runId: 'frun-old', stage: 'done', status: 'succeeded', message: '' });
+  steps = run.getState().progress.steps;
+  assert.equal(steps.length, 2);
+});
+
+test('undo/redo/reopen 复用既有 facade 方法并记录版本指针事实', async () => {
+  const { controller } = await loadModules();
+  const { controller: run, calls } = await startedController(controller, {
+    undo: () => ({ ok: true, data: { currentVersionId: 'ver-1' } }),
+    redo: () => ({ ok: true, data: { currentVersionId: 'ver-2' } }),
+    reopen: () => ({ ok: true, data: { available: true, currentVersionId: 'ver-2', previousVersionId: 'ver-1', redoVersionId: null, treeDigest: 'sha256:abc', fileCount: 12 } }),
+  });
+  await run.actions.undo();
+  assert.deepEqual(findCall(calls, 'undo')[0].payload, { projectId: 'proj-1' });
+  assert.equal(run.getState().lifecycle.last.action, 'undo');
+  assert.equal(run.getState().lifecycle.last.currentVersionId, 'ver-1');
+
+  await run.actions.redo();
+  assert.equal(run.getState().lifecycle.last.currentVersionId, 'ver-2');
+
+  await run.actions.reopen();
+  assert.equal(run.getState().lifecycle.last.action, 'reopen');
+  assert.equal(run.getState().lifecycle.last.fileCount, 12);
+});
+
+test('destroy：dispose 会取消进度订阅（不留悬挂监听）', async () => {
+  const { controller } = await loadModules();
+  const { bridge } = createFakeFacade();
+  const run = controller.createWorkspaceAgentRun({ facade: bridge, projectId: 'proj-1' });
+  assert.equal(bridge.listenerCount(), 1);
+  run.dispose();
+  assert.equal(bridge.listenerCount(), 0);
+});
+
+/* ------------------------------------------------------------------ */
+/* 3. 渲染（esbuild + react-dom/server 真渲染）                       */
+/* ------------------------------------------------------------------ */
+
+function buildState(model, overrides = {}) {
+  return {
+    projectId: 'proj-1',
+    bridge: { available: true, code: null, message: '' },
+    pages: model.normalizeERoundTargetPages([]),
+    targetPage: 'menu',
+    utterance: '',
+    image: null,
+    consent: { granted: false, required: false },
+    summary: '',
+    run: null,
+    runDispatchedImage: false,
+    turnBudget: model.normalizeTurnBudget(null),
+    turns: [],
+    busy: { context: false, run: false, cancel: false, candidate: false, submit: false, adopt: false, lifecycle: false, export: false, verification: false },
+    progress: { steps: [], hiddenCount: 0 },
+    candidate: null,
+    candidateStatus: 'NOT_RUN',
+    candidateGuards: { requestSeq: 0, appliedSeq: 0, rejectedCount: 0, lastRejectedReason: null },
+    submit: { status: 'NOT_RUN', data: null, at: null },
+    partialConfirm: { required: false, confirmed: false },
+    adopt: { status: 'NOT_RUN', data: null, at: null },
+    lifecycle: { last: null },
+    export: { status: 'NOT_RUN', versionId: null, treeDigest: null, note: '', at: null },
+    verification: { status: 'NOT_RUN', screenshots: [], note: '' },
+    error: null,
+    errorHistory: [],
+    notices: [],
+    ...overrides,
+  };
+}
+
+test('渲染：桥缺失时显示 AGENT_RUNTIME_TOOL_MISSING，运行按钮禁用', async () => {
+  const { model } = await loadModules();
+  const html = renderView({
+    state: buildState(model, {
+      bridge: { available: false, code: 'AGENT_RUNTIME_TOOL_MISSING', message: '桌面版 Workspace Agent 桥不可用（AGENT_RUNTIME_TOOL_MISSING）' },
+      utterance: '把菜单页顶部换成大图',
+    }),
+    actions: {},
+  });
+  assert.match(html, /ws-bridge-banner/);
+  assert.match(html, /AGENT_RUNTIME_TOOL_MISSING/);
+  assert.match(html, /现在不能运行：桥不可用/);
+  assert.match(html, /id="ws-run-button"[^>]*disabled/);
+  assert.match(html, /data-bridge-available="false"/);
+});
+
+test('渲染：缺图 → MISSING/BLOCKED 明确；选了图但未勾选同意 → 运行被拦', async () => {
+  const { model } = await loadModules();
+  // a) 没有参考图：MISSING + 视觉分析 BLOCKED，同意框禁用，提示只能纯文本改源
+  const noImage = renderView({ state: buildState(model, { utterance: '把菜单页顶部换成大图' }), actions: {} });
+  assert.match(noImage, /参考图状态：MISSING/);
+  assert.match(noImage, /视觉分析 BLOCKED/);
+  assert.match(noImage, /未同意（BLOCKED）/);
+  assert.match(noImage, /data-image-state="MISSING"/);
+  assert.match(noImage, /视觉分析 NOT_RUN（MISSING），本次运行只能按文字设想改源码/);
+  assert.match(noImage, /id="ws-consent-checkbox"[^>]*disabled/);
+
+  // b) 选了参考图但没勾同意：运行按钮必须禁用，并写明原因
+  const needsConsent = renderView({
+    state: buildState(model, {
+      utterance: '把菜单页顶部换成大图',
+      image: { name: 'ref.png', bytes: 2048, mime: 'image/png', previewUrl: '', assetId: 'a_0123456789abcdef', state: 'READY', reason: '' },
+      consent: { granted: false, required: true },
+    }),
+    actions: {},
+  });
+  const runButton = needsConsent.match(/<button[^>]*id="ws-run-button"[\s\S]*?<\/button>/);
+  assert.ok(runButton, '运行按钮必须存在');
+  assert.match(runButton[0], /disabled/);
+  assert.match(needsConsent, /现在不能运行：未勾选同意把参考图发给模型（BLOCKED）/);
+  assert.match(needsConsent, /data-image-state="READY"/);
+});
+
+test('渲染：候选视图四态 + 截断提示 + revision/treeDigest + issues + partial 标记', async () => {
+  const { model } = await loadModules();
+  const candidate = model.normalizeCandidateView(candidateData({
+    status: 'submitted',
+    revision: 7,
+    filesTruncated: true,
+    filesTruncatedCount: 3,
+    partial: true,
+    canAdopt: false,
+    checks: [
+      { checkId: 'source.check', status: 'PASS', stale: false, at: '2026-11-26T00:00:00.000Z' },
+      { checkId: 'composer.dry-run', status: 'FAIL', stale: true, at: null },
+      { checkId: 'mini.check', status: 'BLOCKED', stale: false, at: null },
+      { checkId: 'output.consistency', status: 'NOT_RUN', stale: false, at: null },
+    ],
+    issues: [{ checkId: 'source.check', code: 'SRC_MISSING_TAG', severity: 'high', file: 'pages/menu/index.wxml', line: 42, message: '缺少 button 标签' }],
+  }));
+  const html = renderView({
+    state: buildState(model, {
+      candidate,
+      candidateStatus: 'READY',
+      candidateGuards: { requestSeq: 2, appliedSeq: 2, rejectedCount: 1, lastRejectedReason: 'superseded' },
+      submit: { status: 'SUBMITTED', data: { candidateId: 'cand-1', revision: 7, treeDigest: 'sha256:abc', exportRelative: 'export/', exportTreeDigest: 'sha256:exp', partial: true, targetPage: 'menu' }, at: 'x' },
+      partialConfirm: { required: true, confirmed: false },
+    }),
+    actions: {},
+  });
+  assert.match(html, /revision 7/);
+  assert.match(html, /通过/);
+  assert.match(html, /失败/);
+  assert.match(html, /受阻/);
+  assert.match(html, /未运行/);
+  assert.match(html, /data-check-status="FAIL"/);
+  assert.match(html, /data-check-stale="true"/);
+  assert.match(html, /证据陈旧（stale）/);
+  assert.match(html, /另有 3 个文件未列出/);
+  assert.match(html, /data-files-truncated="true"/);
+  assert.match(html, /src_missing_tag|SRC_MISSING_TAG/);
+  assert.match(html, /pages\/menu\/index\.wxml:42/);
+  assert.match(html, /partial=true：微信验证 \/ 产物一致性未完成/);
+  assert.match(html, /partial=true 但未勾选二次确认（BLOCKED）/);
+  assert.match(html, /id="ws-adopt-button"[^>]*disabled/);
+  assert.match(html, /已丢弃 1 次过期响应（最近原因：superseded）/);
+});
+
+test('渲染：未知阶段显示「未知阶段（x）」而不是被吞掉', async () => {
+  const { model } = await loadModules();
+  const steps = model.appendWorkspaceProgress(
+    model.appendWorkspaceProgress([], { stage: 'edit', status: 'running', message: '' }),
+    { stage: 'brand-new-stage', status: 'running', message: '自定义阶段' },
+  );
+  const html = renderView({ state: buildState(model, { progress: { steps, hiddenCount: 0 } }), actions: {} });
+  assert.match(html, /未知阶段（brand-new-stage）/);
+  assert.match(html, /白名单外阶段：brand-new-stage/);
+  assert.match(html, /data-known-stage="false"/);
+});
+
+test('渲染：六类错误态都有明确 UI 呈现', async () => {
+  const { model } = await loadModules();
+  for (const [code, kind] of [
+    ['AGENT_STATIC_GATE_FAILED', 'blocked'],
+    ['UI_NOT_RUN', 'not-run'],
+    ['AGENT_VERIFICATION_MISSING', 'missing'],
+    ['AGENT_EVIDENCE_STALE', 'stale'],
+    ['AGENT_CANCELLED', 'cancelled'],
+    ['AGENT_RUNTIME_TOOL_MISSING', 'bridge-missing'],
+  ]) {
+    const described = model.describeFailure({ code, message: `${code} 的直接文案` });
+    const html = renderView({
+      state: buildState(model, {
+        error: { ...described, at: '2026-11-26T00:00:00.000Z' },
+        utterance: '把菜单页顶部换成大图',
+      }),
+      actions: {},
+    });
+    assert.match(html, /id="ws-error-banner"/, `${code} 应有错误横幅`);
+    assert.match(html, new RegExp(`data-error-kind="${kind}"`), `${code} 应标记 kind=${kind}`);
+    assert.ok(html.includes(described.label), `${code} 应显示 label`);
+    assert.ok(html.includes(`${code} 的直接文案`), `${code} 应显示原始 message`);
+    // 失败保留输入：设想仍在输入框里
+    assert.ok(html.includes('把菜单页顶部换成大图'), `${code} 失败后设想必须保留`);
+  }
+});
+
+test('渲染：真实微信截图缺失 → BLOCKED，且声明不拿预览图顶替', async () => {
+  const { model } = await loadModules();
+  const html = renderView({
+    state: buildState(model, {
+      run: { runId: 'frun-1', turnId: 'turn-1', attemptId: 'attempt-1', state: 'succeeded', imageDispatched: true },
+      verification: { status: 'BLOCKED', screenshots: [], note: model.WS_VERIFICATION_EMPTY_TEXT },
+    }),
+    actions: {},
+  });
+  assert.match(html, /data-verification-status="BLOCKED"/);
+  assert.match(html, /不得用 React 预览截图顶替微信运行时截图/);
+  assert.match(html, /id="ws-export-button"[^>]*disabled/);
+});
+
+test('渲染：可访问性 —— 每个可交互控件都有 aria 名称，同屏 id 唯一', async () => {
+  const { model } = await loadModules();
+  const html = renderView({
+    state: buildState(model, {
+      utterance: '把菜单页顶部换成大图',
+      image: { name: 'ref.png', bytes: 2048, mime: 'image/png', previewUrl: '', assetId: 'a_0123456789abcdef', state: 'READY', reason: '' },
+      consent: { granted: true, required: true },
+      run: { runId: 'frun-1', turnId: 'turn-1', attemptId: 'attempt-1', state: 'succeeded', imageDispatched: true },
+      progress: { steps: [], hiddenCount: 0 },
+    }),
+    actions: {},
+  });
+
+  const tags = html.match(/<(?:button|input|textarea|select|div|span|label|section)\b[^>]*>/g) || [];
+  const controls = tags.filter((tag) => /^<(button|input|textarea|select)\b/.test(tag) || /role="(radio|checkbox|switch|combobox|slider|tab)"|role="button"/.test(tag));
+  assert.ok(controls.length >= 12, `可交互控件应足够多（实际 ${controls.length}）`);
+  for (const tag of controls) {
+    assert.match(tag, /aria-label=|aria-labelledby=/, `可交互控件缺可读名称：${tag.slice(0, 160)}`);
+    assert.doesNotMatch(tag, /aria-label=""/, '不得留空 aria-label');
+    assert.doesNotMatch(tag, /aria-label=\{''\}/, '不得留空 aria-label');
+    // 稳定锚点：UIA automation_id 由 id 映射而来，交互控件必须有 id（页面单选按钮是模板 id，已在渲染里展开）
+    assert.match(tag, /\sid="ws-[^"]+"/, `可交互控件缺稳定 id：${tag.slice(0, 160)}`);
+  }
+  const ids = Array.from(html.matchAll(/\sid="([^"]+)"/g)).map((match) => match[1]);
+  assert.ok(ids.length >= 15, `应有足够稳定 id（实际 ${ids.length}）`);
+  const duplicates = ids.filter((id, index) => ids.indexOf(id) !== index);
+  assert.deepEqual(duplicates, [], `同屏 id 不得重复：${duplicates.join(',')}`);
+});
+
+test('容器接线：WorkspacePanel 用注入的 bridge 真渲染（hook → facade 单例，不 mock 成功）', () => {
+  const { bridge } = createFakeFacade();
+  const html = renderPanel({ projectId: 'proj-live', facade: bridge, autoRefreshContext: false });
+  assert.match(html, /ws-workspace-panel/);
+  assert.match(html, /项目 proj-live/);
+  assert.match(html, /data-bridge-available="true"/);
+  assert.match(html, /桥 可用/);
+
+  const dead = createFakeFacade();
+  dead.bridge.bridgeAvailable = false;
+  const blocked = renderPanel({ projectId: 'proj-live', facade: dead.bridge, autoRefreshContext: false });
+  assert.match(blocked, /data-bridge-available="false"/);
+  assert.match(blocked, /AGENT_RUNTIME_TOOL_MISSING/);
+});
+
+/* ------------------------------------------------------------------ */
+/* 4. 静态边界与编译门禁                                              */
+/* ------------------------------------------------------------------ */
+
+const JSX_FILES = fs.readdirSync(WS_DIR).filter((name) => name.endsWith('.jsx'));
+
+test('每个工作区 JSX 都能过 jsx 编译（与 vite 同一 esbuild 转换）', () => {
+  assert.ok(JSX_FILES.length >= 8, `应有一组面板组件（实际 ${JSX_FILES.length}）`);
+  for (const name of JSX_FILES) {
+    const file = path.join(WS_DIR, name);
+    const source = fs.readFileSync(file, 'utf8');
+    assert.doesNotThrow(() => {
+      esbuild.transformSync(source, { loader: 'jsx', jsx: 'automatic', format: 'esm', target: 'es2020' });
+    }, `${name} 无法通过 JSX 编译`);
+  }
+  const entry = fs.readFileSync(path.join(WS_DIR, 'index.js'), 'utf8');
+  assert.match(entry, /WorkspacePanel/);
+  assert.match(entry, /WorkspaceView/);
+});
+
+function stripComments(source) {
+  return source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\{\/\*[\s\S]*?\*\/\}/g, '')
+    .replace(/^\s*\/\/.*$/gm, '');
+}
+
+test('边界：组件层不直连 IPC/window/Node，只经 facade（hook 是唯一接线处）', () => {
+  const componentFiles = [...JSX_FILES.map((name) => path.join(WS_DIR, name)), path.join(WS_DIR, 'index.js')];
+  for (const file of componentFiles) {
+    const source = stripComments(fs.readFileSync(file, 'utf8'));
+    assert.doesNotMatch(source, /window\.smartStore/, `${path.basename(file)} 不得直接读 window.smartStore`);
+    assert.doesNotMatch(source, /ipcRenderer/, `${path.basename(file)} 不得直接碰 ipcRenderer`);
+    assert.doesNotMatch(source, /from ['"]electron['"]/, `${path.basename(file)} 不得 import electron`);
+    assert.doesNotMatch(source, /from ['"]node:/, `${path.basename(file)} 不得 import node: 内置模块`);
+    assert.doesNotMatch(source, /require\(['"](fs|path|child_process)['"]\)/, `${path.basename(file)} 不得 require node 内置模块`);
+    assert.doesNotMatch(source, /smartStore\.workspaceAgent/, `${path.basename(file)} 不得绕过 facade`);
+  }
+
+  const hookSource = stripComments(fs.readFileSync(path.join(HOOKS_DIR, 'useWorkspaceAgentRun.js'), 'utf8'));
+  assert.match(hookSource, /from '\.\.\/services\/workspaceAgent\/index\.js'/, 'hook 必须经 src/services/workspaceAgent facade');
+
+  const controllerSource = stripComments(fs.readFileSync(CONTROLLER_FILE, 'utf8'));
+  assert.doesNotMatch(controllerSource, /window\.smartStore|ipcRenderer|from ['"]electron['"]|from ['"]node:/, '状态机不得直连 IPC/Node');
+  assert.doesNotMatch(controllerSource, /mock\s*[:=]\s*true/, '状态机不得自带 mock 成功');
+});
+
+test('整条 import 图能打包：index.js → 组件 + hook → src/services/workspaceAgent facade', () => {
+  const built = esbuild.buildSync({
+    entryPoints: [path.join(WS_DIR, 'index.js')],
+    bundle: true,
+    write: false,
+    format: 'cjs',
+    platform: 'node',
+    target: 'node18',
+    jsx: 'automatic',
+    external: ['react', 'react-dom', 'react/jsx-runtime'],
+    loader: { '.css': 'empty' },
+    logLevel: 'silent',
+  });
+  const code = built.outputFiles.map((file) => file.text).join('\n');
+  // hook 必须把 facade 单例带进来（`workspaceAgent` 命名空间），说明组件层没有绕开服务层
+  assert.match(code, /workspaceAgent/);
+  assert.match(code, /AGENT_RUNTIME_TOOL_MISSING/);
+  assert.match(code, /ws-workspace-panel/);
+});
+
+test('状态机覆盖关键 facade 链路（run/continue/candidate/attempt/submit/adopt/undo/redo/reopen/cancel/versions/verification）', () => {
+  const source = stripComments(fs.readFileSync(CONTROLLER_FILE, 'utf8'));
+  for (const method of ['runTurn', 'continueTurn', 'getCandidateView', 'getAttempt', 'getContext', 'submitCandidate', 'adoptAttempt', 'versions', 'cancelRun', 'readVerification']) {
+    assert.match(source, new RegExp(`facade\\.${method}\\(`), `状态机应调用 facade.${method}`);
+  }
+  // undo/redo/reopen 走同一个 lifecycleCall → 动态方法名，这里锁住三者的调用入口与动作名
+  assert.match(source, /facade\[action\]\(\{ projectId \}\)/, 'undo/redo/reopen 必须经同一个 facade 动态方法');
+  assert.match(source, /function undo\(\) \{\s*return lifecycleCall\('undo'\);/s);
+  assert.match(source, /function redo\(\) \{\s*return lifecycleCall\('redo'\);/s);
+  assert.match(source, /function reopen\(\) \{\s*return lifecycleCall\('reopen'\);/s);
+  // 不允许出现“自己写盘 / 自己建目录 / 自己读文件”的痕迹
+  assert.doesNotMatch(source, /readFileSync|writeFileSync|mkdirSync/, '前端状态机不得读写文件系统');
+});

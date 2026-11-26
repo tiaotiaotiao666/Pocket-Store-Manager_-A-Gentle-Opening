@@ -1,0 +1,378 @@
+/* E1-C（T3）：工作区面板样式。全部 `.ws-` 前缀，避免与既有侧栏/e0 样式互相污染。 */
+
+.ws-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid rgba(120, 130, 150, 0.28);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.7);
+  color: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ws-panel-blocked {
+  border-color: rgba(200, 90, 60, 0.5);
+}
+
+.ws-panel-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-panel-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.ws-panel-meta {
+  margin: 0;
+  color: rgba(90, 100, 120, 0.95);
+  font-size: 12px;
+}
+
+.ws-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid rgba(120, 130, 150, 0.2);
+  border-radius: 10px;
+}
+
+.ws-field-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ws-field-label {
+  font-weight: 600;
+}
+
+.ws-field-meta {
+  color: rgba(90, 100, 120, 0.95);
+  font-size: 12px;
+}
+
+.ws-field-meta-error,
+.ws-field-error {
+  color: #b4451f;
+}
+
+.ws-field-hint {
+  margin: 0;
+  color: rgba(90, 100, 120, 0.95);
+  font-size: 12px;
+}
+
+.ws-field-hint-warn {
+  color: #a4651a;
+}
+
+.ws-field-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ws-button {
+  padding: 6px 12px;
+  border: 1px solid rgba(90, 110, 150, 0.4);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.ws-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.ws-button-primary {
+  border-color: rgba(40, 110, 220, 0.55);
+  background: rgba(40, 110, 220, 0.08);
+  font-weight: 600;
+}
+
+.ws-button-ghost {
+  border-color: rgba(120, 130, 150, 0.35);
+  background: transparent;
+}
+
+.ws-button-small {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.ws-page-list {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
+.ws-page-option {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border: 1px solid rgba(120, 130, 150, 0.3);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.ws-page-option-active {
+  border-color: rgba(40, 110, 220, 0.7);
+  background: rgba(40, 110, 220, 0.08);
+}
+
+.ws-page-option-disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.ws-page-option-id {
+  font-size: 11px;
+  color: rgba(90, 100, 120, 0.95);
+}
+
+.ws-page-option-reason {
+  font-size: 11px;
+  color: #a4651a;
+}
+
+.ws-textarea,
+.ws-input {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid rgba(120, 130, 150, 0.35);
+  border-radius: 8px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+}
+
+.ws-image-chip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border: 1px dashed rgba(120, 130, 150, 0.4);
+  border-radius: 8px;
+}
+
+.ws-image-preview {
+  width: 72px;
+  height: 72px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+
+.ws-image-name {
+  font-weight: 600;
+}
+
+.ws-image-meta {
+  font-size: 12px;
+  color: rgba(90, 100, 120, 0.95);
+}
+
+.ws-visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ws-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.ws-progress-list,
+.ws-file-list,
+.ws-checks,
+.ws-issues,
+.ws-blocks,
+.ws-shots,
+.ws-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-progress-step,
+.ws-file-row,
+.ws-check-row,
+.ws-issue-row,
+.ws-block-row,
+.ws-shot-row,
+.ws-turn-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: rgba(120, 130, 150, 0.06);
+}
+
+.ws-progress-step-unknown {
+  background: rgba(200, 140, 40, 0.12);
+}
+
+.ws-progress-stage {
+  font-weight: 600;
+}
+
+.ws-progress-status,
+.ws-progress-message,
+.ws-check-time {
+  font-size: 12px;
+  color: rgba(90, 100, 120, 0.95);
+}
+
+.ws-subheading {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ws-facts {
+  display: grid;
+  gap: 4px 12px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  margin: 0;
+}
+
+.ws-fact {
+  display: flex;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.ws-fact dt {
+  color: rgba(90, 100, 120, 0.95);
+}
+
+.ws-fact dd {
+  margin: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.ws-file-path,
+.ws-banner-code,
+.ws-block-code,
+.ws-issue-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+}
+
+.ws-file-delta {
+  font-size: 12px;
+  color: rgba(90, 100, 120, 0.95);
+}
+
+.ws-badge {
+  padding: 1px 6px;
+  border: 1px solid rgba(120, 130, 150, 0.4);
+  border-radius: 999px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ws-badge-pass {
+  border-color: rgba(40, 150, 90, 0.6);
+  color: #1f6b3f;
+}
+
+.ws-badge-fail {
+  border-color: rgba(190, 60, 40, 0.6);
+  color: #a52f1c;
+}
+
+.ws-badge-blocked,
+.ws-badge-warn,
+.ws-badge-sev {
+  border-color: rgba(200, 140, 40, 0.7);
+  color: #8a5a12;
+}
+
+.ws-badge-not_run {
+  border-color: rgba(120, 130, 150, 0.5);
+}
+
+.ws-banner {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+.ws-banner-error {
+  border: 1px solid rgba(190, 60, 40, 0.5);
+  background: rgba(190, 60, 40, 0.07);
+}
+
+.ws-banner-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ws-banner-message {
+  margin: 4px 0 0;
+  font-weight: 600;
+}
+
+.ws-banner-hint {
+  margin: 2px 0 0;
+  color: rgba(90, 100, 120, 0.95);
+}
+
+.ws-notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-notice {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: rgba(120, 130, 150, 0.12);
+  font-size: 12px;
+}
+
+.ws-notice-stale-response,
+.ws-notice-cancel-too-late,
+.ws-notice-partial {
+  background: rgba(200, 140, 40, 0.14);
+}
+
+.ws-banners {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}

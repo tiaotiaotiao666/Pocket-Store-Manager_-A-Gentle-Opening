@@ -1,0 +1,988 @@
+/**
+ * E1-C UI 外壳（T3）：Workspace Agent 工作区**状态机**（纯 JS，无 React、无 DOM）。
+ *
+ * 边界：
+ * - 只经 `src/services/workspaceAgent` facade 调用（facade 由调用方注入，`options.facade`）；
+ *   本模块**不读** `window.smartStore`、不拼 channel、不 require electron/node 内置模块；
+ * - 不 mock 成功：facade 返回的 `{ok:false}` envelope 一律落成显式错误态，绝不私自补成功；
+ * - 失败保留用户输入（目标页 / 参考图 / consent / 设想 / 提交说明），只追加错误；
+ * - 请求防串：`runToken` + `candidateSeq` + `runId/attemptId/revision` 三重校验，
+ *   过期响应（旧 run 的进度、旧 seq 的候选视图、revision 回退）一律丢弃并留痕 `candidateGuards`。
+ *
+ * 事实来源：`contracts/workspace-agent.v1.json`（payload/returns/errorCodes/directLifecycle）。
+ */
+
+import {
+  WS_E_ROUND_ALLOWED_TARGET_PAGES,
+  WS_LIMITS,
+  WS_UI_ERROR_CODES,
+  WS_VERIFICATION_EMPTY_TEXT,
+  WS_EXPORT_HOST_MISSING_TEXT,
+  appendWorkspaceProgress,
+  describeFailure,
+  evaluateCandidateAcceptance,
+  formatBytes,
+  normalizeCandidateView,
+  normalizeERoundTargetPages,
+  normalizeTurnBudget,
+  pickERoundTargetPage,
+  selectCandidateRejectionText,
+  windowWorkspaceProgress,
+} from '../components/agent/workspace/workspaceModel.mjs';
+
+const RUN_STATES = Object.freeze({
+  IDLE: 'idle',
+  RUNNING: 'running',
+  SUCCEEDED: 'succeeded',
+  CANCELLED: 'cancelled',
+  FAILED: 'failed',
+});
+
+const LIFECYCLE_LABELS = Object.freeze({
+  undo: '撤销',
+  redo: '重做',
+  reopen: '重开项目',
+});
+
+function cloneBusy(busy, key, value) {
+  return { ...busy, [key]: value };
+}
+
+function initialState(projectId, bridgeAvailable) {
+  return {
+    projectId,
+    bridge: bridgeAvailable
+      ? { available: true, code: null, message: '' }
+      : {
+        available: false,
+        code: WS_UI_ERROR_CODES.bridgeMissing,
+        message: '桌面版 Workspace Agent 桥不可用（AGENT_RUNTIME_TOOL_MISSING）',
+      },
+    pages: normalizeERoundTargetPages([]),
+    targetPage: WS_E_ROUND_ALLOWED_TARGET_PAGES[0],
+    utterance: '',
+    image: null,
+    consent: { granted: false, required: false },
+    summary: '',
+    run: null,
+    runDispatchedImage: false,
+    turnBudget: normalizeTurnBudget(null),
+    turns: [],
+    busy: Object.freeze({
+      context: false,
+      run: false,
+      cancel: false,
+      candidate: false,
+      submit: false,
+      adopt: false,
+      lifecycle: false,
+      export: false,
+      verification: false,
+    }),
+    progress: { steps: [], hiddenCount: 0 },
+    candidate: null,
+    candidateStatus: 'NOT_RUN',
+    candidateGuards: { requestSeq: 0, appliedSeq: 0, rejectedCount: 0, lastRejectedReason: null },
+    submit: { status: 'NOT_RUN', data: null, at: null },
+    partialConfirm: { required: false, confirmed: false },
+    adopt: { status: 'NOT_RUN', data: null, at: null },
+    lifecycle: { last: null },
+    export: { status: 'NOT_RUN', versionId: null, treeDigest: null, note: '', at: null },
+    verification: { status: 'NOT_RUN', screenshots: [], note: '' },
+    error: null,
+    errorHistory: [],
+    notices: [],
+  };
+}
+
+/**
+ * @param {object} options
+ * @param {object} options.facade `createWorkspaceAgentFacade()` 的实例（测试注入 fake）
+ * @param {string} options.projectId 当前项目 id
+ * @param {() => string} [options.now] 时间源（测试可注入）
+ * @param {(context:{projectId:string,versionId:string,treeDigest:string|null}) => any} [options.onExport]
+ *        宿主导出执行器（T4 接到 Composer）；缺省时导出入口只显示 BLOCKED，不假装已导出。
+ */
+export function createWorkspaceAgentRun(options = {}) {
+  const opts = options && typeof options === 'object' ? options : {};
+  const facade = opts.facade || null;
+  const projectId = typeof opts.projectId === 'string' ? opts.projectId : '';
+  const now = typeof opts.now === 'function' ? opts.now : () => new Date().toISOString();
+  const onExport = typeof opts.onExport === 'function' ? opts.onExport : null;
+  const bridgeAvailable = Boolean(facade)
+    && (facade.bridgeAvailable === undefined ? true : facade.bridgeAvailable !== false);
+
+  let state = initialState(projectId, bridgeAvailable);
+  const listeners = new Set();
+  const ignoredProgressRuns = new Set();
+  let candidateSeq = 0;
+  let candidateApplied = null;
+  let runToken = 0;
+  let disposed = false;
+  let unsubscribeProgress = null;
+
+  /** 把“被取代的 run”记下来：这些 run 的迟到进度事件一律丢弃。只保留最近一批，避免无界增长。 */
+  function ignoreProgressRun(runId) {
+    if (typeof runId !== 'string' || !runId) return;
+    ignoredProgressRuns.add(runId);
+    while (ignoredProgressRuns.size > 32) {
+      const oldest = ignoredProgressRuns.values().next().value;
+      ignoredProgressRuns.delete(oldest);
+    }
+  }
+
+  function getState() {
+    return state;
+  }
+
+  function subscribe(listener) {
+    if (typeof listener !== 'function') return () => {};
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  }
+
+  function setState(patch) {
+    if (disposed) return state;
+    state = { ...state, ...patch };
+    for (const listener of Array.from(listeners)) {
+      try {
+        listener(state);
+      } catch (error) {
+        /* 单个订阅者失败不影响其它订阅者 */
+      }
+    }
+    return state;
+  }
+
+  function setBusy(key, value) {
+    setState({ busy: cloneBusy(state.busy, key, value) });
+  }
+
+  function pushNotice(kind, message) {
+    const notice = { kind, message, at: now() };
+    setState({ notices: [...state.notices, notice].slice(-12) });
+    return notice;
+  }
+
+  function setError(input) {
+    if (!input) {
+      setState({ error: null });
+      return null;
+    }
+    const described = describeFailure(input);
+    const error = { ...described, at: now() };
+    setState({ error, errorHistory: [...state.errorHistory, error].slice(-20) });
+    return error;
+  }
+
+  function dismissError() {
+    setState({ error: null });
+  }
+
+  function guardBridge() {
+    if (state.bridge.available) return true;
+    setError({
+      code: WS_UI_ERROR_CODES.bridgeMissing,
+      message: '桌面版 Workspace Agent 桥不可用（AGENT_RUNTIME_TOOL_MISSING）',
+    });
+    return false;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 输入侧                                                            */
+  /* ---------------------------------------------------------------- */
+
+  function setTargetPage(id) {
+    const picked = pickERoundTargetPage(state.pages, id);
+    if (!picked.ok) {
+      setError({ code: picked.code, message: picked.message });
+      return picked;
+    }
+    setError(null);
+    setState({ targetPage: picked.page.id });
+    return { ok: true, page: picked.page };
+  }
+
+  function setUtterance(text) {
+    const value = typeof text === 'string' ? text : '';
+    setState({ utterance: value.slice(0, WS_LIMITS.maxUtteranceChars) });
+  }
+
+  function setSummary(text) {
+    const value = typeof text === 'string' ? text : '';
+    setState({ summary: value.slice(0, WS_LIMITS.maxSubmitSummaryChars) });
+  }
+
+  function setConsent(granted) {
+    setState({ consent: { granted: Boolean(granted), required: Boolean(state.image) } });
+  }
+
+  /**
+   * 选参考图：只做**本地校验 + 预览**（不上送、不落盘）。
+   * 真正的 assetId 由既有附件链登记（`facade.addImageAsset`，需要既有 run），
+   * 本方法也接受外部已登记好的 `assetId`。
+   */
+  function selectReferenceImage(file) {
+    if (!file || typeof file !== 'object') {
+      setState({ image: null, consent: { granted: state.consent.granted, required: false } });
+      return { ok: false, reason: 'missing' };
+    }
+    const bytes = Number(file.bytes !== undefined ? file.bytes : file.size);
+    const mime = typeof file.mime === 'string' ? file.mime : (typeof file.type === 'string' ? file.type : '');
+    const name = typeof file.name === 'string' && file.name ? file.name.slice(0, 120) : '参考图';
+    const assetId = typeof file.assetId === 'string' && file.assetId ? file.assetId : null;
+    const base = {
+      name,
+      bytes: Number.isFinite(bytes) ? bytes : 0,
+      mime,
+      previewUrl: typeof file.previewUrl === 'string' ? file.previewUrl : '',
+      assetId,
+      selectedAt: now(),
+    };
+    let image;
+    if (mime && !WS_LIMITS.imageMimeTypes.includes(mime)) {
+      image = { ...base, state: 'BLOCKED', reason: `只接受 ${WS_LIMITS.imageMimeTypes.join('/')}（当前 ${mime}）：视觉分析 BLOCKED` };
+    } else if (Number.isFinite(bytes) && bytes > WS_LIMITS.maxReferenceImageBytes) {
+      image = {
+        ...base,
+        state: 'BLOCKED',
+        reason: `参考图 ${formatBytes(bytes)} 超过 ${formatBytes(WS_LIMITS.maxReferenceImageBytes)} 上限：视觉分析 BLOCKED`,
+      };
+    } else {
+      image = { ...base, state: 'READY', reason: '' };
+    }
+    setState({ image, consent: { granted: state.consent.granted, required: true } });
+    if (image.state === 'BLOCKED') {
+      setError({ code: WS_UI_ERROR_CODES.imageBlocked, message: image.reason });
+      return { ok: false, reason: 'blocked', image };
+    }
+    setError(null);
+    return { ok: true, image };
+  }
+
+  function removeReferenceImage() {
+    setState({ image: null, consent: { granted: state.consent.granted, required: false } });
+    return { ok: true };
+  }
+
+  /** 外部附件链登记好的受控资产（如 T2 的 attachments 线）可直接绑上。 */
+  function attachReferenceAsset(assetId, extra = {}) {
+    if (typeof assetId !== 'string' || !assetId) {
+      setError({ code: WS_UI_ERROR_CODES.imageBlocked, message: 'assetId 必须是既有资产 id（不是路径/base64）' });
+      return { ok: false };
+    }
+    const image = {
+      ...(state.image || { name: '参考图', bytes: 0, mime: '', previewUrl: '', selectedAt: now() }),
+      assetId,
+      state: 'READY',
+      reason: '',
+      caption: typeof extra.caption === 'string' ? extra.caption.slice(0, 120) : '',
+    };
+    setState({ image, consent: { granted: state.consent.granted, required: true } });
+    return { ok: true, image };
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 上下文 / 进度                                                     */
+  /* ---------------------------------------------------------------- */
+
+  async function refreshContext() {
+    if (state.busy.context) return null;
+    if (!guardBridge()) return null;
+    setBusy('context', true);
+    const envelope = await facade.getContext({ projectId });
+    setBusy('context', false);
+    if (!envelope || envelope.ok !== true) {
+      setError(envelope);
+      return envelope;
+    }
+    const data = envelope.data || {};
+    const pages = normalizeERoundTargetPages(data.targetPages);
+    const keep = pages.pages.find((page) => page.id === state.targetPage && page.enabled);
+    setState({ pages, targetPage: keep ? keep.id : (pages.pages.find((page) => page.enabled) || {}).id || null });
+    if (pages.rejected.length > 0) {
+      pushNotice('pages-rejected', `平台返回了 8 页枚举外的页面 id：${pages.rejected.join('、')}（已忽略）`);
+    }
+    return envelope;
+  }
+
+  function handleProgress(event) {
+    if (!event || typeof event !== 'object') return;
+    if (disposed) return;
+    if (projectId && typeof event.projectId === 'string' && event.projectId && event.projectId !== projectId) return;
+    const eventRunId = typeof event.runId === 'string' ? event.runId : '';
+    if (eventRunId && ignoredProgressRuns.has(eventRunId)) return;
+    if (eventRunId && state.run && state.run.runId && eventRunId !== state.run.runId) {
+      // 不属于当前 run 的进度不得污染当前进度条
+      ignoreProgressRun(eventRunId);
+      return;
+    }
+    if (state.run && state.run.runId && !eventRunId && typeof event.attemptId === 'string'
+      && event.attemptId && state.run.attemptId && event.attemptId !== state.run.attemptId) {
+      return;
+    }
+    const steps = appendWorkspaceProgress(state.progress.steps, event);
+    const windowed = windowWorkspaceProgress(steps);
+    setState({ progress: { steps: windowed.steps, hiddenCount: windowed.hiddenCount } });
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 运行 / 取消                                                       */
+  /* ---------------------------------------------------------------- */
+
+  function recordRunFailure(envelope) {
+    const described = describeFailure(envelope);
+    const runState = described.kind === 'cancelled' ? RUN_STATES.CANCELLED : RUN_STATES.FAILED;
+    setState({
+      run: {
+        runId: null,
+        turnId: null,
+        attemptId: null,
+        state: runState,
+        failedCode: described.code,
+        startedAt: now(),
+      },
+      candidateStatus: 'NOT_RUN',
+    });
+    setError(envelope);
+    return described;
+  }
+
+  async function run() {
+    if (state.busy.run) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (!state.targetPage) {
+      setError({ code: WS_UI_ERROR_CODES.targetPageLocked, message: '还没有选择目标页面' });
+      return null;
+    }
+    const utterance = typeof state.utterance === 'string' ? state.utterance.trim() : '';
+    if (!utterance) {
+      setError({ code: WS_UI_ERROR_CODES.utteranceRequired, message: '设想为空：先写一句“想怎么改”，空白设想不发起模型调用' });
+      return null;
+    }
+    if (state.image && state.image.state === 'BLOCKED') {
+      setError({ code: WS_UI_ERROR_CODES.imageBlocked, message: state.image.reason || '参考图不可用（BLOCKED）' });
+      return null;
+    }
+    if (state.image && !state.consent.granted) {
+      setError({
+        code: WS_UI_ERROR_CODES.consentRequired,
+        message: '已选参考图但未勾选同意：不允许把图发给模型（UI_CONSENT_REQUIRED）',
+      });
+      return null;
+    }
+
+    const token = ++runToken;
+    const payload = { projectId, targetPage: state.targetPage, utterance };
+    if (state.image && state.image.assetId) payload.imageAssetIds = [state.image.assetId];
+    const dispatchedImage = Boolean(payload.imageAssetIds);
+
+    if (state.run && state.run.runId) ignoreProgressRun(state.run.runId);
+    setBusy('run', true);
+    setState({
+      run: null,
+      runDispatchedImage: dispatchedImage,
+      progress: { steps: [], hiddenCount: 0 },
+      candidate: null,
+      candidateStatus: 'NOT_RUN',
+      submit: { status: 'NOT_RUN', data: null, at: null },
+      partialConfirm: { required: false, confirmed: false },
+      adopt: { status: 'NOT_RUN', data: null, at: null },
+      export: { status: 'NOT_RUN', versionId: null, treeDigest: null, note: '', at: null },
+      verification: { status: 'NOT_RUN', screenshots: [], note: '' },
+    });
+    candidateApplied = null;
+
+    const envelope = await facade.runTurn(payload);
+    if (token !== runToken) return envelope;
+    setBusy('run', false);
+    if (!envelope || envelope.ok !== true) {
+      recordRunFailure(envelope);
+      return envelope;
+    }
+
+    const data = envelope.data || {};
+    setState({
+      run: {
+        runId: typeof data.runId === 'string' ? data.runId : '',
+        turnId: typeof data.turnId === 'string' ? data.turnId : '',
+        attemptId: typeof data.attemptId === 'string' ? data.attemptId : '',
+        revision: Number.isInteger(data.revision) ? data.revision : 1,
+        baseVersionId: typeof data.baseVersionId === 'string' ? data.baseVersionId : null,
+        baseTreeDigest: typeof data.baseTreeDigest === 'string' ? data.baseTreeDigest : null,
+        targetPage: typeof data.targetPage === 'string' ? data.targetPage : state.targetPage,
+        operation: typeof data.operation === 'string' ? data.operation : null,
+        subject: typeof data.subject === 'string' ? data.subject : null,
+        attemptState: data.attempt && typeof data.attempt === 'object' ? data.attempt : null,
+        imageDispatched: dispatchedImage,
+        state: RUN_STATES.SUCCEEDED,
+        startedAt: now(),
+      },
+    });
+    if (state.image && !dispatchedImage) {
+      pushNotice(
+        'image-not-dispatched',
+        '参考图还没登记为受控资产（BLOCKED）：本次运行没有携带图片，不得声称“按图改源码”',
+      );
+    }
+    await refreshAttempt();
+    await refreshCandidate();
+    return envelope;
+  }
+
+  /**
+   * continueTurn（修复回合）：只给 5 个键，repair 上下文由主进程按落盘证据自建。
+   * 预算用尽（turnLimitReached）或在途（inFlight）时**不发送**，如实显示额度事实。
+   */
+  async function continueTurn(text) {
+    if (state.busy.run) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (!state.run || !state.run.runId) {
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有运行记录（NOT_RUN）：先跑一次再追加修复回合' });
+      return null;
+    }
+    if (state.turnBudget.inFlight) {
+      setError({ code: 'AGENT_ATTEMPT_BUSY', message: '该 attempt 已有回合在跑（AGENT_ATTEMPT_BUSY）：禁止重试补发' });
+      return null;
+    }
+    if (state.turnBudget.turnLimitReached) {
+      setError({ code: 'AGENT_TURN_LIMIT', message: '回合额度已用尽（AGENT_TURN_LIMIT）：第 3 次起恒被拒，没有免费重试' });
+      return null;
+    }
+    const utterance = typeof text === 'string' && text.trim()
+      ? text.trim().slice(0, WS_LIMITS.maxUtteranceChars)
+      : `请按四项冻结检查的失败项继续修复目标页 ${state.run.targetPage || state.targetPage}`;
+    const before = {
+      revision: state.candidate ? state.candidate.revision : state.run.revision,
+      treeDigest: state.candidate ? state.candidate.treeDigest : state.run.baseTreeDigest,
+    };
+    setBusy('run', true);
+    const envelope = await facade.continueTurn({
+      projectId,
+      runId: state.run.runId,
+      turnId: state.run.turnId,
+      attemptId: state.run.attemptId,
+      utterance,
+    });
+    setBusy('run', false);
+    if (!envelope || envelope.ok !== true) {
+      const described = describeFailure(envelope);
+      setError(envelope);
+      setState({
+        turns: [...state.turns, {
+          turnNumber: null,
+          status: 'FAILED',
+          code: described.code,
+          at: now(),
+          before,
+        }].slice(-8),
+      });
+      return envelope;
+    }
+    const data = envelope.data || {};
+    const attempt = data.attempt && typeof data.attempt === 'object' ? data.attempt : {};
+    setState({
+      turnBudget: normalizeTurnBudget({
+        ...state.turnBudget,
+        directTurns: Number.isInteger(state.turnBudget.directTurns) ? state.turnBudget.directTurns + 1 : null,
+        remainingTurns: Number.isInteger(state.turnBudget.remainingTurns) ? Math.max(0, state.turnBudget.remainingTurns - 1) : null,
+        inFlight: false,
+      }),
+      turns: [...state.turns, {
+        turnNumber: Number.isInteger(data.turnNumber) ? data.turnNumber : null,
+        status: 'OK',
+        usage: data.usage && typeof data.usage === 'object' ? data.usage : null,
+        checksRerunRequired: data.checksRerunRequired === true,
+        invalidatedChecks: Array.isArray(data.invalidatedChecks) ? data.invalidatedChecks.slice(0, 20) : [],
+        before,
+        after: {
+          revision: Number.isInteger(attempt.revision) ? attempt.revision : null,
+          treeDigest: typeof attempt.treeDigest === 'string' ? attempt.treeDigest : null,
+        },
+        at: now(),
+      }].slice(-8),
+    });
+    pushNotice('continue-turn', `修复回合 #${Number.isInteger(data.turnNumber) ? data.turnNumber : '?'} 完成：revision/treeDigest 已在候选区更新`);
+    await refreshAttempt();
+    await refreshCandidate();
+    return envelope;
+  }
+
+  async function cancel() {
+    if (state.busy.cancel) return null;
+    setError(null);
+    if (!state.run || !state.run.runId) {
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有运行中的任务可以取消（NOT_RUN）' });
+      return null;
+    }
+    if (!guardBridge()) return null;
+    setBusy('cancel', true);
+    const envelope = await facade.cancelRun({ projectId, runId: state.run.runId });
+    setBusy('cancel', false);
+    if (!envelope || envelope.ok !== true) {
+      setError(envelope);
+      return envelope;
+    }
+    const data = envelope.data || {};
+    if (data.state === 'too-late') {
+      pushNotice('cancel-too-late', '已提交/已采用（too-late）：取消不生效，也不回滚任何事实，不冒充失败');
+    } else if (data.state === 'requested') {
+      pushNotice('cancel-requested', '取消请求已登记：在途调用结束后生效（in-flight 不写半套元数据/证据）');
+    } else if (data.cancelled === true) {
+      setState({ run: { ...state.run, state: RUN_STATES.CANCELLED } });
+      pushNotice('cancelled', '已取消（AGENT_CANCELLED）：候选树摘要不变，输入保留');
+      await refreshCandidate();
+    }
+    return envelope;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 候选视图（请求防串）                                              */
+  /* ---------------------------------------------------------------- */
+
+  /**
+   * 读 attempt 状态视图（`getAttempt`）：只取只读事实 `turnBudget`。
+   * UI 不自己算预算、不 sleep：`inFlight` / `turnLimitReached` 全由平台给。
+   */
+  async function refreshAttempt() {
+    if (!state.run || !state.run.runId) return null;
+    if (!guardBridge()) return null;
+    const envelope = await facade.getAttempt({
+      projectId,
+      runId: state.run.runId,
+      turnId: state.run.turnId,
+      attemptId: state.run.attemptId,
+    });
+    if (!envelope || envelope.ok !== true) return envelope;
+    const data = envelope.data || {};
+    setState({ turnBudget: normalizeTurnBudget(data.turnBudget) });
+    return envelope;
+  }
+
+  function recordGuardRejection(reason) {
+    setState({
+      candidateGuards: {
+        ...state.candidateGuards,
+        rejectedCount: state.candidateGuards.rejectedCount + 1,
+        lastRejectedReason: reason,
+      },
+    });
+  }
+
+  async function refreshCandidate() {
+    if (!state.run || !state.run.runId) {
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有运行记录，无法读取候选视图（NOT_RUN）' });
+      return null;
+    }
+    if (!guardBridge()) return null;
+    const current = {
+      projectId,
+      runId: state.run.runId,
+      turnId: state.run.turnId,
+      attemptId: state.run.attemptId,
+    };
+    const seq = ++candidateSeq;
+    setBusy('candidate', true);
+    setState({
+      candidateStatus: state.candidate ? 'READY' : 'LOADING',
+      candidateGuards: { ...state.candidateGuards, requestSeq: seq },
+    });
+    const envelope = await facade.getCandidateView(current);
+    if (seq !== candidateSeq) {
+      // 已经有更新的请求发出：这次响应一律丢弃（旧响应不得覆盖新候选）
+      recordGuardRejection('superseded');
+      pushNotice('stale-response', selectCandidateRejectionText('superseded'));
+      return envelope;
+    }
+    setBusy('candidate', false);
+    if (!envelope || envelope.ok !== true) {
+      setError(envelope);
+      setState({ candidateStatus: state.candidate ? 'READY' : 'FAILED' });
+      return envelope;
+    }
+    const decision = evaluateCandidateAcceptance({
+      seq,
+      latestSeq: candidateSeq,
+      current,
+      incoming: envelope.data,
+      applied: candidateApplied,
+    });
+    if (!decision.accepted) {
+      recordGuardRejection(decision.reason);
+      pushNotice('stale-response', selectCandidateRejectionText(decision.reason));
+      return envelope;
+    }
+    const candidate = normalizeCandidateView(envelope.data);
+    candidateApplied = {
+      runId: candidate.runId,
+      attemptId: candidate.attemptId,
+      revision: candidate.revision,
+      seq,
+    };
+    setState({
+      candidate,
+      candidateStatus: 'READY',
+      candidateGuards: {
+        ...state.candidateGuards,
+        requestSeq: candidateSeq,
+        appliedSeq: seq,
+      },
+    });
+    return envelope;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 提交 / partial 二次确认 / 采用                                    */
+  /* ---------------------------------------------------------------- */
+
+  async function submit(summary) {
+    if (state.busy.submit) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (!state.run || !state.run.runId) {
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有候选可以提交（NOT_RUN）：先运行一次' });
+      return null;
+    }
+    if (state.turnBudget.inFlight) {
+      setError({ code: 'AGENT_ATTEMPT_BUSY', message: '该 attempt 已有回合在跑（AGENT_ATTEMPT_BUSY）：inFlight=true 时不得提交' });
+      return null;
+    }
+    const text = typeof summary === 'string'
+      ? summary.slice(0, WS_LIMITS.maxSubmitSummaryChars)
+      : (state.summary || '');
+    const token = ++runToken;
+    setBusy('submit', true);
+    const envelope = await facade.submitCandidate({
+      projectId,
+      runId: state.run.runId,
+      turnId: state.run.turnId,
+      attemptId: state.run.attemptId,
+      targetPage: state.run.targetPage || state.targetPage,
+      ...(text ? { summary: text } : {}),
+    });
+    if (token !== runToken) return envelope;
+    setBusy('submit', false);
+    if (!envelope || envelope.ok !== true) {
+      setState({ submit: { status: 'FAILED', data: null, at: now() } });
+      const described = describeFailure(envelope);
+      // 门禁/证据类失败优先用候选视图的 blockReasons（更接近真相）
+      if (state.candidate && state.candidate.blockReasons.length > 0) {
+        const first = state.candidate.blockReasons[0];
+        setError({ code: described.code, message: `${described.message}｜${first.code}: ${first.message}` });
+      } else {
+        setError(envelope);
+      }
+      return envelope;
+    }
+    const data = envelope.data || {};
+    const submission = {
+      candidateId: typeof data.candidateId === 'string' ? data.candidateId : null,
+      revision: Number.isInteger(data.revision) ? data.revision : null,
+      treeDigest: typeof data.treeDigest === 'string' ? data.treeDigest : null,
+      exportRelative: typeof data.exportRelative === 'string' ? data.exportRelative : null,
+      exportTreeDigest: typeof data.exportTreeDigest === 'string' ? data.exportTreeDigest : null,
+      targetPage: typeof data.targetPage === 'string' ? data.targetPage : null,
+      status: typeof data.status === 'string' ? data.status : 'submitted',
+      partial: data.partial === true,
+    };
+    setState({
+      submit: { status: 'SUBMITTED', data: submission, at: now() },
+      partialConfirm: { required: submission.partial, confirmed: false },
+    });
+    if (submission.partial) {
+      pushNotice('partial', '提交结果 partial=true：微信验证/一致性未完成 ≠ 通过，采用前必须二次确认');
+    }
+    await refreshCandidate();
+    return envelope;
+  }
+
+  function confirmPartial(confirmed) {
+    setState({ partialConfirm: { required: state.partialConfirm.required, confirmed: Boolean(confirmed) } });
+    if (confirmed) setError(null);
+    return state.partialConfirm;
+  }
+
+  async function adopt() {
+    if (state.busy.adopt) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (state.submit.status !== 'SUBMITTED') {
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有提交过的候选（NOT_RUN）：提交成功后才能采用' });
+      return null;
+    }
+    if (state.turnBudget.inFlight) {
+      setError({ code: 'AGENT_ATTEMPT_BUSY', message: '该 attempt 已有回合在跑（AGENT_ATTEMPT_BUSY）：inFlight=true 时不得采用' });
+      return null;
+    }
+    if (state.partialConfirm.required && !state.partialConfirm.confirmed) {
+      setError({
+        code: WS_UI_ERROR_CODES.partialConfirmRequired,
+        message: 'submission.partial=true：请先勾选二次确认（已知是不完整候选仍要采用）再采用',
+      });
+      return null;
+    }
+    if (state.candidate && state.candidate.canAdopt === false && state.candidate.blockReasons.length > 0) {
+      const first = state.candidate.blockReasons[0];
+      setError({ code: first.code, message: first.message });
+      return null;
+    }
+    const token = ++runToken;
+    setBusy('adopt', true);
+    const envelope = await facade.adoptAttempt({
+      projectId,
+      runId: state.run.runId,
+      turnId: state.run.turnId,
+      attemptId: state.run.attemptId,
+      targetPage: state.run.targetPage || state.targetPage,
+      ...(state.partialConfirm.required ? { partialConfirmed: true } : {}),
+    });
+    if (token !== runToken) return envelope;
+    setBusy('adopt', false);
+    if (!envelope || envelope.ok !== true) {
+      setState({ adopt: { status: 'FAILED', data: null, at: now() } });
+      setError(envelope);
+      return envelope;
+    }
+    const data = envelope.data || {};
+    const adoption = {
+      currentVersionId: typeof data.currentVersionId === 'string' ? data.currentVersionId : null,
+      previousVersionId: typeof data.previousVersionId === 'string' ? data.previousVersionId : null,
+      adoptedVersionId: typeof data.adoptedVersionId === 'string' ? data.adoptedVersionId : null,
+      treeDigest: typeof data.treeDigest === 'string' ? data.treeDigest : null,
+      targetPage: typeof data.targetPage === 'string' ? data.targetPage : null,
+      partialConfirmed: state.partialConfirm.required ? state.partialConfirm.confirmed : false,
+    };
+    setState({ adopt: { status: 'ADOPTED', data: adoption, at: now() } });
+    pushNotice('adopted', `已采用：当前版本 ${adoption.currentVersionId || '未知'}（旧版本 ${adoption.previousVersionId || '无'}）`);
+    await refreshAttempt();
+    await refreshCandidate();
+    return envelope;
+  }
+
+  /* ---------------------------------------------------------------- */
+  /* 撤销 / 重做 / 重开 / 导出 / 验证证据                              */
+  /* ---------------------------------------------------------------- */
+
+  async function lifecycleCall(action) {
+    if (state.busy.lifecycle) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (typeof facade[action] !== 'function') {
+      setError({ code: WS_UI_ERROR_CODES.bridgeMissing, message: `桥未提供 ${action}` });
+      return null;
+    }
+    setBusy('lifecycle', true);
+    const envelope = await facade[action]({ projectId });
+    setBusy('lifecycle', false);
+    if (!envelope || envelope.ok !== true) {
+      setState({ lifecycle: { last: { action, status: 'FAILED', at: now(), code: (envelope && envelope.code) || null } } });
+      setError(envelope);
+      return envelope;
+    }
+    const data = envelope.data || {};
+    setState({
+      lifecycle: {
+        last: {
+          action,
+          status: 'OK',
+          currentVersionId: typeof data.currentVersionId === 'string' ? data.currentVersionId : null,
+          previousVersionId: typeof data.previousVersionId === 'string' ? data.previousVersionId : null,
+          redoVersionId: typeof data.redoVersionId === 'string' ? data.redoVersionId : null,
+          treeDigest: typeof data.treeDigest === 'string' ? data.treeDigest : null,
+          fileCount: Number.isInteger(data.fileCount) ? data.fileCount : null,
+          at: now(),
+        },
+      },
+    });
+    pushNotice('lifecycle', `${LIFECYCLE_LABELS[action]}完成：当前版本 ${typeof data.currentVersionId === 'string' ? data.currentVersionId : '未知'}`);
+    if (state.run && state.run.runId) await refreshCandidate();
+    return envelope;
+  }
+
+  function undo() {
+    return lifecycleCall('undo');
+  }
+
+  function redo() {
+    return lifecycleCall('redo');
+  }
+
+  function reopen() {
+    return lifecycleCall('reopen');
+  }
+
+  /**
+   * 导出入口：只复用既有 facade 方法（`versions` 复核版本指针），不新增 IPC、不伪造导出成功。
+   * 真正把导出物交给用户是宿主的执行器（`onExport`，T4 接 Composer）；没接就显式 BLOCKED。
+   */
+  async function exportCandidate() {
+    if (state.busy.export) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (state.adopt.status !== 'ADOPTED') {
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有采用候选（NOT_RUN）：导出入口只在采用后可用' });
+      return null;
+    }
+    const adoptedVersionId = (state.adopt.data && (state.adopt.data.adoptedVersionId || state.adopt.data.currentVersionId)) || null;
+    if (!adoptedVersionId) {
+      setError({ code: WS_UI_ERROR_CODES.exportBlocked, message: '采用结果里没有版本 id：无法定位导出树' });
+      return null;
+    }
+    setBusy('export', true);
+    const listed = await facade.versions({ projectId });
+    setBusy('export', false);
+    if (!listed || listed.ok !== true) {
+      setError(listed);
+      setState({ export: { status: 'FAILED', versionId: adoptedVersionId, treeDigest: null, note: '读取版本列表失败', at: now() } });
+      return listed;
+    }
+    const data = listed.data || {};
+    if (data.currentVersionId !== adoptedVersionId) {
+      const error = {
+        code: WS_UI_ERROR_CODES.exportStale,
+        message: `当前版本指针是 ${data.currentVersionId || '未知'}，不是刚采用的 ${adoptedVersionId}：撤销/重做后必须重新采用再导出`,
+      };
+      setError(error);
+      setState({ export: { status: 'BLOCKED', versionId: adoptedVersionId, treeDigest: null, note: error.message, at: now() } });
+      return { ok: false, ...error };
+    }
+    const treeDigest = (state.adopt.data && state.adopt.data.treeDigest)
+      || (Array.isArray(data.versions)
+        ? ((data.versions.find((entry) => entry && entry.versionId === adoptedVersionId) || {}).treeDigest || null)
+        : null);
+    if (!onExport) {
+      setState({
+        export: { status: 'BLOCKED', versionId: adoptedVersionId, treeDigest, note: WS_EXPORT_HOST_MISSING_TEXT, at: now() },
+      });
+      return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message: WS_EXPORT_HOST_MISSING_TEXT };
+    }
+    let requested = null;
+    try {
+      requested = await onExport({ projectId, versionId: adoptedVersionId, treeDigest });
+    } catch (error) {
+      const message = '宿主导出执行器抛错：本次没有产生导出物';
+      setError({ code: WS_UI_ERROR_CODES.exportBlocked, message });
+      setState({ export: { status: 'FAILED', versionId: adoptedVersionId, treeDigest, note: message, at: now() } });
+      return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message };
+    }
+    setState({
+      export: {
+        status: 'REQUESTED',
+        versionId: adoptedVersionId,
+        treeDigest,
+        note: `已把导出请求交给宿主执行器（版本 ${adoptedVersionId}）；导出是否成功以宿主结果为准`,
+        at: now(),
+      },
+    });
+    return { ok: true, requested };
+  }
+
+  /** 真实微信截图只认 `readVerification` 返回的证据；没有就 BLOCKED，不用预览图顶替。 */
+  async function refreshVerification() {
+    if (state.busy.verification) return null;
+    setError(null);
+    if (!guardBridge()) return null;
+    if (!state.run || !state.run.runId) {
+      setError({ code: WS_UI_ERROR_CODES.notRun, message: '还没有运行记录，读不到验证证据（NOT_RUN）' });
+      return null;
+    }
+    setBusy('verification', true);
+    const envelope = await facade.readVerification({
+      projectId,
+      runId: state.run.runId,
+      turnId: state.run.turnId,
+      attemptId: state.run.attemptId,
+      source: 'attempt',
+    });
+    setBusy('verification', false);
+    if (!envelope || envelope.ok !== true) {
+      const described = describeFailure(envelope);
+      setState({
+        verification: {
+          status: described.kind === 'missing' ? 'MISSING' : 'BLOCKED',
+          screenshots: [],
+          note: `${described.label}：${described.message}｜${WS_VERIFICATION_EMPTY_TEXT}`,
+        },
+      });
+      setError(envelope);
+      return envelope;
+    }
+    const data = envelope.data || {};
+    const screenshots = Array.isArray(data.screenshots) ? data.screenshots.slice(0, 24).map((item) => {
+      const shot = item && typeof item === 'object' ? item : {};
+      return {
+        label: typeof shot.label === 'string' ? shot.label : 'screenshot',
+        relative: typeof shot.relative === 'string' ? shot.relative : '',
+        bytes: Number.isFinite(Number(shot.bytes)) ? Number(shot.bytes) : 0,
+      };
+    }) : [];
+    setState({
+      verification: {
+        status: screenshots.length > 0 ? 'READY' : 'BLOCKED',
+        screenshots,
+        note: screenshots.length > 0
+          ? `真实微信运行时截图 ${screenshots.length} 张（来自 readVerification）`
+          : WS_VERIFICATION_EMPTY_TEXT,
+      },
+    });
+    return envelope;
+  }
+
+  /* ---------------------------------------------------------------- */
+
+  const actions = Object.freeze({
+    refreshContext,
+    setTargetPage,
+    setUtterance,
+    setSummary,
+    setConsent,
+    selectReferenceImage,
+    removeReferenceImage,
+    attachReferenceAsset,
+    run,
+    continueTurn,
+    cancel,
+    refreshCandidate,
+    refreshAttempt,
+    submit,
+    confirmPartial,
+    adopt,
+    undo,
+    redo,
+    reopen,
+    exportCandidate,
+    refreshVerification,
+    dismissError,
+  });
+
+  if (facade && typeof facade.onProgress === 'function') {
+    unsubscribeProgress = facade.onProgress(handleProgress);
+  }
+
+  function dispose() {
+    disposed = true;
+    listeners.clear();
+    if (typeof unsubscribeProgress === 'function') {
+      try {
+        unsubscribeProgress();
+      } catch (error) {
+        /* 取消订阅失败不影响销毁 */
+      }
+    }
+    unsubscribeProgress = null;
+  }
+
+  return Object.freeze({
+    getState,
+    subscribe,
+    actions,
+    dispose,
+    get bridgeAvailable() {
+      return state.bridge.available;
+    },
+  });
+}
+
+export default createWorkspaceAgentRun;

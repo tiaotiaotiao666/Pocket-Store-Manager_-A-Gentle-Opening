@@ -13,6 +13,7 @@ import {
   WS_EXPORT_DIGEST_SEMANTICS_TEXT,
   WS_EXPORT_HOST_MISSING_LINE,
   describeExportBinding,
+  exportBindingLabels,
 } from './workspaceModel.mjs';
 
 export default function LifecyclePanel({
@@ -42,6 +43,8 @@ export default function LifecyclePanel({
   const bindingView = describeExportBinding(state && state.exportBinding);
   const binding = bindingView.binding;
   const hostExecutor = (binding.hostExecutor || (exportHost && exportHost.executor) || 'MISSING');
+  // T19：三个状态节点的可读名称直接带真实状态值（UIA 能读到 NOT_ADOPTED/READY/MISSING，不用反推）
+  const bindingLabels = exportBindingLabels(bindingView, hostExecutor);
 
   return (
     <section className="ws-field" id="ws-lifecycle-panel" role="region" aria-label="撤销、重做、重开与导出">
@@ -140,7 +143,7 @@ export default function LifecyclePanel({
         id="ws-export-binding"
         data-export-binding-status={binding.status}
       >
-        <p id="ws-export-binding-headline" aria-label="导出同源判据标题">{bindingView.headline}</p>
+        <p id="ws-export-binding-headline" aria-label={bindingLabels.headline}>{bindingView.headline}</p>
         {binding.status === 'READY' ? (
           <>
             <p id="ws-export-adopted-version" aria-label="采用的版本 adoptedVersionId">
@@ -162,8 +165,8 @@ export default function LifecyclePanel({
             </p>
           </>
         ) : null}
-        <p id="ws-export-binding-explain" aria-label="导出同源判定说明">{bindingView.explanation}</p>
-        <p id="ws-export-host-status" aria-label="宿主导出执行器状态" data-host-executor={hostExecutor}>
+        <p id="ws-export-binding-explain" aria-label={bindingLabels.explain}>{bindingView.explanation}</p>
+        <p id="ws-export-host-status" aria-label={bindingLabels.host} data-host-executor={hostExecutor}>
           宿主导出执行器：{hostExecutor === 'READY' ? 'READY（已接宿主执行器）' : 'MISSING'}｜
           {hostExecutor === 'READY' ? '导出仍以宿主结果为准，面板不预写「已导出」' : WS_EXPORT_HOST_MISSING_LINE.replace('宿主导出执行器：MISSING｜', '')}
         </p>

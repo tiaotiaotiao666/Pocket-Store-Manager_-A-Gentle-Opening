@@ -57,64 +57,190 @@ const REQUIRED_CONTROLS = [
   { label: '项目当前版本指针', text: '项目当前版本', automationId: 'ws-project-version' },
   { label: '核对导出判据按钮', text: '核对导出同源判据', automationId: 'ws-export-button' },
   { label: '导出同源判据区块', text: '导出同源判据', automationId: 'ws-export-binding' },
-  { label: '宿主导出执行器状态', text: '宿主导出执行器', automationId: 'ws-export-host-status' },
+  // T19：三个状态节点改为「名称里带真实状态值」，UIA 直接读值，不再靠子块反推
+  { label: '导出判据标题（读值 NOT_ADOPTED/READY/MISSING/STALE）', text: '导出同源判据：', automationId: 'ws-export-binding-headline' },
+  { label: '导出判据判定说明（读值）', text: '导出同源判定说明（', automationId: 'ws-export-binding-explain' },
+  { label: '宿主导出执行器（读值 MISSING/READY）', text: '宿主导出执行器：', automationId: 'ws-export-host-status' },
+  { label: '导出状态说明', text: '导出状态', automationId: 'ws-export-status' },
   { label: '去既有导出入口按钮', text: '改用项目既有导出入口', automationId: 'ws-open-project-export-button' },
   { label: '读取微信截图按钮', text: '读取真实微信验证截图', automationId: 'ws-verification-button' },
   { label: '微信截图状态', text: '微信截图状态', automationId: 'ws-verification-status' },
 ];
 
-/** 有前置条件才出现的控件：前置不成立时如实标 SKIPPED，不算通过也不算失败。 */
+/* ------------------------------------------------------------------ */
+/* 条件控件：观测器 + SKIPPED 文案                                      */
+/*                                                                     */
+/* 教训（T18）：原先把“前提没满足”直译成一句话，把前提条件当成当前事实写出来     */
+/* （`…：已选择参考图（参考图状态：READY）`），而真实快照是 `参考图状态：MISSING`，  */
+/* 验收只读日志时会把两种口径读反。                                                   */
+/* 现在一律：**前置条件用「仅在…时」表述**，**当前事实直接抄当前快照**，  */
+/* 两者分开写，且当前事实只从 snapshot 里读，不再由静态文案臆造。        */
+/* ------------------------------------------------------------------ */
+
+/** 取某个 id 节点的可读名称（找不到返回 ''）。 */
+function readNodeName(snap, automationId) {
+  if (!snap || !Array.isArray(snap.nodes)) return '';
+  const node = snap.nodes.find((item) => item && item.automationId === automationId);
+  return node && typeof node.name === 'string' ? node.name : '';
+}
+
+/** 当前参考图状态（直接读 `参考图状态：xxx` 这行的真实文本）。 */
+function observeReferenceImage(snap) {
+  if (!snap || !Array.isArray(snap.nodes)) return '参考图状态未知（快照不可用）';
+  const node = snap.nodes.find((item) => item && item.role === 'status' && /参考图状态：/.test(item.name || ''));
+  if (node && node.name) return node.name;
+  const byText = snap.nodes.find((item) => item && /参考图状态：/.test(item.name || ''));
+  return byText && byText.name ? byText.name : '参考图状态：未读到（快照里没有该行）';
+}
+
+/** 当前候选视图状态（NOT_RUN = 还没跑过）。 */
+function observeCandidateView(snap) {
+  if (!snap || !Array.isArray(snap.nodes)) return '候选视图状态未知（快照不可用）';
+  const joined = snap.nodes.map((item) => (item && item.name) || '').join('\n');
+  if (/还没有候选/.test(joined)) return '候选视图：NOT_RUN（面板显示「还没有候选」）';
+  return '候选视图：已就绪（面板已有候选内容）';
+}
+
+/** 导出判据区块里“READY 才渲染”的子块 id（任一可见即视为判据已就绪）。 */
+const EXPORT_READY_NODE_IDS = ['ws-export-source-digest', 'ws-export-tree-digest', 'ws-export-relative', 'ws-export-digest-semantics'];
+
+/**
+ * 当前导出同源判据状态——只用无障碍树里**真读得到**的事实推出来：
+ * 1) 有「尚未采用，无导出判据」提示 → NOT_ADOPTED；
+ * 2) 有 READY 才渲染的摘要行 → READY；
+ * 3) 万一将来标题文本被暴露到树里，直接抄 `导出同源判据：xxx`；
+ * 4) 都没有 → 如实说“读不到”，绝不猜 READY。
+ */
+function observeExportBinding(snap) {
+  if (!snap || !Array.isArray(snap.nodes)) return '导出同源判据状态：读不到（快照不可用）';
+  const hasNode = (id) => snap.nodes.some((node) => node && node.automationId === id);
+  // 1) 首选直接读值：T19 起 headline 的可读名称就是「导出同源判据：<状态值>」
+  const headline = snap.nodes.find((node) => node && node.automationId === 'ws-export-binding-headline');
+  const headlineName = headline && typeof headline.name === 'string' ? headline.name : '';
+  if (new RegExp(`导出同源判据：(${EXPORT_BINDING_VALUES.join('|')})`).test(headlineName)) return headlineName;
+  // 2) 兜底：旧版本/精简快照里标题不可读时，按哪个子块渲染了如实推断（不许猜 READY）
+  if (hasNode('ws-export-not-adopted-hint')) {
+    return '导出同源判据：NOT_ADOPTED（由「尚未采用，无导出判据」提示推断）';
+  }
+  if (EXPORT_READY_NODE_IDS.some((id) => hasNode(id))) {
+    return '导出同源判据：READY（由摘要行推断）';
+  }
+  return '导出同源判据状态：读不到（既无「尚未采用」提示，也无摘要行）';
+}
+
+/**
+ * 条件控件：`requires` 是**前提条件**（只在满足时该控件才出现），
+ * `observe` 是**当前事实**（只从当前快照读），`when` 必须与 observe 同源。
+ */
 const CONDITIONAL_CONTROLS = [
   {
     label: '移除参考图按钮',
     text: '移除已选参考图',
     automationId: 'ws-reference-image-remove',
-    when: (snap) => hasText(snap, '参考图状态：READY'),
-    whenLabel: '已选择参考图（参考图状态：READY）',
+    requires: '已选择参考图（参考图状态=READY）',
+    observe: observeReferenceImage,
+    when: (snap) => /READY/.test(observeReferenceImage(snap)),
   },
   {
     label: '候选文件列表',
     text: '变更文件',
     automationId: 'ws-file-list',
-    when: (snap) => !hasText(snap, '还没有候选'),
-    whenLabel: '已有候选视图（运行过一次）',
+    requires: '已经跑过一次、候选视图已就绪（不是 NOT_RUN）',
+    observe: observeCandidateView,
+    when: (snap) => !/NOT_RUN/.test(observeCandidateView(snap)),
   },
   {
     // T12：只有已采用（判据 READY）时才有摘要行可读；未采用时如实 SKIPPED
     label: '源码树摘要行',
     text: '源码树 treeDigest',
     automationId: 'ws-export-source-digest',
-    when: (snap) => hasText(snap, '导出同源判据：READY'),
-    whenLabel: '已采用且判据 READY',
+    requires: '已采用且导出判据=READY',
+    observe: observeExportBinding,
+    when: (snap) => /：READY/.test(observeExportBinding(snap)),
   },
   {
     label: '派生导出树摘要行',
     text: '派生导出树 exportTreeDigest',
     automationId: 'ws-export-tree-digest',
-    when: (snap) => hasText(snap, '导出同源判据：READY'),
-    whenLabel: '已采用且判据 READY',
+    requires: '已采用且导出判据=READY',
+    observe: observeExportBinding,
+    when: (snap) => /：READY/.test(observeExportBinding(snap)),
   },
   {
     label: '两个摘要的语义区别说明',
     text: '两棵不同的树',
     automationId: 'ws-export-digest-semantics',
-    when: (snap) => hasText(snap, '导出同源判据：READY'),
-    whenLabel: '已采用且判据 READY',
+    requires: '已采用且导出判据=READY',
+    observe: observeExportBinding,
+    when: (snap) => /：READY/.test(observeExportBinding(snap)),
   },
 ];
 
 /**
- * 必须出现的「如实口径」：
- * - 导出不再整体 BLOCKED（T12）：未采用写「尚未采用，无导出判据」，已采用写 digest 绑定；
- * - 宿主执行器没接就写 MISSING；任何情况都不出现「已导出」正向结论；
+ * SKIPPED 原因：把「前提条件」与「当前事实」分成两句，方向不可能读反。
+ * 例：`该控件仅在【已选择参考图（参考图状态=READY）】时才出现；当前快照是
+ * 【参考图状态：MISSING】→ 本轮确实未出现（SKIPPED，不算失败）`
+ */
+function buildSkippedReason(control, snap) {
+  const requires = (control && control.requires) || '前置条件成立';
+  const observed = typeof (control && control.observe) === 'function'
+    ? control.observe(snap)
+    : '（无观测器）';
+  return `该控件仅在【${requires}】时才出现；当前快照是【${observed}】→ 本轮确实未出现（SKIPPED，不算失败）`;
+}
+
+/**
+ * 防反读自检：只看原因里「当前快照」那一段，不许出现与实测事实矛盾的 READY。
+ *
+ * 注意：`requires` 里本来就会写 READY（那是**前提条件**），所以不能对整句做判断，
+ * 必须先把「当前快照是【…】」这一段抽出来单独比对。
+ */
+function skippedReasonContradicts(reason, observed) {
+  const text = typeof reason === 'string' ? reason : '';
+  const match = text.match(/当前快照是【([^】]*)】/);
+  const currentFact = match ? match[1] : text;
+  const saysReady = /READY/.test(currentFact);
+  const observedReady = /READY/.test(typeof observed === 'string' ? observed : '');
+  return saysReady && !observedReady;
+}
+
+/** 导出同源判据的合法状态值（与 core/UI 常量一致）。 */
+const EXPORT_BINDING_VALUES = Object.freeze(['READY', 'NOT_ADOPTED', 'MISSING', 'STALE', 'AGENT_RUNTIME_TOOL_MISSING']);
+const EXPORT_BINDING_VALUE_GROUP = EXPORT_BINDING_VALUES.join('|');
+
+/**
+ * 必须出现的「如实口径」，T19 起导出三项改为**直接读状态值**：
+ * - headline 名称必须形如「导出同源判据：<状态值>」；
+ * - explain 名称必须形如「导出同源判定说明（<状态值>）：…」；
+ * - host-status 名称必须形如「宿主导出执行器：READY|MISSING」；
+ * - 未采用时 headline 必须就是 NOT_ADOPTED（与「尚未采用，无导出判据」提示同源）；
  * - 微信截图没证据就 BLOCKED，不得拿预览图顶替。
  */
 const REQUIRED_TRUTHFUL_TEXTS = [
-  { label: '导出必须是「同源判据」口径（不再笼统 BLOCKED）', text: '导出同源判据', automationId: 'ws-export-binding', needBlocked: false },
-  { label: '未采用时必须写「尚未采用，无导出判据」', text: '尚未采用，无导出判据', automationId: 'ws-export-not-adopted-hint', needBlocked: false },
-  { label: '宿主执行器必须如实标 MISSING/READY', text: '宿主导出执行器', automationId: 'ws-export-host-status', needBlocked: false },
-  { label: '微信截图状态必须落在 BLOCKED/READY 口径', text: '微信截图状态', automationId: 'ws-verification-status', needBlocked: false },
-  { label: '项目当前版本必须是 MISSING/READY 口径', text: '项目当前版本', automationId: 'ws-project-version', needBlocked: false },
+  {
+    label: '导出判据标题必须直接读出真实状态值',
+    automationId: 'ws-export-binding-headline',
+    pattern: new RegExp(`导出同源判据：(${EXPORT_BINDING_VALUE_GROUP})`),
+  },
+  {
+    label: '导出判定说明必须带当前状态值',
+    automationId: 'ws-export-binding-explain',
+    pattern: new RegExp(`导出同源判定说明（(${EXPORT_BINDING_VALUE_GROUP})）`),
+  },
+  {
+    label: '宿主执行器必须直接读出 MISSING/READY',
+    automationId: 'ws-export-host-status',
+    pattern: /宿主导出执行器：(READY|MISSING)/,
+  },
+  {
+    label: '未采用时必须读出「尚未采用，无导出判据」',
+    text: '尚未采用，无导出判据',
+    automationId: 'ws-export-not-adopted-hint',
+    // 提示容器的可读名称是「导出禁用原因」，具体文案在它的子节点里 → 全树查文本
+    anyNode: true,
+  },
+  { label: '微信截图状态必须落在 BLOCKED/READY 口径', text: '微信截图状态', automationId: 'ws-verification-status' },
+  { label: '项目当前版本必须是 MISSING/READY 口径', text: '项目当前版本', automationId: 'ws-project-version' },
 ];
 
 /** 明确禁止的伪造口径：面板绝不能出现“已导出”的正向结论。 */
@@ -324,12 +450,21 @@ function main(argv) {
     if (!node) missing.push(`${control.label}（名称含「${control.text}」${control.automationId ? ` 或 id=${control.automationId}` : ''}）`);
   }
 
-  // 条件控件：前置条件不成立时如实标 SKIPPED（不算通过、也不算失败）
+  // 条件控件：前提条件不满足时如实标 SKIPPED（不算通过、也不算失败）。
+  // 原因文案 = 「仅在【前提】时才出现」+「当前快照是【实测事实】」，两句分开，方向不会读反。
   report.conditional = [];
+  report.skippedConsistency = [];
   for (const control of CONDITIONAL_CONTROLS) {
     const active = typeof control.when === 'function' ? control.when(full) : true;
     if (!active) {
-      report.conditional.push({ label: control.label, status: 'SKIPPED', reason: `前置不成立：${control.whenLabel}` });
+      const observed = typeof control.observe === 'function' ? control.observe(full) : '（无观测器）';
+      const reason = buildSkippedReason(control, full);
+      const contradicts = skippedReasonContradicts(reason, observed);
+      report.conditional.push({ label: control.label, status: 'SKIPPED', requires: control.requires, observed, reason });
+      report.skippedConsistency.push({ label: control.label, observed, contradicts });
+      if (contradicts) {
+        missing.push(`条件控件不一致：${control.label} 的 SKIPPED 原因里出现 READY，但当前快照是「${observed}」`);
+      }
       continue;
     }
     const node = findControl(full, control);
@@ -340,25 +475,58 @@ function main(argv) {
       name: node ? node.name : null,
       automationId: node ? node.automationId : null,
     });
-    if (!node) missing.push(`条件控件：${control.label}（前置已成立：${control.whenLabel}，但 UIA 里找不到）`);
+    if (!node) missing.push(`条件控件：${control.label}（前提已成立：${control.requires}，但 UIA 树里找不到 → FAIL）`);
+  }
+
+  // 上限守卫：条件控件总数不超过 5 条（SKIPPED 自然也不超过 5 条），避免“条件跳过”变成遮羞布
+  const skippedCount = report.conditional.filter((entry) => entry.status === 'SKIPPED').length;
+  report.conditionalSummary = { total: report.conditional.length, skipped: skippedCount, limit: 5 };
+  if (report.conditional.length > 5) {
+    missing.push(`条件控件过多（${report.conditional.length} > 5）：不允许用条件跳过绕开必查控件`);
   }
 
   for (const item of REQUIRED_TRUTHFUL_TEXTS) {
     const node = findControl(full, item);
     const haystack = node ? `${node.name || ''} ${node.value || ''}`.toLowerCase() : '';
-    const found = Boolean(node) && (!item.needBlocked || haystack.includes('blocked'));
+    const nodeName = node ? (node.name || '') : '';
+    const textOk = !item.text
+      || (item.anyNode
+        ? full.nodes.some((other) => (other.name || '').includes(item.text) || (other.value || '').includes(item.text))
+        : nodeName.includes(item.text));
+    const patternOk = !item.pattern || item.pattern.test(nodeName);
+    const found = Boolean(node) && textOk && patternOk && (!item.needBlocked || haystack.includes('blocked'));
     report.truthfulTexts.push({
       label: item.label,
-      expectedText: item.text,
+      expectedText: item.text || null,
+      expectedPattern: item.pattern ? String(item.pattern) : null,
       expectedAutomationId: item.automationId || null,
       found,
-      name: node ? node.name : null,
+      name: nodeName || null,
     });
     if (!found) {
       missing.push(
-        `如实口径：${item.label}（需要「${item.text}」${item.automationId ? ` id=${item.automationId}` : ''}${item.needBlocked ? ' 且文案含 BLOCKED' : ''}）`,
+        `如实口径：${item.label}（需要「${item.text || item.pattern}」${item.automationId ? ` id=${item.automationId}` : ''}${item.needBlocked ? ' 且文案含 BLOCKED' : ''}；实际读到 ${JSON.stringify(nodeName)}）`,
       );
     }
+  }
+
+  // 未采用 ↔ NOT_ADOPTED 必须同源一致：不允许「提示说尚未采用、标题却写 READY」这种自相矛盾
+  const hintNode = findControl(full, { automationId: 'ws-export-not-adopted-hint' });
+  const headlineName = (() => {
+    const node = findControl(full, { automationId: 'ws-export-binding-headline' });
+    return node ? (node.name || '') : '';
+  })();
+  const readsNotAdopted = /导出同源判据：NOT_ADOPTED/.test(headlineName);
+  report.exportAdoptionConsistency = {
+    hintPresent: Boolean(hintNode),
+    headline: headlineName,
+    readsNotAdopted,
+  };
+  if (hintNode && !readsNotAdopted) {
+    missing.push(`导出口径不一致：面板显示「尚未采用，无导出判据」，但标题读到的却是 ${JSON.stringify(headlineName)}（应为 导出同源判据：NOT_ADOPTED）`);
+  }
+  if (!hintNode && readsNotAdopted) {
+    missing.push('导出口径不一致：标题读到 NOT_ADOPTED，但面板没有「尚未采用，无导出判据」提示（状态与 UI 打架）');
   }
 
   // 目标页必须**如实**反映平台事实，两种合法形态都要严格校验（不许静默、不许替平台盖章）：
@@ -400,13 +568,20 @@ function main(argv) {
     if (hit) missing.push(`禁止出现的伪造口径：「${forbidden}」（面板不得显示已导出/笼统 BLOCKED）`);
   }
 
-  line(`[4/4] 断言 ${REQUIRED_CONTROLS.length} 个控件 + ${report.conditional.length} 个条件控件 + ${report.truthfulTexts.length} 条如实口径 + ${FORBIDDEN_TEXTS.length} 条禁止口径`);
+  line(`[4/4] 断言 ${REQUIRED_CONTROLS.length} 个必需控件 + ${report.conditional.length} 个条件控件（SKIPPED ${skippedCount}，上限 5） + ${report.truthfulTexts.length} 条如实口径（导出 3 项直接读状态值） + ${FORBIDDEN_TEXTS.length} 条禁止口径`);
   line(`  目标页单选 ${radios.length} 个，其中平台禁用 ${disabledRadios.length} 个`);
   for (const entry of report.controls) {
     line(`  ${entry.found ? '✓' : '✗'} ${entry.label}${entry.found ? ` → ${entry.role} "${entry.name || ''}"${entry.automationId ? ` id=${entry.automationId}` : ''}` : ''}`);
   }
   for (const entry of report.conditional) {
-    line(`  ${entry.status === 'PASS' ? '✓' : (entry.status === 'SKIPPED' ? '·' : '✗')} ${entry.label}（${entry.status}${entry.reason ? `：${entry.reason}` : ''}）`);
+    if (entry.status === 'SKIPPED') {
+      // 分两行打印：前提条件 vs 当前快照事实，避免读成“已满足”
+      line(`  · ${entry.label}（SKIPPED）`);
+      line(`      前提条件：${entry.requires}`);
+      line(`      当前快照：${entry.observed}`);
+    } else {
+      line(`  ${entry.status === 'PASS' ? '✓' : '✗'} ${entry.label}（${entry.status}）`);
+    }
   }
   for (const entry of report.truthfulTexts) {
     line(`  ${entry.found ? '✓' : '✗'} ${entry.label}`);
@@ -426,17 +601,36 @@ function main(argv) {
   report.snapshotId = prepared.snap.snapshotId;
   line('');
   line('PASS 工作区面板新增控件全部可在 UIA 读到（目标页/参考图+同意/设想/运行/取消/候选/提交/采用/撤销/重做/重开/版本/导出同源判据/微信截图）');
+  line(`口径：必需控件 ${REQUIRED_CONTROLS.length} 个 + 条件控件 ${report.conditional.length} 个（≤5，SKIPPED 逐条写「前提条件/当前快照」） + 如实口径 ${report.truthfulTexts.length} 条 + 禁止口径 ${FORBIDDEN_TEXTS.length} 条。`);
+  line(`导出状态直接读值：headline=「导出同源判据：${report.exportAdoptionConsistency && report.exportAdoptionConsistency.readsNotAdopted ? 'NOT_ADOPTED' : '见上'}」，host=「宿主导出执行器：MISSING|READY」。`);
   line('说明：导出按 core 的 digest 绑定口径呈现（未采用=无导出判据，已采用=adoptedVersionId+treeDigest+exportTreeDigest）；');
   line('      宿主执行器如实标 MISSING，面板既不显示「已导出」，也不再用笼统 BLOCKED；微信截图无证据即 BLOCKED。');
   if (flags.json) line(JSON.stringify(report, null, 2));
   return 0;
 }
 
-try {
-  process.exitCode = main(process.argv.slice(2));
-} catch (error) {
-  const isEnvironment = error instanceof AgentDesktopError
-    && new Set(['WINDOW_NOT_FOUND', 'NOT_INSTALLED', 'PERMISSION', 'SPAWN_FAILED']).has(error.code);
-  process.stderr.write(`\n[workspace-ui-verify] ${isEnvironment ? 'BLOCKED' : 'FAIL'} ${error.message}\n`);
-  process.exitCode = isEnvironment ? 2 : 1;
+if (require.main === module) {
+  try {
+    process.exitCode = main(process.argv.slice(2));
+  } catch (error) {
+    const isEnvironment = error instanceof AgentDesktopError
+      && new Set(['WINDOW_NOT_FOUND', 'NOT_INSTALLED', 'PERMISSION', 'SPAWN_FAILED']).has(error.code);
+    process.stderr.write(`\n[workspace-ui-verify] ${isEnvironment ? 'BLOCKED' : 'FAIL'} ${error.message}\n`);
+    process.exitCode = isEnvironment ? 2 : 1;
+  }
 }
+
+// 纯函数对外暴露，供 node --test 直接单测 SKIPPED 文案与观测器（不触发任何 UIA 调用）
+module.exports = {
+  REQUIRED_CONTROLS,
+  CONDITIONAL_CONTROLS,
+  REQUIRED_TRUTHFUL_TEXTS,
+  FORBIDDEN_TEXTS,
+  readNodeName,
+  observeReferenceImage,
+  observeCandidateView,
+  observeExportBinding,
+  buildSkippedReason,
+  skippedReasonContradicts,
+  findControl,
+};

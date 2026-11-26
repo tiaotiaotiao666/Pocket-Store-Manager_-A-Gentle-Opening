@@ -269,6 +269,27 @@ export function describeExportBinding(raw) {
   return Object.freeze({ binding, ready, headline, explanation });
 }
 
+/**
+ * T19：三个状态节点的**无障碍可读名称**（UIA `Name` 直接读值，不做推反）。
+ *
+ * 为什么需要：`<p aria-label="导出同源判据标题">` 这类静态标签会让 UIA 只读到标签本身，
+ * 真实状态值 NOT_ADOPTED / READY / MISSING 读不到，验收只能靠“哪个子块渲染了”反推。
+ * 这里把状态值直接写进名称，状态一变名称就变：
+ * - headline：`导出同源判据：<status>`（READY 时带 adoptedVersionId）
+ * - explain ：`导出同源判定说明（<status>）：<一句话解释>`
+ * - host    ：`宿主导出执行器：<READY|MISSING>`
+ */
+export function exportBindingLabels(described, hostExecutor) {
+  const view = described && described.binding ? described : describeExportBinding(null);
+  const status = view.binding.status;
+  const host = hostExecutor === 'READY' ? 'READY' : 'MISSING';
+  return Object.freeze({
+    headline: view.headline,
+    explain: `导出同源判定说明（${status}）：${view.explanation}`,
+    host: `宿主导出执行器：${host}${host === 'READY' ? '（已接宿主执行器）' : '（未接宿主执行器，本应用不产生导出物）'}`,
+  });
+}
+
 function boundedText(value, max) {
   if (typeof value !== 'string') return '';
   const text = value.replace(/\s+/g, ' ').trim();

@@ -1354,3 +1354,220 @@ test('T12 渲染：未采用 → NOT_ADOPTED；core 缺导出树摘要 → MISSI
   assert.match(missing, /导出树摘要缺失（MISSING）/);
   assert.doesNotMatch(missing, /已导出成功|导出完成|已导出：/);
 });
+
+/* ------------------------------------------------------------------ */
+/* 6. UIA 脚本自身（T18）：SKIPPED 文案不许反读、事实必须来自当前快照      */
+/* ------------------------------------------------------------------ */
+
+const FS = require('node:fs');
+const verifyScript = require('../scripts/workspace-ui-verify.cjs');
+const VERIFY_SCRIPT_FILE = path.join(REPO, 'scripts', 'workspace-ui-verify.cjs');
+
+function fakeSnap(nodes) {
+  return { nodes: nodes.map((node) => ({ states: [], value: '', automationId: null, role: 'statictext', ...node })) };
+}
+
+const SNAP_NOT_READY = fakeSnap([
+  { role: 'status', name: '参考图状态：MISSING' },
+  { role: 'statictext', name: '还没有候选视图（NOT_RUN）：先运行一次' },
+  { automationId: 'ws-export-binding-headline', role: 'statictext', name: '导出同源判据：NOT_ADOPTED' },
+]);
+
+const SNAP_READY = fakeSnap([
+  { role: 'status', name: '参考图状态：READY' },
+  { role: 'statictext', name: '变更文件' },
+  { automationId: 'ws-export-binding-headline', role: 'statictext', name: '导出同源判据：READY（已采用 ver-2）' },
+]);
+
+test('UIA 脚本（T18）：SKIPPED 原因把「前提条件」与「当前快照」分开写，读不出相反意思', () => {
+  const control = verifyScript.CONDITIONAL_CONTROLS.find((item) => item.automationId === 'ws-reference-image-remove');
+  assert.ok(control, '必须有「移除参考图按钮」这一条条件控件');
+  const reason = verifyScript.buildSkippedReason(control, SNAP_NOT_READY);
+  // 前提用「仅在…时才出现」表述
+  assert.match(reason, /仅在【/, '前提条件必须写成「仅在【…】时才出现」');
+  assert.match(reason, /时才出现/);
+  // 当前事实必须是当前快照里的真实文本
+  assert.match(reason, /当前快照是【参考图状态：MISSING】/, '当前事实必须抄当前快照');
+  assert.match(reason, /未出现（SKIPPED，不算失败）/, '结论必须是“未出现”');
+  // 禁止旧措辞与非当前事实
+  assert.doesNotMatch(reason, /前置不成立/, '不许再用易反读的“前置不成立”');
+  assert.doesNotMatch(reason, /参考图状态：READY/, '快照是 MISSING 时原因里不得出现 READY');
+  assert.equal(verifyScript.skippedReasonContradicts(reason, verifyScript.observeReferenceImage(SNAP_NOT_READY)), false);
+});
+
+test('UIA 脚本（T18）：每条条件控件的 when 与 observe 同源，SKIPPED 文案不含与快照矛盾的事实', () => {
+  assert.ok(verifyScript.CONDITIONAL_CONTROLS.length <= 5, `条件控件不得超过 5 条（当前 ${verifyScript.CONDITIONAL_CONTROLS.length}）`);
+  for (const control of verifyScript.CONDITIONAL_CONTROLS) {
+    assert.equal(typeof control.observe, 'function', `${control.label} 必须有 observe（事实只从快照读）`);
+    assert.equal(typeof control.when, 'function', `${control.label} 必须有 when`);
+    const observed = control.observe(SNAP_NOT_READY);
+    const active = control.when(SNAP_NOT_READY);
+    // 未就绪快照下：观测事实不能自称 READY；若 when 为真则说明快照已经满足前提（自相矛盾）
+    assert.doesNotMatch(observed, /READY/, `${control.label} 在未就绪快照下不得观测到 READY（实际：${observed}）`);
+    assert.equal(active, false, `${control.label} 在未就绪快照下不应判定为已满足前提`);
+    const reason = verifyScript.buildSkippedReason(control, SNAP_NOT_READY);
+    assert.equal(verifyScript.skippedReasonContradicts(reason, observed), false, `${control.label} 的 SKIPPED 原因与快照矛盾`);
+    assert.ok(reason.includes(observed), `${control.label} 的 SKIPPED 原因必须原样引用当前快照事实`);
+  }
+});
+
+test('UIA 脚本（T18）：快照确实就绪时条件控件不再 SKIPPED（观测器不会永远跳过）', () => {
+  for (const control of verifyScript.CONDITIONAL_CONTROLS) {
+    assert.equal(control.when(SNAP_READY), true, `${control.label} 在就绪快照下必须判定为满足前提，否则等于永远跳过`);
+  }
+  assert.match(verifyScript.observeReferenceImage(SNAP_READY), /参考图状态：READY/);
+  assert.match(verifyScript.observeCandidateView(SNAP_READY), /已就绪/);
+  assert.match(verifyScript.observeExportBinding(SNAP_READY), /导出同源判据：READY/);
+});
+
+test('UIA 脚本（T18）：导出判据状态只按无障碍树里真读得到的子块推断（NOT_ADOPTED / READY / 读不到）', () => {
+  // 真实面板里 ws-export-binding-headline 的 name 只有静态 aria-label（「导出同源判据标题」），
+  // 状态文本本身不可读，所以必须按“哪个子块渲染了”来推断，且推不出就如实说读不到。
+  const notAdopted = fakeSnap([
+    { role: 'status', name: '导出同源判据' , automationId: 'ws-export-binding' },
+    { automationId: 'ws-export-binding-headline', name: '导出同源判据标题' },
+    { automationId: 'ws-export-not-adopted-hint', role: 'group', name: '导出禁用原因' },
+  ]);
+  assert.match(verifyScript.observeExportBinding(notAdopted), /NOT_ADOPTED/);
+  assert.doesNotMatch(verifyScript.observeExportBinding(notAdopted), /READY/);
+
+  const ready = fakeSnap([
+    { role: 'status', name: '导出同源判据', automationId: 'ws-export-binding' },
+    { automationId: 'ws-export-binding-headline', name: '导出同源判据标题' },
+    { automationId: 'ws-export-source-digest', name: '源码树 treeDigest：sha256:aaaa' },
+    { automationId: 'ws-export-tree-digest', name: '派生导出树 exportTreeDigest：sha256:bbbb' },
+  ]);
+  assert.match(verifyScript.observeExportBinding(ready), /READY/);
+
+  const unreadable = fakeSnap([{ automationId: 'ws-export-binding-headline', name: '导出同源判据标题' }]);
+  assert.match(verifyScript.observeExportBinding(unreadable), /读不到/);
+  assert.doesNotMatch(verifyScript.observeExportBinding(unreadable), /READY/);
+
+  // 三种推断都不得与真实快照矛盾
+  for (const snap of [notAdopted, ready, unreadable]) {
+    for (const control of verifyScript.CONDITIONAL_CONTROLS) {
+      const observed = control.observe(snap);
+      const reason = verifyScript.buildSkippedReason(control, snap);
+      assert.equal(verifyScript.skippedReasonContradicts(reason, observed), false, `${control.label} 在 ${observed} 下文案矛盾`);
+    }
+  }
+});
+
+test('UIA 脚本（T18）：脚本源码里不再出现 whenLabel / 前置不成立，且断言条数与验收口径一致', () => {
+  const source = FS.readFileSync(VERIFY_SCRIPT_FILE, 'utf8');
+  assert.doesNotMatch(source, /whenLabel/, '旧的 whenLabel 写法必须清除');
+  assert.doesNotMatch(source, /前置不成立[：:]/, '不许再用“前置不成立：…”这种反读措辞');
+  // T19 口径：必需控件 30（27 + 3 个「读值」状态节点） + 条件控件 5 + 如实口径 6 + 禁止口径 4
+  assert.equal(verifyScript.REQUIRED_CONTROLS.length, 30, '必需控件 30 条（27 原有 + headline/explain/host 三个读值节点）');
+  assert.equal(verifyScript.CONDITIONAL_CONTROLS.length, 5, '条件控件 5 条（上限 5）');
+  assert.equal(verifyScript.REQUIRED_TRUTHFUL_TEXTS.length, 6, '如实口径 6 条（导出 4 + 微信 1 + 版本 1）');
+  assert.equal(verifyScript.FORBIDDEN_TEXTS.length, 4, '禁止口径 4 条');
+  // require 不得触发 UIA 调用（必须保留 require.main 守卫，测试才能安全引入）
+  assert.match(source, /if \(require\.main === module\)/, '脚本必须有 require.main 守卫');
+});
+
+/* ------------------------------------------------------------------ */
+/* 7. T19：导出状态值必须被 UIA 直接读到（名称带值，脚本直接读值）        */
+/* ------------------------------------------------------------------ */
+
+test('T19 模型：exportBindingLabels 把真实状态值写进可读名称，状态一变名称就变', async () => {
+  const { model } = await loadModules();
+  const notAdopted = model.exportBindingLabels(model.describeExportBinding(null), 'MISSING');
+  assert.match(notAdopted.headline, /^导出同源判据：NOT_ADOPTED/);
+  assert.match(notAdopted.explain, /^导出同源判定说明（NOT_ADOPTED）：/);
+  assert.match(notAdopted.host, /^宿主导出执行器：MISSING/);
+
+  const ready = model.exportBindingLabels(model.describeExportBinding({
+    status: 'READY',
+    adoptedVersionId: 'ver-2',
+    currentVersionId: 'ver-2',
+    sourceTreeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+    exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+    matchesSubmission: true,
+    hostExecutor: 'READY',
+  }), 'READY');
+  assert.match(ready.headline, /^导出同源判据：READY（已采用 ver-2）/);
+  assert.match(ready.explain, /^导出同源判定说明（READY）：/);
+  assert.match(ready.host, /^宿主导出执行器：READY/);
+
+  const stale = model.exportBindingLabels(model.describeExportBinding({ status: 'STALE', note: '当前版本已不是 ver-2' }), 'MISSING');
+  assert.match(stale.headline, /^导出同源判据：STALE/);
+  assert.match(stale.explain, /^导出同源判定说明（STALE）：/);
+  // 状态变化 → 三个名称全部随之变化（不是同一串静态文案）
+  assert.notEqual(notAdopted.headline, ready.headline);
+  assert.notEqual(notAdopted.explain, ready.explain);
+  assert.notEqual(notAdopted.host, ready.host);
+  assert.notEqual(stale.headline, notAdopted.headline);
+});
+
+test('T19 渲染：三个状态节点的 aria 名称就是真实状态值（UIA 直接读得到）', async () => {
+  const { model } = await loadModules();
+  const notAdopted = renderView({
+    state: buildState(model, {}),
+    actions: {},
+    exportHost: { executor: 'MISSING', note: '本应用未接 Composer 导出执行器' },
+  });
+  assert.match(notAdopted, /id="ws-export-binding-headline" aria-label="导出同源判据：NOT_ADOPTED"/, '标题名称必须带 NOT_ADOPTED');
+  assert.match(notAdopted, /id="ws-export-binding-explain" aria-label="导出同源判定说明（NOT_ADOPTED）：/, '说明名称必须带状态值');
+  assert.match(notAdopted, /id="ws-export-host-status" aria-label="宿主导出执行器：MISSING（/, '宿主名称必须带 MISSING');
+
+  const ready = renderView({
+    state: buildState(model, {
+      adopt: { status: 'ADOPTED', data: { adoptedVersionId: 'ver-2', currentVersionId: 'ver-2', treeDigest: EXPORT_DIGESTS.sourceTreeDigest }, at: null },
+      exportBinding: model.normalizeExportBinding({
+        status: 'READY',
+        adoptedVersionId: 'ver-2',
+        currentVersionId: 'ver-2',
+        sourceTreeDigest: EXPORT_DIGESTS.sourceTreeDigest,
+        exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+        matchesSubmission: true,
+        hostExecutor: 'MISSING',
+      }),
+    }),
+    actions: {},
+  });
+  assert.match(ready, /id="ws-export-binding-headline" aria-label="导出同源判据：READY（已采用 ver-2）"/);
+  assert.match(ready, /id="ws-export-binding-explain" aria-label="导出同源判定说明（READY）：/);
+  // 状态变化后名称确实不同（同一个 id，名字跟着状态走）
+  assert.notEqual(
+    notAdopted.match(/id="ws-export-binding-headline" aria-label="([^"]*)"/)[1],
+    ready.match(/id="ws-export-binding-headline" aria-label="([^"]*)"/)[1],
+  );
+  // 仍然不许出现「已导出」正向结论
+  for (const html of [notAdopted, ready]) {
+    assert.doesNotMatch(html, /已导出成功|导出完成|已导出：/);
+  }
+});
+
+test('T19 脚本：如实口径里导出三项改成直接读值（pattern 断言），并含未采用=NOT_ADOPTED', () => {
+  const byId = (id) => verifyScript.REQUIRED_TRUTHFUL_TEXTS.filter((item) => item.automationId === id);
+  const headline = byId('ws-export-binding-headline');
+  assert.equal(headline.length, 1, '必须有 headline 读值口径');
+  assert.ok(headline[0].pattern instanceof RegExp, 'headline 口径必须是正则读值');
+  assert.match('导出同源判据：NOT_ADOPTED', headline[0].pattern);
+  assert.match('导出同源判据：READY（已采用 ver-2）', headline[0].pattern);
+  assert.doesNotMatch('导出同源判据标题', headline[0].pattern, '旧静态标签不能被当成状态值');
+
+  const explain = byId('ws-export-binding-explain');
+  assert.equal(explain.length, 1);
+  assert.match('导出同源判定说明（NOT_ADOPTED）：尚未采用…', explain[0].pattern);
+
+  const host = byId('ws-export-host-status');
+  assert.equal(host.length, 1);
+  assert.match('宿主导出执行器：MISSING（未接宿主执行器…）', host[0].pattern);
+  assert.match('宿主导出执行器：READY（已接宿主执行器）', host[0].pattern);
+  assert.doesNotMatch('宿主导出执行器状态', host[0].pattern, '旧静态标签不能被当成状态值');
+
+  // 未采用必须读得到 NOT_ADOPTED
+  const notAdoptedEntry = verifyScript.REQUIRED_TRUTHFUL_TEXTS.find((item) => item.text === '尚未采用，无导出判据');
+  assert.ok(notAdoptedEntry, '必须有「尚未采用，无导出判据」口径');
+
+  // 必需控件里三个读值节点必须都在（27 → 30 的来源）
+  for (const id of ['ws-export-binding-headline', 'ws-export-binding-explain', 'ws-export-host-status']) {
+    assert.ok(verifyScript.REQUIRED_CONTROLS.some((item) => item.automationId === id), `必需控件必须包含 ${id}`);
+  }
+
+  // observeExportBinding 首选直接读值，不再只靠反推
+  const directRead = fakeSnap([{ automationId: 'ws-export-binding-headline', name: '导出同源判据：STALE' }]);
+  assert.equal(verifyScript.observeExportBinding(directRead), '导出同源判据：STALE');
+});

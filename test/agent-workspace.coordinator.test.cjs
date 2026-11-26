@@ -77,6 +77,8 @@ function fakeChecks(state) {
           const exportedRoot = path.join(request.exportParentDir, 'dry-run');
           fs.mkdirSync(exportedRoot, { recursive: true });
           counters.exportTreeDigest = composerDigest.treeSha256(exportedRoot);
+          // 供「同源导出」用例复算/篡改派生导出树。
+          counters.exportedRoot = exportedRoot;
           return {
             ok: true,
             checkId: request.checkId,
@@ -1894,4 +1896,106 @@ test('R01-R2/F1：>64 文件的基础树上只改 pages/menu/index.wxml，get_di
     bigDiff.data.files.map((item) => item.path),
     '截断后的条目集合与顺序必须与用户视图一致',
   );
+});
+
+/* ==================================================================== */
+/* R01-R2/F2：「采用版本 → 派生导出树」的只读绑定（同源导出的判据来源）   */
+/* ==================================================================== */
+
+test('R01-R2/F2：adopt 重算的 exportTreeDigest 落到 attempt 元数据并经 getAttemptState 只读暴露', async (t) => {
+  const { userDataDir } = setup(t);
+  const counters = { calls: 0, hold: null };
+  const fake = fakeChecks(counters);
+  const coordinator = createRunCoordinator({ userDataDir, checks: fake.registry });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '同源导出',
+  });
+  const ctx = ctxOf(run);
+  const attemptFile = path.join(attemptDirOf(userDataDir, run), 'attempt.json');
+
+  await coordinator.invokeTool({
+    ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: '<view>same-origin</view>' }] },
+  });
+  await runGateChecks(coordinator, ctx);
+  const submitted = coordinator.submitAttempt({ ...ctx, targetPage: 'menu', summary: '同源导出' });
+  assert.strictEqual(submitted.ok, true, JSON.stringify(submitted));
+  const submittedExportTreeDigest = counters.exportTreeDigest;
+  assert.match(String(submittedExportTreeDigest), /^sha256:[0-9a-f]{64}$/, String(submittedExportTreeDigest));
+  assert.strictEqual(submitted.exportTreeDigest, submittedExportTreeDigest, '提交必须回传本次 dry-run 的导出树摘要');
+  assert.strictEqual(typeof submitted.exportRelative, 'string', '提交必须回传派生导出树的相对根');
+
+  // 采用前：状态视图已能从提交证据读出绑定（adoptedVersionId 仍为 null）。
+  const beforeAdopt = coordinator.getAttemptState(ctx);
+  assert.strictEqual(beforeAdopt.adoptedVersionId, null);
+  assert.strictEqual(beforeAdopt.exportTreeDigest, submittedExportTreeDigest);
+  assert.strictEqual(beforeAdopt.exportRelative, submitted.exportRelative);
+  assert.strictEqual(beforeAdopt.verification.submission.exportTreeDigest, submittedExportTreeDigest,
+    'verification.submission 必须给出提交时的导出树摘要');
+
+  const adopted = coordinator.adoptAttempt({ ...ctx, targetPage: 'menu', partialConfirmed: true });
+  assert.strictEqual(adopted.ok, true, JSON.stringify(adopted));
+  assert.strictEqual(adopted.adoptedVersionId, 'v2');
+  assert.strictEqual(adopted.exportTreeDigest, submittedExportTreeDigest,
+    'adopt 必须把重算后的导出树摘要回传（重算结果按定义等于提交证据）');
+  assert.match(String(adopted.treeDigest), /^sha256:[0-9a-f]{64}$/, '版本源码树摘要必须与导出树摘要分开给');
+
+  // 采用后：绑定落盘到 attempt 元数据，并通过状态视图只读暴露（不新增 facade 方法）。
+  const meta = readJson(attemptFile);
+  assert.strictEqual(meta.status, 'adopted');
+  assert.strictEqual(meta.adoptedVersionId, 'v2');
+  assert.strictEqual(meta.exportTreeDigest, submittedExportTreeDigest, 'adopt 重算摘要必须落盘');
+  assert.strictEqual(meta.exportRelative, submitted.exportRelative);
+  const afterAdopt = coordinator.getAttemptState(ctx);
+  assert.strictEqual(afterAdopt.status, 'adopted');
+  assert.strictEqual(afterAdopt.adoptedVersionId, 'v2');
+  assert.strictEqual(afterAdopt.exportTreeDigest, submittedExportTreeDigest);
+  assert.strictEqual(afterAdopt.exportRelative, submitted.exportRelative);
+  // 两条摘要语义不同、都必须可核对：版本源码树 ≠ 派生导出树。
+  assert.notStrictEqual(afterAdopt.treeDigest, afterAdopt.exportTreeDigest);
+  // 摘要本身是相对事实：不得夹带绝对路径。
+  h.assertNoPathLeak(afterAdopt, [userDataDir, attemptDirOf(userDataDir, run)]);
+});
+
+test('R01-R2/F2：采用前派生导出树被篡改 → adopt 判 AGENT_EVIDENCE_STALE，且不写任何采用元数据', async (t) => {
+  const { userDataDir } = setup(t);
+  const counters = { calls: 0, hold: null };
+  const fake = fakeChecks(counters);
+  const coordinator = createRunCoordinator({ userDataDir, checks: fake.registry });
+  const run = coordinator.startRun({
+    projectId: PROJECT_ID, targetPage: 'menu', operation: 'edit-page', utterance: '导出树被改',
+  });
+  const ctx = ctxOf(run);
+  const attemptFile = path.join(attemptDirOf(userDataDir, run), 'attempt.json');
+
+  await coordinator.invokeTool({
+    ...ctx, tool: 'write_files', args: { changes: [{ path: 'pages/menu/index.wxml', content: '<view>tamper</view>' }] },
+  });
+  await runGateChecks(coordinator, ctx);
+  const submitted = coordinator.submitAttempt({ ...ctx, targetPage: 'menu' });
+  assert.strictEqual(submitted.ok, true, JSON.stringify(submitted));
+  const submittedExportTreeDigest = counters.exportTreeDigest;
+  const metaBefore = readJson(attemptFile);
+
+  // 提交后有人动了派生导出树（不是候选树）：adopt 必须按 TASK §4 重算并判 stale。
+  assert.strictEqual(typeof counters.exportedRoot, 'string', '夹具必须记录派生导出根');
+  fs.writeFileSync(path.join(counters.exportedRoot, 'tampered.txt'), 'not-from-composer\n', 'utf8');
+
+  const stale = coordinator.adoptAttempt({ ...ctx, targetPage: 'menu', partialConfirmed: true });
+  assert.strictEqual(stale.ok, false, JSON.stringify(stale));
+  assert.strictEqual(stale.code, CODES.EVIDENCE_STALE, JSON.stringify(stale));
+  assert.strictEqual(stale.nextAction, 'rerun-checks', '陈旧证据只允许重跑检查');
+  assert.ok(stale.issues.some((issue) => issue.code === 'EVIDENCE_STALE_RERUN_CHECKS'), JSON.stringify(stale.issues));
+
+  // 零采用落盘：状态、版本指针、导出摘要都不许被写。
+  const metaAfter = readJson(attemptFile);
+  assert.deepStrictEqual(metaAfter, metaBefore, 'stale 的 adopt 不得改 attempt 元数据');
+  assert.strictEqual(metaAfter.status, 'submitted');
+  assert.strictEqual(metaAfter.adoptedVersionId, undefined);
+  assert.strictEqual(metaAfter.exportTreeDigest, undefined, 'stale 时不得写采用期导出摘要');
+  const stateAfter = coordinator.getAttemptState(ctx);
+  assert.strictEqual(stateAfter.status, 'submitted');
+  assert.strictEqual(stateAfter.adoptedVersionId, null);
+  assert.strictEqual(stateAfter.exportTreeDigest, submittedExportTreeDigest,
+    '状态视图仍只报提交时的（未被篡改的）导出摘要');
+  assert.strictEqual(coordinator.getRun({ projectId: PROJECT_ID, runId: run.runId }).state, 'submitted');
 });

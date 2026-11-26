@@ -1426,6 +1426,16 @@ function createRunCoordinator(options) {
       submittedAt: attempt.meta.submittedAt || null,
       candidateId: attempt.meta.candidateId || null,
       adoptedVersionId: attempt.meta.adoptedVersionId || null,
+      // 「采用版本 → 派生导出树」的只读绑定事实（E-ALL「同源导出」的判据来源）。
+      // - 提交后：等于提交证据里的 dry-run 导出树摘要（verification/submission.json#exportTreeDigest）；
+      // - 采用后：等于 adopt 时**按当前派生导出树重算**并与提交证据比对通过的摘要（attempt.json#exportTreeDigest）。
+      // 平台没有“按版本再导出一次”的能力：同源只能以「digest 绑定 + 项目既有导出入口」表达。
+      exportRelative: typeof attempt.meta.exportRelative === 'string'
+        ? attempt.meta.exportRelative
+        : (submission && typeof submission.exportRelative === 'string' ? submission.exportRelative : null),
+      exportTreeDigest: typeof attempt.meta.exportTreeDigest === 'string'
+        ? attempt.meta.exportTreeDigest
+        : (submission && typeof submission.exportTreeDigest === 'string' ? submission.exportTreeDigest : null),
       // R01-F3：回合预算的**只读事实**（directTurns 是已预留回合数，含失败/取消）。
       // `inFlight` 是进程内单 direct 锁的当前值：true 时 UI 不得再发 continueTurn/submit/adopt。
       turnBudget: {
@@ -1444,6 +1454,9 @@ function createRunCoordinator(options) {
             candidateId: submission.candidateId || null,
             revision: submission.revision || null,
             treeDigest: submission.treeDigest || null,
+            // 同源导出的原始证据：提交时 dry-run 派生导出树的相对根与摘要（只读摘要，不是源码）。
+            exportRelative: typeof submission.exportRelative === 'string' ? submission.exportRelative : null,
+            exportTreeDigest: typeof submission.exportTreeDigest === 'string' ? submission.exportTreeDigest : null,
             partial: Boolean(submission.partial),
             at: submission.at || null,
           }
@@ -2806,10 +2819,15 @@ function createRunCoordinator(options) {
     });
     if (!adopted.ok) return fromModuleFailure(adopted, CODES.ADOPTION_FAILED);
 
+    // 「同源导出」绑定：把 adopt 时**重算并比对通过**的派生导出树摘要落到 attempt 元数据，
+    // 这样采用之后仍有一个只读、可复核的事实（adoptedVersionId + exportTreeDigest + exportRelative），
+    // UI/验证器不必回头猜提交时的证据文件，也不用新增 facade 方法。
     const patch = manifestMod.writeAttemptMeta(attempt, {
       status: ATTEMPT_STATUSES.ADOPTED,
       adoptedVersionId: adopted.versionId,
       adoptedAt: nowIso(),
+      exportTreeDigest: actualExportTreeDigest,
+      exportRelative: typeof submission.exportRelative === 'string' ? submission.exportRelative : null,
     });
     if (!patch.ok) return fromModuleFailure(patch, CODES.ADOPTION_FAILED);
     attempt.meta = patch.meta;
@@ -2832,6 +2850,9 @@ function createRunCoordinator(options) {
       previousVersionId: adopted.previousVersionId,
       adoptedVersionId: adopted.versionId,
       treeDigest: adopted.treeDigest,
+      // 「采用版本 → 派生导出树」：版本源码树摘要 + 派生导出树摘要一起返回，二者都是 sha256 事实。
+      exportTreeDigest: actualExportTreeDigest,
+      exportRelative: typeof submission.exportRelative === 'string' ? submission.exportRelative : null,
       adoption: adopted.version && adopted.version.adoption ? adopted.version.adoption : null,
       targetPage,
     };

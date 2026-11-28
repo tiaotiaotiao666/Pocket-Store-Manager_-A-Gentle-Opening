@@ -2,6 +2,41 @@
 'use strict';
 
 /**
+ * 输出兜底：本脚本常在 Electron 主进程里跑，而控制台可能是会被关闭的管道（后台作业取消、
+ * 父 shell 退出）。管道断开后 `console.log` 的写入错误是**流上的异步 error 事件**，try/catch
+ * 抓不到；Electron 又会把未捕获异常变成模态对话框并挂住进程（看起来像“一直弹窗”）。
+ * 所以先接管流错误，让脚本照常跑完并退出；人读结论同时写在 --out 目录里。
+ */
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
+
+/** 兜底日志：只写 trace 文件（TRACE_FILE 可能还没设好，那就什么也不写）。 */
+function traceRaw(stage, detail) {
+  if (!TRACE_FILE) return;
+  try {
+    fs.appendFileSync(TRACE_FILE, new Date().toISOString() + ' ' + stage
+      + (detail === undefined ? '' : ' ' + JSON.stringify(detail)) + '\n');
+  } catch (error) { /* 忽略 */ }
+}
+
+/**
+ * 未捕获异常/未处理的 Promise 拒绝：落 trace 并退出，绝不在 Electron 里弹框挂住。
+ * 判定仍然只看 --out 目录里的证据，这里只负责「别卡死」。
+ */
+process.on('uncaughtException', (error) => {
+  traceRaw('uncaught', { message: String((error && error.message) || error).slice(0, 300) });
+  process.exitCode = 1;
+  try {
+    const electron = require('electron');
+    if (electron && electron.app && typeof electron.app.exit === 'function') electron.app.exit(1);
+  } catch (inner) { /* 普通 node 宿主 */ }
+  setTimeout(() => process.exit(1), 50);
+});
+process.on('unhandledRejection', (reason) => {
+  traceRaw('unhandled-rejection', { message: String((reason && reason.message) || reason).slice(0, 300) });
+});
+
+/**
  * E4 真实链入口（t7）。两种模式，**证据里严格区分**：
  *
  *   node scripts/e-all-verify/real-chain.cjs --wiring-selftest
@@ -31,6 +66,47 @@ const DEFAULT_OUT_DIR = path.join(REPO, 'docs', 'evidence', 'e-all', 'real');
  * 不改任何判定逻辑，也不接受模型/渲染进程提供的路径（只来自命令行）。
  */
 let OUT_DIR = DEFAULT_OUT_DIR;
+
+/** 开发态 AppID 的唯一合法来源：环境变量 WX_DEV_APPID，或仓库里**已经存在**的 dev 工程配置。 */
+const DEV_APPID_CONFIGS = Object.freeze([
+  'templates/mini-program/project.config.json',
+  'templates/base/ordering-base/1.0.0/src/project.config.json',
+  'templates/base/ordering-base/1.0.0/wechat/project.config.json',
+  'miniprogram/project.config.json',
+]);
+const APPID_RE = /^wx[0-9a-f]{16}$/;
+
+function maskAppidValue(value) {
+  const text = String(value || '');
+  return text.length > 10 ? text.slice(0, 4) + '****' + text.slice(-6) : '';
+}
+
+/**
+ * 解析开发态 AppID。**只读既有事实**：环境变量优先，其次仓库里已有的 dev 工程配置；
+ * 找不到就如实返回 ok:false（调用方据此保持 fail-closed），绝不硬编码第三处。
+ */
+function resolveDevAppid() {
+  const fromEnv = String(process.env.WX_DEV_APPID || '').trim().toLowerCase();
+  if (APPID_RE.test(fromEnv)) {
+    return { ok: true, source: 'env:WX_DEV_APPID', appid: fromEnv, masked: maskAppidValue(fromEnv) };
+  }
+  const tried = [`env:WX_DEV_APPID（${fromEnv ? '格式非法：' + maskAppidValue(fromEnv) : '未设置'}）`];
+  for (const relative of DEV_APPID_CONFIGS) {
+    const filePath = path.join(REPO, relative);
+    if (!fs.existsSync(filePath)) { tried.push(relative + '（不存在）'); continue; }
+    try {
+      const config = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      const appid = String(config.appid || '').trim().toLowerCase();
+      if (APPID_RE.test(appid)) {
+        return { ok: true, source: relative, appid, masked: maskAppidValue(appid) };
+      }
+      tried.push(relative + '（appid=' + (appid ? maskAppidValue(appid) : '空') + '，不是 wx 开发号）');
+    } catch (error) {
+      tried.push(relative + '（解析失败）');
+    }
+  }
+  return { ok: false, tried };
+}
 const IDEA = '商品图更大、价格更突出、卡片圆角更柔和，保留分类与加购逻辑';
 const BUDGET_LIMIT = 24;
 
@@ -91,6 +167,17 @@ function trace(stage, detail) {
     console.log('[trace] ' + line);
   } catch (error) {
     /* 忽略 EPIPE */
+  }
+}
+
+/** 递归复制目录（只用 fs，不 spawn；失败抛给调用方）。 */
+function copyTree(source, target) {
+  fs.mkdirSync(target, { recursive: true });
+  for (const entry of fs.readdirSync(source, { withFileTypes: true })) {
+    const from = path.join(source, entry.name);
+    const to = path.join(target, entry.name);
+    if (entry.isDirectory()) copyTree(from, to);
+    else if (entry.isFile()) fs.copyFileSync(from, to);
   }
 }
 
@@ -378,12 +465,86 @@ async function scenario(real, options) {
     exportTreeDigest: submitted && submitted.data && String(submitted.data.exportTreeDigest || '').slice(0, 24),
   });
 
-  const refused = await real.ipc.invoke('agent:adopt-attempt', { ...ctx, targetPage: 'menu' });
-  record('未确认 partial 必须被拒', Boolean(refused && refused.ok === false && refused.code === 'AGENT_PARTIAL_CONFIRM_REQUIRED'), {
-    code: refused && refused.code, nextAction: refused && refused.nextAction,
-  });
+  // 4.1) E-CLOSE P1：微信真机验证必须落在 **submit 之后、adopt 之前**。
+  //      走产品真实工具面（Coordinator 的 verify_wechat）：平台自己派生导出树、把证据落进
+  //      attempt/verification，adopt 读到的 runtime 证据就是这一次真跑的结果。
+  let wechat = null;
+  if (options.wechat === true) {
+    const devAppid = resolveDevAppid();
+    const wechatStarted = Date.now();
+    let tool = null;
+    try {
+      tool = await real.coordinator.invokeTool({
+        ...ctx,
+        tool: 'verify_wechat',
+        args: devAppid.ok ? { appId: devAppid.appid } : {},
+      });
+    } catch (error) {
+      tool = { ok: false, code: 'WECHAT_TOOL_THREW', message: String((error && error.message) || error) };
+    }
+    const data = (tool && tool.data) || {};
+    wechat = {
+      kind: 'wechat-runtime',
+      path: 'Coordinator.invokeTool(verify_wechat) → checks.verifyWechat → dispatcher → scripts/wechat-devtools-run.cjs',
+      durationMs: Date.now() - wechatStarted,
+      ok: Boolean(tool && tool.ok),
+      code: (tool && tool.code) || null,
+      message: (tool && tool.message) || null,
+      status: data.status || (tool && tool.ok === false ? 'BLOCKED' : 'NOT_RUN'),
+      subjectKind: data.subjectKind || null,
+      pages: typeof data.pages === 'number' ? data.pages : 0,
+      interactions: typeof data.interactions === 'number' ? data.interactions : 0,
+      screenshots: typeof data.screenshots === 'number' ? data.screenshots : 0,
+      evidenceRelative: data.evidenceRelative || null,
+      issues: Array.isArray(data.issues) ? data.issues.slice(0, 5) : [],
+      appid: devAppid.ok
+        ? {
+          source: devAppid.source,
+          masked: devAppid.masked,
+          sha256: require('node:crypto').createHash('sha256').update(devAppid.appid, 'utf8').digest('hex'),
+        }
+        : { source: null, masked: '', missingSources: devAppid.tried },
+    };
+    record('微信真实运行验证（submit 之后、adopt 之前，走 verify_wechat 产品工具）', wechat.status === 'PASS', {
+      status: wechat.status, code: wechat.code, pages: wechat.pages,
+      interactions: wechat.interactions, screenshots: wechat.screenshots,
+      evidenceRelative: wechat.evidenceRelative, appidMasked: wechat.appid.masked,
+      issue: wechat.issues[0] ? wechat.issues[0].code + '：' + wechat.issues[0].message : null,
+    });
+    if (wechat.status !== 'PASS') {
+      notDone.push('微信运行时验证未通过（' + wechat.status + '）：'
+        + (wechat.message || (wechat.issues[0] && wechat.issues[0].message) || '见 attempt 证据')
+        + ' → E 总体只能是开发态 PARTIAL');
+    }
+    // 证据目录拷到本轮证据盘（attempt 在临时 userData 里，dispose 后就没了）。
+    try {
+      const runtimeDir = path.join(attemptDir, 'verification', 'runtime');
+      const target = path.join(OUT_DIR, 'wechat-evidence');
+      if (fs.existsSync(runtimeDir)) {
+        copyTree(runtimeDir, target);
+        wechat.evidenceCopy = path.relative(REPO, target).split(path.sep).join('/');
+      }
+    } catch (error) {
+      wechat.evidenceCopy = null;
+    }
+  }
+  const wechatPass = Boolean(wechat && wechat.status === 'PASS');
 
-  const adopted = await real.ipc.invoke('agent:adopt-attempt', { ...ctx, targetPage: 'menu', partialConfirmed: true });
+  const refused = await real.ipc.invoke('agent:adopt-attempt', { ...ctx, targetPage: 'menu' });
+  if (wechatPass) {
+    // TASK：微信 PASS 不得强制 partial —— 运行时证据已 PASS 时 adopt 不应再要确认。
+    record('微信 PASS → adopt 不再要求 partialConfirmed', Boolean(refused && refused.ok === true), {
+      ok: Boolean(refused && refused.ok), code: refused && refused.code,
+    });
+  } else {
+    record('未确认 partial 必须被拒', Boolean(refused && refused.ok === false && refused.code === 'AGENT_PARTIAL_CONFIRM_REQUIRED'), {
+      code: refused && refused.code, nextAction: refused && refused.nextAction,
+    });
+  }
+
+  const adopted = (wechatPass && refused && refused.ok === true)
+    ? refused
+    : await real.ipc.invoke('agent:adopt-attempt', { ...ctx, targetPage: 'menu', partialConfirmed: true });
   record('确认后 adopt', adopted && adopted.ok === true, {
     ok: Boolean(adopted && adopted.ok), code: adopted && adopted.code,
     adoptedVersionId: adopted && adopted.data && adopted.data.adoptedVersionId,
@@ -425,6 +586,7 @@ async function scenario(real, options) {
   return {
     steps, ctx, image,
     injected,
+    wechat,
     exportRoot,
     checks: checksRound1,
     view: files.slice(0, 20),
@@ -475,8 +637,10 @@ async function runWechat(exportRoot, options) {
   if (!fs.existsSync(runner)) { result.reason = '缺少 scripts/wechat-devtools-run.cjs'; return result; }
   if (!exportRoot || !fs.existsSync(exportRoot)) { result.reason = '导出工程目录不存在（没有可验证的导出树）'; return result; }
 
-  const shotsDir = path.join(OUT_DIR, 'wechat-shots');
+  const shotsDir = path.join(OUT_DIR, 'wechat-shots', 'candidate');
+  const baselineShotsDir = path.join(OUT_DIR, 'wechat-shots', 'baseline');
   fs.mkdirSync(shotsDir, { recursive: true });
+  fs.mkdirSync(baselineShotsDir, { recursive: true });
   const evidenceFile = path.join(OUT_DIR, 'wechat-verify.json');
   const logFile = path.join(OUT_DIR, 'wechat-verify.log');
   const fd = fs.openSync(logFile, 'w');
@@ -485,9 +649,10 @@ async function runWechat(exportRoot, options) {
     const nodeExe = process.versions.electron ? (process.env.E_ALL_NODE || 'node') : process.execPath;
     let child;
     try {
-      child = require('node:child_process').spawn(nodeExe, [
-        runner, exportRoot, '--auto-port', '9420', '--json', evidenceFile, '--shots', shotsDir,
-      ], { stdio: ['ignore', fd, fd], env: { ...process.env, ELECTRON_RUN_AS_NODE: '' } });
+      const runnerArgs = [runner, exportRoot, '--auto-port', '9420', '--json', evidenceFile, '--shots', shotsDir];
+      if (options.appid) runnerArgs.push('--appid', options.appid);
+      if (options.baselineRoot) runnerArgs.push('--baseline-root', options.baselineRoot, '--baseline-shots', baselineShotsDir);
+      child = require('node:child_process').spawn(nodeExe, runnerArgs, { stdio: ['ignore', fd, fd], env: { ...process.env, ELECTRON_RUN_AS_NODE: '' } });
     } catch (error) {
       resolve(-1);
       return;
@@ -501,8 +666,32 @@ async function runWechat(exportRoot, options) {
   if (fs.existsSync(evidenceFile)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(evidenceFile, 'utf8'));
-      result.evidence = { status: parsed.status || parsed.overall || null, keys: Object.keys(parsed).slice(0, 12) };
+      result.evidence = {
+        status: parsed.status || parsed.overall || null,
+        keys: Object.keys(parsed).slice(0, 16),
+        summary: {
+          pages: (parsed.pages || []).length,
+          requiredInteractions: (parsed.requiredInteractions || []).map((item) => item.id + ':' + item.status),
+          screenshots: (parsed.screenshots || []).length,
+          baselineStatus: parsed.baseline ? parsed.baseline.status : null,
+          baselineShots: parsed.baseline && Array.isArray(parsed.baseline.shots) ? parsed.baseline.shots.length : 0,
+        },
+      };
       result.status = String(parsed.status || parsed.overall || 'BLOCKED').toUpperCase();
+      result.appid = parsed.appid || null;
+      result.sourceCandidate = parsed.sourceCandidate || null;
+      result.verificationCopy = parsed.verificationCopy || null;
+      result.requiredInteractions = Array.isArray(parsed.requiredInteractions) ? parsed.requiredInteractions : [];
+      result.baseline = parsed.baseline || null;
+      result.blocked = parsed.blocked || null;
+      // 摘要绑定：运行器登记的源候选摘要必须等于 adopt 期登记的 exportTreeDigest。
+      const sourceDigest = parsed.sourceCandidate && parsed.sourceCandidate.treeDigest ? parsed.sourceCandidate.treeDigest : null;
+      result.sourceTreeDigest = sourceDigest;
+      result.expectedTreeDigest = options.exportTreeDigest || null;
+      if (options.exportTreeDigest && sourceDigest && sourceDigest !== options.exportTreeDigest) {
+        result.status = 'BLOCKED';
+        result.reason = 'AGENT_EVIDENCE_STALE：验证所用导出树与 adopt 登记的 exportTreeDigest 不一致';
+      }
     } catch (error) {
       result.reason = '微信证据 JSON 解析失败';
     }
@@ -523,9 +712,20 @@ async function runWechat(exportRoot, options) {
       if (cleanText !== rawText) fs.writeFileSync(target, cleanText, 'utf8');
     } catch (error) { /* 脱敏失败不影响判定 */ }
   }
-  if (result.status === 'PASS' && (result.shots.length === 0 || exitCode !== 0)) {
-    result.status = 'BLOCKED';
-    result.reason = '运行器报 PASS 但没有截图/退出码非 0 → 不作数';
+  // PASS 的硬条件（缺一条就降级，绝不「口头 PASS」）：
+  // ① 退出码 0；② 有候选截图；③ 7 项必查交互全 PASS；④ before（基线）也必须 PASS。
+  if (result.status === 'PASS') {
+    const reasons = [];
+    if (exitCode !== 0) reasons.push('运行器退出码 ' + exitCode);
+    if (result.shots.length === 0) reasons.push('没有候选截图');
+    const failedInteractions = (result.requiredInteractions || []).filter((item) => item.status !== 'PASS');
+    if ((result.requiredInteractions || []).length === 0) reasons.push('没有必查交互记录');
+    else if (failedInteractions.length > 0) reasons.push('必查交互未全 PASS：' + failedInteractions.map((item) => item.id + ':' + item.status).join(','));
+    if (!result.baseline || result.baseline.status !== 'PASS') reasons.push('before 基线未 PASS');
+    if (reasons.length > 0) {
+      result.status = 'BLOCKED';
+      result.reason = '运行器报 PASS 但不满足硬条件 → 不作数：' + reasons.join('；');
+    }
   }
   if (result.status !== 'PASS' && !result.reason) {
     result.reason = '微信运行器判定 ' + result.status + '（见 wechat-verify.json）';
@@ -768,6 +968,8 @@ async function main() {
       return 2;
     }
 
+    // 微信验证只在完整真实链里跑（stub/vision 模式不碰开发者工具）。
+    options.wechat = options.mode === 'real-chain';
     const outcome = options.mode === 'real-vision'
       ? await visionScenario(real, options)
       : await scenario(real, options);
@@ -810,7 +1012,12 @@ async function main() {
       // 先落一次盘：即使后面的微信判定卡住/超时，场景 1–3 的真实证据也已固定。
       report.verdict = 'PARTIAL';
       writeReport(report);
-      report.wechat = await runWechat(outcome.exportRoot, options);
+      // 微信验证已在 scenario 内（submit 之后、adopt 之前）真实跑过：直接采用它的结论；
+      // 只有工具面不可用时才退回直接调用固定运行器（并如实标注走的哪条路）。
+      report.wechat = outcome.wechat || await runWechat(outcome.exportRoot, {
+        ...options,
+        exportTreeDigest: (outcome.attemptState && outcome.attemptState.exportTreeDigest) || null,
+      });
       report.reactVsWechat = {
         reactShots: '不在本证据内（UI 侧截图见 docs/evidence/e-all 之外的 UI 证据，二者严格分开）',
         wechatShots: report.wechat.shots,

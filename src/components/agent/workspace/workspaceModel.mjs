@@ -92,12 +92,47 @@ export const WS_ERROR_PRESENTATION = Object.freeze({
     label: '导出证据陈旧（STALE）',
     hint: '版本指针在采用后发生变化（撤销/重做）：需要重新采用再导出。',
   },
+  // P2/E-CLOSE：adopted 版本树导出执行器的真实错误码（由主进程 export-adopted.cjs 给出）。
+  AGENT_EXPORT_NOT_ADOPTED: {
+    kind: 'blocked',
+    label: '没有可导出的 adopted 版本（BLOCKED）',
+    hint: '导出只接受已 adopted 的 attempt：版本采用记录或 attempt 状态不符，本次没有产生导出物。',
+  },
+  AGENT_EXPORT_SOURCE_MISSING: {
+    kind: 'missing',
+    label: '派生导出树缺失（MISSING）',
+    hint: 'adopt 期记录的派生导出树不存在或路径不规范：需要重跑 composer.dry-run 并重新提交/采用，本次没有产生导出物。',
+  },
+  AGENT_EXPORT_TARGET_NOT_EMPTY: {
+    kind: 'blocked',
+    label: '目标目录已存在且非空（BLOCKED）',
+    hint: '同名导出目录已存在：绝不覆盖既有导出，请先自行确认或换一个目标位置。',
+  },
+  AGENT_EXPORT_TARGET_INVALID: {
+    kind: 'blocked',
+    label: '导出目标位置不可用（BLOCKED）',
+    hint: '目标位置只能由主进程按既有 token 解析：链接/越界/不可写都直接拒绝。',
+  },
+  AGENT_EXPORT_APPID_FAILED: {
+    kind: 'failed',
+    label: 'AppID 写入失败（FAILED）',
+    hint: 'AppID 后处理未通过自检：本次目标目录已清理，没有产生可用导出物。',
+  },
+  AGENT_EXPORT_FAILED: {
+    kind: 'failed',
+    label: '导出执行失败（FAILED）',
+    hint: '复制或复核失败：本次创建的目标目录已删除，不留半成品。',
+  },
+  AGENT_EXPORT_IDENTITY_MISMATCH: {
+    kind: 'stale',
+    label: '版本身份不一致（STALE）',
+    hint: '请求的 attempt/版本与当前版本指针或采用记录不一致：先采用，再按该 adopted 版本导出。',
+  },
   AGENT_STATIC_GATE_FAILED: {
     kind: 'blocked',
     label: '静态门禁 BLOCKED',
     hint: '四项冻结检查没有全部 PASS：候选被门禁挡住，不能提交/采用。',
-  },
-  AGENT_ADOPTION_FAILED: {
+  },  AGENT_ADOPTION_FAILED: {
     kind: 'blocked',
     label: '采用被拒（BLOCKED）',
     hint: '采用条件不满足（状态/证据/门禁），没有落地任何版本。',
@@ -262,11 +297,86 @@ export const WS_EXPORT_HOST_MISSING_LINE =
 /* ------------------------------------------------------------------ */
 
 export const WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT =
-  'adopted 版本树 → 可交付目录的导出执行器：MISSING / NOT_RUN（本轮未实现；判据可核对，导出物不存在）';
+  'adopted 版本树 → 可交付目录的导出执行器：MISSING / NOT_RUN'
+  + '（执行器已接线，但本次还没有真实调用：只有真实导出并复核通过，状态才写 EXPORTED）';
 
 export const WS_EXPORT_PROJECT_ENTRY_TEXT =
-  '「去项目的导出入口」打开的是项目既有的「部署与导出」：它导出项目组合计划（Composer plan），'
+  '「去项目的导出入口」是**另一条链**：它打开项目既有的「部署与导出」，导出项目组合计划（Composer plan），'
   + '不是本面板展示的 adopted 版本树；两者不是同一对象，不能用它冒充版本树导出';
+
+/* ------------------------------------------------------------------ */
+/* P2/E-CLOSE：adopted 版本树 → 可交付目录的**真实导出执行器**（已接线）  */
+/*                                                                     */
+/* 事实来源：`agent:export-adopted`（主进程 `export-adopted.cjs`）。     */
+/* 口径：                                                              */
+/*   1) UI 只有「导出采用版本」一个入口，参数只有目标位置 token；        */
+/*   2) 状态只有真实调用后才前进：NOT_RUN → RUNNING → EXPORTED/FAILED；  */
+/*      EXPORTED 只在主进程返回真实结果（目录名 + 文件数 + 摘要）后写；   */
+/*   3) 失败保留真实错误码与原因，绝不预写、也不假装「已导出」；         */
+/*   4) 项目既有「部署与导出」入口是**另一条链**（composer 组合计划），   */
+/*      与本面板的 adopted 版本树导出不是同一对象，文案必须写明。        */
+/* ------------------------------------------------------------------ */
+
+/** 既有安全目标位置 token（与主进程 `export-adopted.cjs#TARGET_TOKENS` 一致）。 */
+export const WS_EXPORT_TARGET_TOKENS = Object.freeze(['__default__', '__preview__']);
+
+export const WS_EXPORT_TARGET_LABELS = Object.freeze({
+  __default__: '默认导出位置',
+  __preview__: '应用内预览位置',
+});
+
+/** 执行器状态（只有这五个；EXPORTED 只能来自真实调用结果）。 */
+export const WS_EXPORT_EXECUTOR_STATES = Object.freeze({
+  notRun: 'NOT_RUN',
+  running: 'RUNNING',
+  exported: 'EXPORTED',
+  failed: 'FAILED',
+  blocked: 'BLOCKED',
+  stale: 'STALE',
+  cancelled: 'CANCELLED',
+  requested: 'REQUESTED',
+});
+
+export const WS_EXPORT_ADOPTED_EXECUTOR_TEXT =
+  'adopted 版本树 → 可交付目录：主进程按 adoptedVersionId 复用 adopt 期已校验的派生导出树，'
+  + '重算候选 treeDigest 与 exportTreeDigest 后才复制；目标目录必须不存在或为空，绝不覆盖既有导出';
+
+export const WS_EXPORT_ADOPTED_CHAIN_TEXT =
+  '本按钮导出的是**adopted 版本树**（`agent:export-adopted`，另一条链上独立的执行器）；'
+  + '项目既有「部署与导出」导出的是**项目组合计划**（Composer plan）。两条链不同源、不同产物，不得互相顶替';
+
+export const WS_EXPORT_EXPORTED_NOTE_TEXT =
+  'EXPORTED 只表示主进程真实完成复制并复核通过（目录名 + 文件数 + 导出树摘要都在上方）；'
+  + '它不等于微信运行时验收，也不改动 adopted 版本与候选树摘要';
+
+/** 控制器产出的导出执行结果 → 展示层口径（有界、去噪、不回传任何路径）。 */
+export function describeExportExecution(raw) {
+  const source = raw && typeof raw === 'object' ? raw : {};
+  const allowed = Object.values(WS_EXPORT_EXECUTOR_STATES);
+  const status = allowed.includes(source.status) ? source.status : WS_EXPORT_EXECUTOR_STATES.notRun;
+  return Object.freeze({
+    status,
+    versionId: boundedText(source.versionId, 64) || null,
+    targetToken: WS_EXPORT_TARGET_TOKENS.includes(source.targetToken) ? source.targetToken : null,
+    targetName: boundedText(source.targetName, 96) || null,
+    fileCount: Number.isInteger(source.fileCount) && source.fileCount > 0 ? source.fileCount : null,
+    exportTreeDigest: boundedText(source.exportTreeDigest, 80) || null,
+    sourceExportTreeDigest: boundedText(source.sourceExportTreeDigest, 80) || null,
+    appidKind: boundedText(source.appidKind, 24) || null,
+    code: boundedText(source.code, 48) || null,
+    note: boundedText(source.note, 240),
+    at: source.at || null,
+  });
+}
+
+/** 执行器状态的可读名称（UIA `Name` 直接读状态值，不靠反推）。 */
+export function exportExecutorLabel(described) {
+  const view = described && described.status ? described : describeExportExecution(null);
+  const target = view.targetName ? `｜目标目录 ${view.targetName}` : '';
+  const files = view.fileCount ? `｜文件数 ${view.fileCount}` : '';
+  const digest = view.exportTreeDigest ? `｜导出树摘要 ${view.exportTreeDigest}` : '';
+  return `版本树导出执行器：${view.status}${target}${files}${digest}`;
+}
 
 /** 控制器产出的只读导出判据 → 展示层口径（有界、去噪、不回传任何路径）。 */
 export function normalizeExportBinding(raw) {

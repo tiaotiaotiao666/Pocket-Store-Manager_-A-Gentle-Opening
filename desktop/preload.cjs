@@ -166,4 +166,14 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
 
   // B3：Workspace Agent（版本/读改验/diff/检查/证据）唯一出口。
   workspaceAgent,
+
+  /**
+   * P2/E-CLOSE：adopted 版本树 → 可交付目录的**真实导出执行器**。
+   *
+   * 为什么放在顶层而不是 `workspaceAgent` 里：`workspaceAgent` 的 24 个语义命令是**冻结面**
+   * （`contracts/workspace-agent.v1.json` + 镜像断言），本轮不改冻结契约；导出是桌面能力，
+   * 与 `composerExport` / `exportProject` 同级。参数只有 项目/run/turn/attempt + 目标位置 token，
+   * 渲染进程仍然拿不到任何路径、channel 字符串或通用 fs。
+   */
+  exportAdoptedVersion: (payload) => ipcRenderer.invoke('agent:export-adopted', payload),
 }));

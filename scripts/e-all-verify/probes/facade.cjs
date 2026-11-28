@@ -218,7 +218,9 @@ const CASES = [
     run: async ({ log }) => {
       const source = fs.readFileSync(path.join(fixture.REPO, 'desktop', 'agent-tools-ipc.cjs'), 'utf8');
       const used = new Map();
-      for (const match of source.matchAll(/CODES\.([A-Z_]+)/g)) {
+      // 只统计**本模块**的 CODES 表引用：`EXPORT_CODES.X` 这类前缀别名有自己的表（下一段单独校验），
+      // 不能被 `CODES\.` 的子串匹配误算成本模块缺失（E-CLOSE：修掉这处误报，同时把别名也纳入校验）。
+      for (const match of source.matchAll(/(?<![A-Z_])CODES\.([A-Z_]+)/g)) {
         const line = source.slice(0, match.index).split('\n').length;
         if (!used.has(match[1])) used.set(match[1], line);
       }
@@ -227,13 +229,26 @@ const CASES = [
       log.step('CODES 引用数', { referenced: used.size, declared: declared.size, missing: missing.length });
       assertEqual(missing.length, 0, 'IPC facade 引用了不存在的 CODES 常量（失败体会丢码）：'
         + missing.map(([name, line]) => name + '（第 ' + line + ' 行）').join('、'));
+      // 别名表同样必须存在：`EXPORT_CODES.<X>` 得能在 export-adopted 模块自己的表里找到。
+      const exportCodes = require(path.join(fixture.REPO, 'desktop', 'agent-workspace', 'export-adopted.cjs')).EXPORT_CODES;
+      const exportKeys = new Set(Object.keys(exportCodes || {}));
+      const exportUsed = new Map();
+      for (const match of source.matchAll(/EXPORT_CODES\.([A-Z_]+)/g)) {
+        const line = source.slice(0, match.index).split('\n').length;
+        if (!exportUsed.has(match[1])) exportUsed.set(match[1], line);
+      }
+      const exportMissing = Array.from(exportUsed.entries()).filter(([name]) => !exportKeys.has(name));
+      log.step('EXPORT_CODES 引用数', { referenced: exportUsed.size, declared: exportKeys.size, missing: exportMissing.length });
+      assertEqual(exportMissing.length, 0, 'IPC facade 引用了不存在的 EXPORT_CODES 常量：'
+        + exportMissing.map(([name, line]) => name + '（第 ' + line + ' 行）').join('、'));
       // 只要求 facade 自己产出的码必须在表内（RUN_NOT_FOUND 等由 coordinator 透传，不属于本模块的常量）。
       for (const required of ['PROJECT_ID_INVALID', 'PAYLOAD_INVALID', 'RUNTIME_TOOL_MISSING', 'CHECK_UNKNOWN']) {
         assertEqual(declared.has(required), true, 'CODES 表缺少 facade 自用的冻结码 ' + required);
       }
       return {
-        detail: 'agent-tools-ipc.cjs 的 ' + used.size + ' 个 CODES 引用全部存在',
-        observed: { referenced: used.size, declared: declared.size },
+        detail: 'agent-tools-ipc.cjs 的 ' + used.size + ' 个 CODES 引用与 '
+          + exportUsed.size + ' 个 EXPORT_CODES 引用全部存在',
+        observed: { referenced: used.size, declared: declared.size, exportReferenced: exportUsed.size },
       };
     },
   },

@@ -33,6 +33,13 @@ const path = require('node:path');
 const { execFile } = require('node:child_process');
 
 const sourceBundle = require('./source-bundle.cjs');
+// before/after 的「before」用真实 Composer 产出（同 plan、无 overlay）：与候选导出树同口径。
+const composer = require('../../scripts/composer/index.cjs');
+
+/** 子进程按 node 语义跑（Electron 宿主下必须显式声明）；微信 CLI 子进程由运行器再清理。 */
+const NODE_CHILD_ENV = Object.freeze(
+  /electron/i.test(path.basename(process.execPath)) ? { ELECTRON_RUN_AS_NODE: '1' } : {},
+);
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const DISPATCHER = path.join(REPO_ROOT, 'scripts', 'agent-checks', 'run-check.cjs');
@@ -68,9 +75,23 @@ const CODES = Object.freeze({
   VERSION_NOT_FOUND: 'AGENT_VERSION_NOT_FOUND',
 });
 
+/** before/after 的基线真源：仓库里已存在的只读工程（复制到 os.tmpdir() 后才打开，绝不写原树）。 */
+/**
+ * before/after 的「before」：用**同一份 Composer 计划、不带候选 overlay**再 compose 一次，
+ * 得到的就是「改动前的应用」，且和候选导出树同口径（同门店、同 plan、同渲染环境）。
+ * 不能直接把 `templates/base/ordering-base/1.0.0/src` 交给开发者工具：
+ * 实测那份真源单独打开会 reLaunch 超时（它是 compose 的输入，不是可运行工程）。
+ */
+const BASELINE_PROJECT_NAME = 'baseline-before';
+
 const MAX_ISSUES = 200;
 const MAX_TIMEOUT_MS = 600000;
 const DEFAULT_TIMEOUT_MS = 120000;
+/**
+ * 真机验证的时间下限：候选编译 + 页面/交互 + before 基线编译 + 基线页面，实测 2–8 分钟。
+ * 用默认 120s 会把分发器中途 kill 掉，表现为 SPAWN_FAILED（拿不到任何证据，也没有原因）。
+ */
+const WECHAT_TIMEOUT_FLOOR_MS = 900000;
 
 /** unit.targeted 只允许固定测试文件白名单（与 scripts/agent-checks/run-check.cjs 同步）。 */
 const TARGET_ALLOWLIST = Object.freeze([
@@ -348,7 +369,22 @@ function reportFromProcess(checkId, result, sanitizer) {
     evidenceRelative: typeof parsed.evidenceRelative === 'string' ? parsed.evidenceRelative : undefined,
     screenshots: Array.isArray(parsed.screenshots) ? parsed.screenshots : [],
     pages: Array.isArray(parsed.pages) ? parsed.pages : [],
+    requiredInteractions: Array.isArray(parsed.requiredInteractions) ? parsed.requiredInteractions : [],
+    // 运行器自报的 before/after 事实：摘要绑定与证据去向都要原样带出，别在这一层丢掉。
+    baseline: parsed.baseline && typeof parsed.baseline === 'object' ? parsed.baseline : null,
+    exportTreeDigest: typeof parsed.exportTreeDigest === 'string' ? parsed.exportTreeDigest : null,
+    appid: parsed.appid && typeof parsed.appid === 'object' ? parsed.appid : null,
+    sourceCandidate: parsed.sourceCandidate && typeof parsed.sourceCandidate === 'object' ? parsed.sourceCandidate : null,
   };
+}
+
+/** 排障面包屑：只有 AGENT_CHECK_DEBUG=1 时才写 stderr（不影响判定与证据）。 */
+function dbg(stage, extra) {
+  if (process.env.AGENT_CHECK_DEBUG !== '1') return;
+  try {
+    process.stderr.write('[check] ' + stage
+      + (extra === undefined ? '' : ' ' + JSON.stringify(extra)) + '\n');
+  } catch (error) { /* 忽略 */ }
 }
 
 function defaultRunner(request) {
@@ -361,7 +397,7 @@ function defaultRunner(request) {
         maxBuffer: 4 * 1024 * 1024,
         windowsHide: true,
         shell: false,
-        env: { ...process.env, NODE_OPTIONS: '' },
+        env: { ...process.env, NODE_OPTIONS: '', ...(request.env || {}) },
       }, (error, stdout, stderr) => {
         if (error) {
           resolve({ ok: false, code: error.code || 'SPAWN_FAILED', killed: Boolean(error.killed), stdout: String(stdout || ''), stderr: String(stderr || error.message || ''), durationMs: 0 });
@@ -462,6 +498,44 @@ async function runComposerDryRun(root, parentDir, baseSrc) {
   };
 }
 
+/**
+ * 产出「改动前」的导出树：同一 plan、不带 sourceOverlay。
+ * 只写 attempt 内的 verification/runtime 目录（不进导出树、不写仓库真源、不新增事实源）。
+ */
+async function buildBaselineTree(evidenceDir, sanitize) {
+  try {
+    const context = sourceBundle.loadComposerContext();
+    if (!context || context.ok === false) {
+      return { ok: false, code: 'BASELINE_CONTEXT_MISSING', message: '缺少 Composer 计划，无法生成 before 基线' };
+    }
+    const parentDir = path.join(evidenceDir, 'baseline');
+    if (fs.existsSync(parentDir)) {
+      const stats = fs.lstatSync(parentDir);
+      if (stats.isSymbolicLink() || !stats.isDirectory()) {
+        return { ok: false, code: 'BASELINE_TARGET_INVALID', message: '基线目录不是真实目录' };
+      }
+      fs.rmSync(parentDir, { recursive: true, force: true });
+    }
+    fs.mkdirSync(parentDir, { recursive: true });
+    const composed = await composer.compose({
+      plan: context.plan,
+      parentDir,
+      projectName: BASELINE_PROJECT_NAME,
+      mode: 'development',
+    });
+    if (!composed || composed.ok !== true) {
+      return {
+        ok: false,
+        code: (composed && composed.code) || 'BASELINE_COMPOSE_FAILED',
+        message: String((composed && (composed.message || (composed.errors && composed.errors[0]))) || '基线 compose 失败').slice(0, 200),
+      };
+    }
+    return { ok: true, root: composed.outputPath, treeDigest: composed.treeSha256 || null };
+  } catch (error) {
+    return { ok: false, code: 'BASELINE_COMPOSE_FAILED', message: String((error && error.message) || error).slice(0, 200) };
+  }
+}
+
 function runMiniCheck(exportRoot) {
   const { runChecks } = require(path.join(REPO_ROOT, 'scripts', 'validate-miniprogram.cjs'));
   const result = runChecks(exportRoot);
@@ -538,7 +612,13 @@ function createCheckRegistry(options) {
       command: process.execPath,
       args,
       cwd: REPO_ROOT,
-      timeoutMs: params.timeoutMs || DEFAULT_TIMEOUT_MS,
+      timeoutMs: checkId === 'wechat.verify'
+        ? Math.max(params.timeoutMs || 0, WECHAT_TIMEOUT_FLOOR_MS)
+        : (params.timeoutMs || DEFAULT_TIMEOUT_MS),
+      // 本文件在 Electron 主进程里也会跑：此时 `process.execPath` 是 electron.exe，
+      // 不带这个变量就会去启动一个完整 Electron 应用（还会被 libpng 之类噪声打断），
+      // 表现为 SPAWN_FAILED 的假阻塞。运行器会给微信 CLI 子进程剔掉这个变量。
+      env: NODE_CHILD_ENV,
     };
   }
 
@@ -643,13 +723,60 @@ function createCheckRegistry(options) {
         if (typeof payload.exportRoot !== 'string' || !path.isAbsolute(payload.exportRoot)) {
           return { ok: false, code: CODES.CHECK_UNKNOWN, message: checkId + ' 需要平台派生的导出根（缺根不回落仓库 miniprogram/）' };
         }
-        // wechat-devtools-run.cjs 只吃位置参数 root；appId 仅作证据记录（不拼进 argv）。
-        const extra = ['--root', payload.exportRoot];
+        // E-CLOSE P1：wechat.verify 的证据与截图落在 **attempt 内的 verification/runtime/**
+        // （绝不写进导出树：那会改变 exportTreeDigest），并把平台已校验的 appId 交给固定运行器。
+        // 运行器只在 os.tmpdir() 一次性副本上写 AppID，原导出树与 exportTreeDigest 不变。
+        const evidenceDir = path.join(path.dirname(payload.exportRoot), 'runtime');
+        const evidenceFile = path.join(evidenceDir, 'wechat-verify.json');
+        const shotsDir = path.join(evidenceDir, 'shots');
+        const baselineShotsDir = path.join(evidenceDir, 'baseline-shots');
+        try {
+          fs.mkdirSync(shotsDir, { recursive: true });
+        } catch (error) {
+          return { ok: false, code: CODES.CHECK_UNKNOWN, message: '微信验证证据目录不可写：' + (error && error.message) };
+        }
+        const extra = ['--root', payload.exportRoot, '--json', evidenceFile, '--shots', shotsDir];
+        if (params.appId) extra.push('--appid', params.appId);
+        // before/after：before 必须也是**可运行的同口径工程**，所以用同一 plan 再 compose 一次；
+        // 取消/耗时/失败都不影响「没有 before 就只能是 partial」这条判定（运行器会如实记 NOT_RUN）。
+        let baseline = null;
+        if (params.baseline === false) {
+          baseline = { ok: false, code: 'BASELINE_SKIPPED', message: '调用方显式跳过 before 基线' };
+        } else {
+          dbg('baseline-begin');
+          baseline = await buildBaselineTree(evidenceDir, sanitize);
+          dbg('baseline-end');
+        }
+        if (baseline.ok) {
+          extra.push('--baseline-root', baseline.root, '--baseline-shots', baselineShotsDir);
+        }
+        dbg('export-dispatch', { checkId, baseline: baseline && (baseline.ok ? 'ok' : baseline.code) });
         const result = await runner(dispatcherRequest(checkId, params, extra));
+        dbg('runner-returned', { ok: result && result.ok, code: result && result.code, stdout: String((result && result.stdout) || '').length });
         const report = reportFromProcess(checkId, result, sanitize);
+        // 证据相对路径以 attempt 根为基准（coordinator 只接受 attempt 内的相对引用）。
+        let evidenceRelative = report.evidenceRelative;
+        if (!evidenceRelative) {
+          const attemptRoot = path.dirname(path.dirname(payload.exportRoot));
+          const relative = path.relative(attemptRoot, evidenceFile);
+          if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) {
+            evidenceRelative = relative.split(path.sep).join('/');
+          }
+        }
         return finish(base(checkId, report.status, report.issues, {
           subjectKind,
-          ...(report.evidenceRelative ? { evidenceRelative: report.evidenceRelative } : {}),
+          exportTreeDigest: report.exportTreeDigest || null,
+          pages: Array.isArray(report.pages) ? report.pages.slice(0, 50) : [],
+          requiredInteractions: Array.isArray(report.requiredInteractions) ? report.requiredInteractions.slice(0, 20) : [],
+          screenshots: Array.isArray(report.screenshots) ? report.screenshots.slice(0, 24) : [],
+          baseline: baseline && baseline.ok
+            ? {
+              status: (report.baseline && report.baseline.status) || (baseline.composedStatus || 'NOT_RUN'),
+              treeDigest: baseline.treeDigest || null,
+              shots: (report.baseline && Array.isArray(report.baseline.shots)) ? report.baseline.shots.length : 0,
+            }
+            : { status: 'NOT_RUN', reason: (baseline && baseline.message) || '基线不可用', code: (baseline && baseline.code) || null },
+          ...(evidenceRelative ? { evidenceRelative } : {}),
         }));
       }
 
@@ -682,16 +809,25 @@ function createCheckRegistry(options) {
       },
     });
     if (!result.ok) return result;
-    const parsed = (result.issues || []).length === 0 ? { screenshots: [], pages: [] } : { screenshots: [], pages: [] };
+    // E-CLOSE P1：把运行器真实产出的页面/必查交互/截图如实透传（不再用空数组占位）。
+    const pages = Array.isArray(result.pages) ? result.pages : [];
+    const requiredInteractions = Array.isArray(result.requiredInteractions) ? result.requiredInteractions : [];
+    const screenshots = Array.isArray(result.screenshots) ? result.screenshots : [];
     return {
       ok: true,
       status: result.status,
       durationMs: result.durationMs,
       issues: result.issues,
       subjectKind: result.subjectKind,
-      pages: parsed.pages,
-      interactions: [],
-      screenshots: parsed.screenshots,
+      pages,
+      interactions: requiredInteractions.map((item) => ({
+        id: String((item && item.id) || '').slice(0, 80),
+        status: String((item && item.status) || 'NOT_RUN').slice(0, 16),
+        checked: Boolean(item && item.checked),
+      })),
+      requiredInteractions,
+      screenshots,
+      ...(result.exportTreeDigest ? { exportTreeDigest: result.exportTreeDigest } : {}),
       ...(result.evidenceRelative ? { evidenceRelative: result.evidenceRelative } : {}),
     };
   }

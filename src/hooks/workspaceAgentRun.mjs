@@ -19,6 +19,9 @@ import {
   WS_VERIFICATION_EMPTY_TEXT,
   WS_EXPORT_HOST_MISSING_TEXT,
   WS_EXPORT_NOT_ADOPTED_TEXT,
+  WS_EXPORT_EXPORTED_NOTE_TEXT,
+  WS_EXPORT_TARGET_LABELS,
+  WS_EXPORT_TARGET_TOKENS,
   WS_IMAGE_ASSET_REQUIRED_TEXT,
   WS_IMAGE_DESKTOP_REQUIRED_TEXT,
   WS_IMAGE_NOT_BOUND_RUN_TEXT,
@@ -107,7 +110,21 @@ function initialState(projectId, bridgeAvailable) {
     partialConfirm: { required: false, confirmed: false },
     adopt: { status: 'NOT_RUN', data: null, at: null },
     lifecycle: { last: null },
-    export: { status: 'NOT_RUN', versionId: null, treeDigest: null, exportTreeDigest: null, exportRelative: null, note: '', at: null },
+    export: {
+      status: 'NOT_RUN',
+      versionId: null,
+      treeDigest: null,
+      exportTreeDigest: null,
+      sourceExportTreeDigest: null,
+      exportRelative: null,
+      targetToken: null,
+      targetName: null,
+      fileCount: null,
+      appidKind: null,
+      code: null,
+      note: '',
+      at: null,
+    },
     // T12：「同源导出」只读判据（adoptedVersionId + 源码树摘要 + 派生导出树摘要）。
     // 状态只用 NOT_ADOPTED / READY / MISSING / STALE / AGENT_RUNTIME_TOOL_MISSING —— 没有「已导出」这一态。
     exportBinding: {
@@ -224,6 +241,11 @@ export function createWorkspaceAgentRun(options = {}) {
       message: '桌面版 Workspace Agent 桥不可用（AGENT_RUNTIME_TOOL_MISSING）',
     });
     return false;
+  }
+
+  /** P2：真实导出执行器（`agent:export-adopted`）是否可用；没有就只能如实 MISSING。 */
+  function hasExportExecutor() {
+    return Boolean(facade) && typeof facade.exportAdoptedVersion === 'function';
   }
 
   /* ---------------------------------------------------------------- */
@@ -1055,7 +1077,7 @@ export function createWorkspaceAgentRun(options = {}) {
           exportRelative: null,
           submissionExportTreeDigest: null,
           matchesSubmission: null,
-          hostExecutor: onExport ? 'READY' : 'MISSING',
+          hostExecutor: (onExport || hasExportExecutor()) ? 'READY' : 'MISSING',
           note: WS_EXPORT_NOT_ADOPTED_TEXT,
           at: now(),
         },
@@ -1116,7 +1138,7 @@ export function createWorkspaceAgentRun(options = {}) {
         matchesSubmission: submissionExportTreeDigest && exportTreeDigest
           ? submissionExportTreeDigest === exportTreeDigest
           : null,
-        hostExecutor: onExport ? 'READY' : 'MISSING',
+        hostExecutor: (onExport || hasExportExecutor()) ? 'READY' : 'MISSING',
         note,
         at: now(),
       },
@@ -1168,9 +1190,15 @@ export function createWorkspaceAgentRun(options = {}) {
       setState({ export: { ...base, status, note: message } });
       return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message };
     }
+    // P2/E-CLOSE：两条路都不伪造结果。
+    // - 宿主注入了 onExport → 保持既有语义（把判据交给宿主，状态 REQUESTED，不写已导出）；
+    // - 否则走平台新增的真实执行器 `agent:export-adopted`（adopted 版本树 → 受控目标位置 token）。
     if (!onExport) {
-      setState({ export: { ...base, status: 'MISSING', note: WS_EXPORT_HOST_MISSING_TEXT } });
-      return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message: WS_EXPORT_HOST_MISSING_TEXT };
+      if (!hasExportExecutor()) {
+        setState({ export: { ...base, status: 'MISSING', note: WS_EXPORT_HOST_MISSING_TEXT } });
+        return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message: WS_EXPORT_HOST_MISSING_TEXT };
+      }
+      return exportAdoptedVersion(base, adoptedVersionId);
     }
     let requested = null;
     try {
@@ -1195,6 +1223,92 @@ export function createWorkspaceAgentRun(options = {}) {
       },
     });
     return { ok: true, requested, envelope };
+  }
+
+  /**
+   * P2/E-CLOSE：adopted 版本树 → 可交付目录的**真实**导出执行器。
+   *
+   * 状态口径（不许预写）：
+   * - 调用前只写 `RUNNING`（来自真实点击）；
+   * - 只有主进程返回 `status=EXPORTED` 且带目标目录名 + 文件数 + 导出树摘要，才写 `EXPORTED`；
+   * - 失败一律保留真实错误码与原因（STALE/MISSING/BLOCKED/FAILED/CANCELLED），绝不写「已导出」。
+   * 目标位置只传既有 token（由主进程解析），渲染层不拼任何路径。
+   */
+  async function exportAdoptedVersion(base, adoptedVersionId) {
+    const run = state.run || {};
+    if (!run.runId || !run.turnId || !run.attemptId) {
+      const message = '没有 run/turn/attempt 身份：导出需要 adopted attempt（NOT_RUN）';
+      setError({ code: WS_UI_ERROR_CODES.notRun, message });
+      setState({ export: { ...base, status: 'BLOCKED', code: WS_UI_ERROR_CODES.notRun, note: message } });
+      return { ok: false, code: WS_UI_ERROR_CODES.notRun, message };
+    }
+    const targetToken = WS_EXPORT_TARGET_TOKENS[0];
+    setBusy('export', true);
+    setState({
+      export: {
+        ...base,
+        status: 'RUNNING',
+        code: null,
+        targetToken,
+        note: `正在把 adopted 版本 ${adoptedVersionId} 的派生导出树复制到${WS_EXPORT_TARGET_LABELS[targetToken] || targetToken}（token=${targetToken}）`,
+      },
+    });
+    let envelope = null;
+    try {
+      envelope = await facade.exportAdoptedVersion({
+        projectId,
+        runId: run.runId,
+        turnId: run.turnId,
+        attemptId: run.attemptId,
+        targetToken,
+      });
+    } finally {
+      setBusy('export', false);
+    }
+    if (!envelope || envelope.ok !== true) {
+      const described = describeFailure(envelope);
+      const status = described.kind === 'stale'
+        ? 'STALE'
+        : described.kind === 'cancelled'
+          ? 'CANCELLED'
+          : described.kind === 'missing' || described.kind === 'bridge-missing'
+            ? 'MISSING'
+            : 'FAILED';
+      const note = `${described.label}：${described.message}`;
+      setError({ code: described.code, message: described.message });
+      setState({ export: { ...base, status, code: described.code, targetToken, note } });
+      return envelope || { ok: false, code: described.code, message: described.message };
+    }
+    const data = envelope.data && typeof envelope.data === 'object' ? envelope.data : {};
+    const targetName = typeof data.targetName === 'string' ? data.targetName : null;
+    const executedDigest = typeof data.exportTreeDigest === 'string' ? data.exportTreeDigest : null;
+    const fileCount = Number.isInteger(data.fileCount) ? data.fileCount : 0;
+    // fail-closed：没有「真实导出事实」三件套，绝不写 EXPORTED（只报主进程说了什么）
+    if (data.status !== 'EXPORTED' || !targetName || !executedDigest || fileCount <= 0) {
+      const message = '主进程没有返回完整导出事实（目标目录名/文件数/导出树摘要），按失败处理：本次不写 EXPORTED';
+      setError({ code: WS_UI_ERROR_CODES.exportBlocked, message });
+      setState({ export: { ...base, status: 'FAILED', code: WS_UI_ERROR_CODES.exportBlocked, targetToken, note: message } });
+      return { ok: false, code: WS_UI_ERROR_CODES.exportBlocked, message };
+    }
+    const appidKind = data.appid && typeof data.appid.kind === 'string' ? data.appid.kind : 'unknown';
+    const note = `真实导出事实：目标目录 ${targetName}，文件 ${fileCount} 个，导出树摘要 ${executedDigest}`
+      + `（AppID：${appidKind}）｜${WS_EXPORT_EXPORTED_NOTE_TEXT}`;
+    setState({
+      export: {
+        ...base,
+        status: 'EXPORTED',
+        code: null,
+        targetToken: typeof data.targetToken === 'string' ? data.targetToken : targetToken,
+        targetName,
+        fileCount,
+        exportTreeDigest: executedDigest,
+        sourceExportTreeDigest: typeof data.sourceExportTreeDigest === 'string' ? data.sourceExportTreeDigest : base.exportTreeDigest,
+        appidKind,
+        note,
+      },
+    });
+    pushNotice('export-adopted', `adopted 版本 ${adoptedVersionId} 已导出到目录 ${targetName}（文件 ${fileCount} 个）`);
+    return envelope;
   }
 
   /** 真实微信截图只认 `readVerification` 返回的证据；没有就 BLOCKED，不用预览图顶替。 */

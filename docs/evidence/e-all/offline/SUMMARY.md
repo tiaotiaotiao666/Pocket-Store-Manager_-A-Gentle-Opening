@@ -1,7 +1,7 @@
 # E-ALL 独立验证摘要（mode=offline）
 
-* 生成时间：2026-11-26T12:20:35.085Z
-* 被测提交：`713e8a2`｜node v24.14.0｜耗时 77060ms
+* 生成时间：2026-11-28T17:41:49.165Z
+* 被测提交：`a0e8677`｜node v24.14.0｜耗时 85101ms
 * 结论：**PASS**（PASS=55 / FAIL=0 / BLOCKED=0 / NOT_RUN=0，退出码 0）
 * 原始日志：`docs/evidence/e-all/offline/raw.log`｜机器可读报告：`run-report.json`
 
@@ -43,7 +43,7 @@
 | F02 | facade | 六个通道在项目句柄非法时都返回 ok:false 且 code 形如 AGENT_*；缺 code 的通道即为阻断 UI 分支的缺陷 | 六个通道在非法句柄下都给出 AGENT_* 冻结码 | PASS | `docs/evidence/e-all/offline/raw.log#F02` |
 | F03 | facade | PROGRESS_STAGES 是冻结集合且包含 workspace/write 等阶段；写一轮产生的每个事件 stage 都合法且字段固定 | stage 枚举 22 项且事件字段固定；2 个事件全部合法、无路径泄漏 | PASS | `docs/evidence/e-all/offline/raw.log#F03` |
 | F04 | facade | 三处缺失各自返回 AGENT_RUNTIME_TOOL_MISSING；视图不因此声称已验证（checks 仍 NOT_RUN、partial=true） | direct/注册表/微信验证器三处缺失都返回 AGENT_RUNTIME_TOOL_MISSING；视图仍 NOT_RUN + partial=true | PASS | `docs/evidence/e-all/offline/raw.log#F04` |
-| F05 | facade | desktop/agent-tools-ipc.cjs 源码中所有 CODES.X 引用都能在该模块的 CODES 表里找到 | agent-tools-ipc.cjs 的 26 个 CODES 引用全部存在 | PASS | `docs/evidence/e-all/offline/raw.log#F05` |
+| F05 | facade | desktop/agent-tools-ipc.cjs 源码中所有 CODES.X 引用都能在该模块的 CODES 表里找到 | agent-tools-ipc.cjs 的 26 个 CODES 引用与 2 个 EXPORT_CODES 引用全部存在 | PASS | `docs/evidence/e-all/offline/raw.log#F05` |
 | R01 | redaction | 键集合 == 契约 returns.properties（+ok:true）；files[] 每项只有 path/status/addedLines/removedLines；JSON 无 content/source 字段与任何敏感串 | 字段与契约一致（21 项）；files[] 只有 4 个字段；无 content/source/prompt；无路径/Key/data URL/源码标记 | PASS | `docs/evidence/e-all/offline/raw.log#R01` |
 | R02 | redaction | issues[].message ≤240、无盘符路径/data URI/Key；issue.file 只能是相对路径；issue 字段集合固定 | issues 保留但已脱敏：绝对路径 file 丢弃、message ≤240、无路径/base64/Key | PASS | `docs/evidence/e-all/offline/raw.log#R02` |
 | R03 | redaction | request 键集合 == ["utterance"]；文本无人可读的绝对路径/data URI/Key；多传 messages/root/prompt 一律 AGENT_PAYLOAD_INVALID 且零模型调用 | request 只有 utterance；文本无路径/base64/Key；夹带 messages → AGENT_PAYLOAD_INVALID、零模型调用 | PASS | `docs/evidence/e-all/offline/raw.log#R03` |

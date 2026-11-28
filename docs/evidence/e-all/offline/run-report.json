@@ -2,9 +2,9 @@
   "schemaVersion": "e-all-verify-report.v2",
   "kind": "E-ALL 独立验证结果（scripts/e-all-verify，只读探针，非产品实现）",
   "mode": "offline",
-  "generatedAt": "2026-11-26T12:20:35.085Z",
-  "durationMs": 77060,
-  "head": "713e8a2",
+  "generatedAt": "2026-11-28T17:41:49.165Z",
+  "durationMs": 85101,
+  "head": "a0e8677",
   "node": "v24.14.0",
   "filters": [],
   "categories": [
@@ -140,7 +140,7 @@
         "missingProjectReason": "project_id_invalid",
         "mime": "image/png"
       },
-      "durationMs": 10,
+      "durationMs": 11,
       "logPath": "docs/evidence/e-all/offline/raw.log#N01",
       "knownFinding": null
     },
@@ -159,7 +159,7 @@
         "digestMismatch": "asset_digest_mismatch",
         "truncated": "png_truncated"
       },
-      "durationMs": 14,
+      "durationMs": 13,
       "logPath": "docs/evidence/e-all/offline/raw.log#N02",
       "knownFinding": null
     },
@@ -178,7 +178,7 @@
         "widened": "image_too_large",
         "tightened": "image_too_large"
       },
-      "durationMs": 16,
+      "durationMs": 15,
       "logPath": "docs/evidence/e-all/offline/raw.log#N03",
       "knownFinding": null
     },
@@ -197,7 +197,7 @@
         "autoNo": false,
         "autoYes": true
       },
-      "durationMs": 0,
+      "durationMs": 1,
       "logPath": "docs/evidence/e-all/offline/raw.log#N04",
       "knownFinding": null
     },
@@ -236,7 +236,7 @@
           "code": "AGENT_PAYLOAD_INVALID"
         }
       },
-      "durationMs": 633,
+      "durationMs": 627,
       "logPath": "docs/evidence/e-all/offline/raw.log#N05",
       "knownFinding": null
     },
@@ -271,7 +271,7 @@
       "observed": {
         "writeWithRoot": "AGENT_PAYLOAD_INVALID"
       },
-      "durationMs": 655,
+      "durationMs": 646,
       "logPath": "docs/evidence/e-all/offline/raw.log#I01",
       "knownFinding": null
     },
@@ -289,7 +289,7 @@
         "utteranceChars": 118,
         "offenders": []
       },
-      "durationMs": 795,
+      "durationMs": 777,
       "logPath": "docs/evidence/e-all/offline/raw.log#I02",
       "knownFinding": null
     },
@@ -311,7 +311,7 @@
         ],
         "protoCode": "AGENT_PAYLOAD_INVALID"
       },
-      "durationMs": 579,
+      "durationMs": 583,
       "logPath": "docs/evidence/e-all/offline/raw.log#I03",
       "knownFinding": null
     },
@@ -350,7 +350,7 @@
           "read": "AGENT_PATH_INVALID"
         }
       },
-      "durationMs": 1993,
+      "durationMs": 2268,
       "logPath": "docs/evidence/e-all/offline/raw.log#I04",
       "knownFinding": null
     },
@@ -371,7 +371,7 @@
         "cancelState": "requested",
         "runState": "cancelled"
       },
-      "durationMs": 1097,
+      "durationMs": 1184,
       "logPath": "docs/evidence/e-all/offline/raw.log#C01",
       "knownFinding": null
     },
@@ -388,7 +388,7 @@
         "changedMetaKeys": [],
         "runState": "cancelled"
       },
-      "durationMs": 669,
+      "durationMs": 751,
       "logPath": "docs/evidence/e-all/offline/raw.log#C02",
       "knownFinding": null
     },
@@ -405,7 +405,7 @@
         "directCalls": 0,
         "checkCalls": 0
       },
-      "durationMs": 855,
+      "durationMs": 913,
       "logPath": "docs/evidence/e-all/offline/raw.log#C03",
       "knownFinding": null
     },
@@ -422,7 +422,7 @@
         "runState": "cancelled",
         "inFlight": false
       },
-      "durationMs": 808,
+      "durationMs": 856,
       "logPath": "docs/evidence/e-all/offline/raw.log#C04",
       "knownFinding": null
     },
@@ -439,7 +439,7 @@
         "coordinatorCode": "AGENT_ATTEMPT_BUSY",
         "ipcCode": "AGENT_ATTEMPT_BUSY"
       },
-      "durationMs": 1069,
+      "durationMs": 1104,
       "logPath": "docs/evidence/e-all/offline/raw.log#L01",
       "knownFinding": null
     },
@@ -457,7 +457,7 @@
         "runStateBefore": "running",
         "runStateAfter": "running"
       },
-      "durationMs": 908,
+      "durationMs": 962,
       "logPath": "docs/evidence/e-all/offline/raw.log#L02",
       "knownFinding": null
     },
@@ -475,7 +475,7 @@
         "invokeDirectCode": "AGENT_ATTEMPT_BUSY",
         "directCalls": 1
       },
-      "durationMs": 963,
+      "durationMs": 1044,
       "logPath": "docs/evidence/e-all/offline/raw.log#L03",
       "knownFinding": null
     },
@@ -493,7 +493,7 @@
         "status": "submitted",
         "revision": 2
       },
-      "durationMs": 2378,
+      "durationMs": 2596,
       "logPath": "docs/evidence/e-all/offline/raw.log#L04",
       "knownFinding": null
     },
@@ -511,7 +511,7 @@
         "status": "adopted",
         "adoptedVersionId": "v2"
       },
-      "durationMs": 2706,
+      "durationMs": 2917,
       "logPath": "docs/evidence/e-all/offline/raw.log#L05",
       "knownFinding": null
     },
@@ -528,7 +528,7 @@
         "cancelState": "too-late",
         "continuedCode": "AGENT_ATTEMPT_IMMUTABLE"
       },
-      "durationMs": 2174,
+      "durationMs": 2407,
       "logPath": "docs/evidence/e-all/offline/raw.log#L06",
       "knownFinding": null
     },
@@ -553,7 +553,7 @@
         "retryCode": "AGENT_TURN_LIMIT",
         "directCalls": 1
       },
-      "durationMs": 988,
+      "durationMs": 954,
       "logPath": "docs/evidence/e-all/offline/raw.log#B01",
       "knownFinding": null
     },
@@ -578,7 +578,7 @@
         "retryCode": "AGENT_CANCELLED",
         "directCalls": 1
       },
-      "durationMs": 782,
+      "durationMs": 866,
       "logPath": "docs/evidence/e-all/offline/raw.log#B02",
       "knownFinding": null
     },
@@ -602,7 +602,7 @@
         },
         "retryCode": "AGENT_TURN_LIMIT"
       },
-      "durationMs": 919,
+      "durationMs": 1096,
       "logPath": "docs/evidence/e-all/offline/raw.log#B03",
       "knownFinding": null
     },
@@ -621,7 +621,7 @@
         "directCallsAfterBlock": 0,
         "thirdCode": "AGENT_TURN_LIMIT"
       },
-      "durationMs": 1104,
+      "durationMs": 1199,
       "logPath": "docs/evidence/e-all/offline/raw.log#B04",
       "knownFinding": null
     },
@@ -646,7 +646,7 @@
         },
         "thirdCode": "AGENT_TURN_LIMIT"
       },
-      "durationMs": 1048,
+      "durationMs": 1137,
       "logPath": "docs/evidence/e-all/offline/raw.log#B05",
       "knownFinding": null
     },
@@ -677,7 +677,7 @@
           "inFlight": false
         }
       },
-      "durationMs": 941,
+      "durationMs": 1063,
       "logPath": "docs/evidence/e-all/offline/raw.log#B06",
       "knownFinding": null
     },
@@ -693,7 +693,7 @@
       "observed": {
         "exportRelative": "verification/dry-run"
       },
-      "durationMs": 2855,
+      "durationMs": 3210,
       "logPath": "docs/evidence/e-all/offline/raw.log#E01",
       "knownFinding": null
     },
@@ -717,7 +717,7 @@
         ],
         "nextAction": "rerun-checks"
       },
-      "durationMs": 4412,
+      "durationMs": 5126,
       "logPath": "docs/evidence/e-all/offline/raw.log#E02",
       "knownFinding": null
     },
@@ -735,7 +735,7 @@
         "nextAction": "confirm-partial",
         "adoptedVersionId": "v2"
       },
-      "durationMs": 2953,
+      "durationMs": 3365,
       "logPath": "docs/evidence/e-all/offline/raw.log#E03",
       "knownFinding": null
     },
@@ -753,7 +753,7 @@
         "nextAction": "rerun-checks",
         "recoveredVersion": "v2"
       },
-      "durationMs": 3640,
+      "durationMs": 4115,
       "logPath": "docs/evidence/e-all/offline/raw.log#E04",
       "knownFinding": null
     },
@@ -770,7 +770,7 @@
         "code": "AGENT_CHECK_UNKNOWN",
         "calls": []
       },
-      "durationMs": 881,
+      "durationMs": 990,
       "logPath": "docs/evidence/e-all/offline/raw.log#E05",
       "knownFinding": null
     },
@@ -789,7 +789,7 @@
         "exportRelative": "verification/dry-run",
         "excludesApplied": false
       },
-      "durationMs": 3028,
+      "durationMs": 3462,
       "logPath": "docs/evidence/e-all/offline/raw.log#E06",
       "knownFinding": null
     },
@@ -813,7 +813,7 @@
         ],
         "unknownChannel": "AGENT_PAYLOAD_INVALID"
       },
-      "durationMs": 641,
+      "durationMs": 752,
       "logPath": "docs/evidence/e-all/offline/raw.log#F01",
       "knownFinding": null
     },
@@ -858,7 +858,7 @@
           "message": "projectId 非法"
         }
       },
-      "durationMs": 540,
+      "durationMs": 660,
       "logPath": "docs/evidence/e-all/offline/raw.log#F02",
       "knownFinding": null
     },
@@ -878,7 +878,7 @@
         ],
         "stageEnumSize": 22
       },
-      "durationMs": 1151,
+      "durationMs": 1318,
       "logPath": "docs/evidence/e-all/offline/raw.log#F03",
       "knownFinding": null
     },
@@ -896,7 +896,7 @@
         "check": "AGENT_RUNTIME_TOOL_MISSING",
         "wechat": "AGENT_RUNTIME_TOOL_MISSING"
       },
-      "durationMs": 4083,
+      "durationMs": 4540,
       "logPath": "docs/evidence/e-all/offline/raw.log#F04",
       "knownFinding": null
     },
@@ -908,12 +908,13 @@
       "expected": "desktop/agent-tools-ipc.cjs 源码中所有 CODES.X 引用都能在该模块的 CODES 表里找到",
       "requires": [],
       "status": "PASS",
-      "detail": "agent-tools-ipc.cjs 的 26 个 CODES 引用全部存在",
+      "detail": "agent-tools-ipc.cjs 的 26 个 CODES 引用与 2 个 EXPORT_CODES 引用全部存在",
       "observed": {
         "referenced": 26,
-        "declared": 48
+        "declared": 48,
+        "exportReferenced": 2
       },
-      "durationMs": 8,
+      "durationMs": 9,
       "logPath": "docs/evidence/e-all/offline/raw.log#F05",
       "knownFinding": null
     },
@@ -958,7 +959,7 @@
         ],
         "fileCount": 2
       },
-      "durationMs": 1272,
+      "durationMs": 1347,
       "logPath": "docs/evidence/e-all/offline/raw.log#R01",
       "knownFinding": null
     },
@@ -984,7 +985,7 @@
           }
         ]
       },
-      "durationMs": 1432,
+      "durationMs": 1525,
       "logPath": "docs/evidence/e-all/offline/raw.log#R02",
       "knownFinding": null
     },
@@ -1003,7 +1004,7 @@
         ],
         "utteranceChars": 686
       },
-      "durationMs": 1590,
+      "durationMs": 1615,
       "logPath": "docs/evidence/e-all/offline/raw.log#R03",
       "knownFinding": null
     },
@@ -1027,7 +1028,7 @@
           "pages/menu/index.wxml"
         ]
       },
-      "durationMs": 1229,
+      "durationMs": 1389,
       "logPath": "docs/evidence/e-all/offline/raw.log#R04",
       "knownFinding": null
     },
@@ -1044,7 +1045,7 @@
         "candidateViewFields": 21,
         "diffTruncated": true
       },
-      "durationMs": 1362,
+      "durationMs": 1539,
       "logPath": "docs/evidence/e-all/offline/raw.log#R05",
       "knownFinding": null
     },
@@ -1067,7 +1068,7 @@
           "count": 0
         }
       },
-      "durationMs": 1323,
+      "durationMs": 1496,
       "logPath": "docs/evidence/e-all/offline/raw.log#T01",
       "knownFinding": null
     },
@@ -1094,7 +1095,7 @@
         "sameSequence": true,
         "unchangedInTree": 136
       },
-      "durationMs": 3271,
+      "durationMs": 3556,
       "logPath": "docs/evidence/e-all/offline/raw.log#T02",
       "knownFinding": null
     },
@@ -1112,7 +1113,7 @@
           "pages/menu/index.wxml"
         ]
       },
-      "durationMs": 1174,
+      "durationMs": 1312,
       "logPath": "docs/evidence/e-all/offline/raw.log#T03",
       "knownFinding": null
     },
@@ -1154,7 +1155,7 @@
         ],
         "partial": true
       },
-      "durationMs": 699,
+      "durationMs": 766,
       "logPath": "docs/evidence/e-all/offline/raw.log#T04",
       "knownFinding": null
     },
@@ -1171,7 +1172,7 @@
         "viewCount": 24,
         "diffCount": 24
       },
-      "durationMs": 2233,
+      "durationMs": 2564,
       "logPath": "docs/evidence/e-all/offline/raw.log#T05",
       "knownFinding": null
     },
@@ -1193,7 +1194,7 @@
         "baseFileLastCommit": "f407c49 fix: 补齐堂食桌号选择并收尾会话与门店资料细节",
         "observedCode": "SOURCE_BUNDLE_FILE_HASH_MISMATCH"
       },
-      "durationMs": 2169,
+      "durationMs": 2594,
       "logPath": "docs/evidence/e-all/offline/raw.log#A01",
       "knownFinding": null
     },
@@ -1209,7 +1210,7 @@
       "observed": {
         "code": "AGENT_RUNTIME_TOOL_MISSING"
       },
-      "durationMs": 751,
+      "durationMs": 849,
       "logPath": "docs/evidence/e-all/offline/raw.log#W01",
       "knownFinding": null
     },
@@ -1225,7 +1226,7 @@
       "observed": {
         "code": "AGENT_TXN_ABORTED"
       },
-      "durationMs": 773,
+      "durationMs": 855,
       "logPath": "docs/evidence/e-all/offline/raw.log#W02",
       "knownFinding": null
     },
@@ -1241,7 +1242,7 @@
       "observed": {
         "code": "AGENT_IMAGE_INVALID"
       },
-      "durationMs": 793,
+      "durationMs": 1008,
       "logPath": "docs/evidence/e-all/offline/raw.log#W03",
       "knownFinding": null
     },

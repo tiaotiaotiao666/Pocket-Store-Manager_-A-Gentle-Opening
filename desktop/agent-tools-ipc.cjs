@@ -28,6 +28,7 @@ const manifestMod = require('./agent-workspace/manifest.cjs');
 const versionsMod = require('./agent-workspace/versions.cjs');
 const checksModule = require('./agent-workspace/checks.cjs');
 const sourceBundle = require('./agent-workspace/source-bundle.cjs');
+const exportAdoptedMod = require('./agent-workspace/export-adopted.cjs');
 
 const PROGRESS_CHANNEL = 'agent:progress';
 const COMMAND_PREFIX = 'agent:';
@@ -529,6 +530,18 @@ function createAgentToolsIpc(options) {
   }
   const attachments = opts.attachments || null;
   const emitProgress = typeof opts.emitProgress === 'function' ? opts.emitProgress : null;
+  // P2/E-CLOSE：`agent:export-adopted` 的目标位置只认既有 token；
+  // 真实父目录由主进程按 token 解析后注入（`exportParents`），本进程绝不接受渲染层给绝对路径。
+  // main.cjs 目前未接线该选项 → 回落到应用私有目录下的固定子目录（与 Composer 默认位置候选同一处）。
+  const exportParents = opts.exportParents && typeof opts.exportParents === 'object' ? opts.exportParents : {};
+  function exportParentDirOf(token) {
+    const injected = exportParents[token];
+    if (typeof injected === 'string' && injected.trim() && path.isAbsolute(injected)) return path.resolve(injected);
+    if (!userDataDir) return null;
+    if (token === '__default__') return path.join(userDataDir, 'exports');
+    if (token === '__preview__') return path.join(userDataDir, 'preview-projects');
+    return null;
+  }
   // E0-W2：提交/采用必须经 Coordinator（唯一执行所有者）。main.cjs 注入单例；未注入就 fail-closed。
   const coordinator = opts.coordinator && typeof opts.coordinator === 'object' ? opts.coordinator : null;
   const locks = opts.locks || createIdLocks();
@@ -1474,6 +1487,77 @@ function createAgentToolsIpc(options) {
           adoption: adopted.adoption || null,
           targetPage: adopted.targetPage,
         });
+      },
+    },
+
+    // P2/E-CLOSE：adopted 版本树 → 可交付目录的**真实导出执行器**。
+    // 入参只有 项目/run/turn/attempt + 既有安全目标位置 token（+ 可选显式 AppID）；
+    // 不接受的键（parentDir/outputPath/cwd/command…）一律 AGENT_PAYLOAD_INVALID（未知键拒绝）。
+    'agent:export-adopted': {
+      keys: ['projectId', 'runId', 'turnId', 'attemptId', 'versionId', 'targetToken', 'appId'],
+      write: true,
+      timeoutMs: 300000,
+      async run(payload, startedAt) {
+        if (!RUN_ID_RE.test(payload.runId || '')) return fail(CODES.ID_INVALID, 'runId 非法');
+        if (!TURN_ID_RE.test(payload.turnId || '')) return fail(CODES.ID_INVALID, 'turnId 非法');
+        const attempt = parseAttemptId(payload.attemptId);
+        if (!attempt.ok) return attempt;
+        const token = typeof payload.targetToken === 'string' ? payload.targetToken : '';
+        if (!exportAdoptedMod.TARGET_TOKENS.includes(token)) {
+          return fail(CODES.PAYLOAD_INVALID, 'targetToken 只接受既有安全目标位置 token（'
+            + exportAdoptedMod.TARGET_TOKENS.join(' / ') + '）');
+        }
+        if (payload.appId !== undefined && (typeof payload.appId !== 'string' || payload.appId.length > 40)) {
+          return fail(CODES.PAYLOAD_INVALID, 'appId 必须是短字符串（wx + 16 位十六进制）');
+        }
+        const parentDir = exportParentDirOf(token);
+        if (!parentDir) return fail(exportAdoptedMod.EXPORT_CODES.TARGET_INVALID, '导出目标位置未配置（token=' + token + '）');
+        // 导出期间登记为在途 run：`agent:cancel-run` 可置 cancelled，执行器在步骤之间检查后清理半成品。
+        const runToken = beginRun(contextOf(payload), payload.runId);
+        let outcome = null;
+        try {
+          outcome = exportAdoptedMod.exportAdoptedVersion({
+            projectId: payload.projectId,
+            userDataDir,
+            runId: payload.runId,
+            turnId: payload.turnId,
+            attempt: attempt.attempt,
+            ...(payload.versionId === undefined ? {} : { versionId: payload.versionId }),
+            targetToken: token,
+            exportParentDir: parentDir,
+            ...(payload.appId === undefined ? {} : { appId: payload.appId }),
+            now,
+            shouldCancel: () => runToken.cancelled === true,
+          });
+        } catch (error) {
+          return fail(exportAdoptedMod.EXPORT_CODES.FAILED, '导出执行器异常（未产生可用导出）');
+        } finally {
+          finishRun(contextOf(payload), payload.runId,
+            runToken.cancelled === true ? 'cancelled' : 'done', runToken.requestedAt);
+        }
+        if (!outcome || outcome.ok !== true) {
+          const code = (outcome && outcome.code) || exportAdoptedMod.EXPORT_CODES.FAILED;
+          return failureEnvelope(code, (outcome && outcome.message) || '导出失败', payload, startedAt);
+        }
+        // 只回传 目录名 / 文件数 / 两个摘要 / AppID 事实；不含任何绝对路径。
+        return success(payload, startedAt, {
+          status: outcome.status,
+          versionId: outcome.versionId,
+          runId: outcome.runId,
+          turnId: outcome.turnId,
+          attemptId: outcome.attemptId,
+          targetToken: outcome.targetToken,
+          targetName: outcome.targetName,
+          exportRelative: outcome.exportRelative,
+          fileCount: outcome.fileCount,
+          totalBytes: outcome.totalBytes,
+          sourceExportTreeDigest: outcome.sourceExportTreeDigest,
+          exportTreeDigest: outcome.exportTreeDigest,
+          versionSourceTreeDigest: outcome.versionSourceTreeDigest,
+          candidateTreeDigest: outcome.candidateTreeDigest,
+          appid: outcome.appid,
+          at: outcome.at,
+        }, { versionId: outcome.versionId });
       },
     },
 

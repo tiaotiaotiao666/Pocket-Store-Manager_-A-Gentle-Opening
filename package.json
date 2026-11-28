@@ -22,6 +22,7 @@
     "workspace:ui:verify": "node scripts/workspace-ui-verify.cjs",
     "app:assistant:smoke": "node scripts/app-assistant-smoke.cjs",
     "agent:run:smoke": "node scripts/agent-run-smoke.cjs",
+    "agent:export-adopted": "node scripts/agent-export-adopted.cjs",
     "build": "vite build",
     "build:win": "npm run build && electron-builder --win nsis --x64",
     "test": "node --test test/*.test.cjs",

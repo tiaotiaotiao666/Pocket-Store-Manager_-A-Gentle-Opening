@@ -1,24 +1,28 @@
 /**
- * E1-C（T3）+ T12：撤销 / 重做 / 重开 / **同源导出判据** / 真实微信截图位置。
+ * E1-C（T3）+ T12 + P2/E-CLOSE：撤销 / 重做 / 重开 / **同源导出判据** / **adopted 版本树真实导出** / 真实微信截图位置。
  *
  * 口径：
- * - 全部复用既有 facade 方法（undo/redo/reopen/versions/getAttempt/readVerification），不新增 IPC；
- * - 导出不再整体 BLOCKED：未采用 → 「尚未采用，无导出判据」；已采用 → 显示
- *   adoptedVersionId + 源码树 treeDigest + 派生导出树 exportTreeDigest，并说明“导出走项目既有入口”；
- * - **E-F3（本轮如实降级）**：adopted 版本树 → 可交付目录的导出执行器固定写 `MISSING / NOT_RUN`；
- *   面板只提供「核对导出判据」与「去项目既有导出入口」，并明示后者导出的是**项目组合计划**，
- *   不是 adopted 版本树 —— 两者不是同一对象；
- * - 任何分支都不出现「已导出」；宿主执行器缺失时如实写 MISSING，不伪造导出结果；
+ * - 全部复用既有 facade 方法（undo/redo/reopen/versions/getAttempt/readVerification/exportAdopted）；
+ * - 导出判据：未采用 → NOT_ADOPTED；已采用 → adoptedVersionId + 源码树 treeDigest + 派生导出树 exportTreeDigest；
+ * - P2：本面板的「导出采用版本」走 `agent:export-adopted`（adopted 版本树 → 受控目标位置），
+ *   状态 NOT_RUN → RUNNING → EXPORTED/FAILED 只由真实调用结果推进；没调用过就不写 EXPORTED；
+ * - 项目既有「部署与导出」入口继续保留，并在文案上明确它**是另一条链**（导出项目组合计划 Composer plan，
+ *   不是 adopted 版本树），两者不混称；
  * - 真实微信截图只认 `readVerification.screenshots`；没有就 BLOCKED，**不得用 React 预览截图顶替**。
  */
 
 import {
+  WS_EXPORT_ADOPTED_CHAIN_TEXT,
+  WS_EXPORT_ADOPTED_EXECUTOR_TEXT,
   WS_EXPORT_DIGEST_SEMANTICS_TEXT,
   WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT,
+  WS_EXPORT_EXPORTED_NOTE_TEXT,
   WS_EXPORT_HOST_MISSING_LINE,
   WS_EXPORT_PROJECT_ENTRY_TEXT,
   describeExportBinding,
+  describeExportExecution,
   exportBindingLabels,
+  exportExecutorLabel,
 } from './workspaceModel.mjs';
 
 export default function LifecyclePanel({
@@ -50,6 +54,9 @@ export default function LifecyclePanel({
   const hostExecutor = (binding.hostExecutor || (exportHost && exportHost.executor) || 'MISSING');
   // T19：三个状态节点的可读名称直接带真实状态值（UIA 能读到 NOT_ADOPTED/READY/MISSING，不用反推）
   const bindingLabels = exportBindingLabels(bindingView, hostExecutor);
+  // P2/E-CLOSE：导出执行器状态只来自真实调用结果（NOT_RUN/RUNNING/EXPORTED/...），组件不自己推进状态
+  const exportView = describeExportExecution(exportState);
+  const executorLabel = exportExecutorLabel(exportView);
 
   return (
     <section className="ws-field" id="ws-lifecycle-panel" role="region" aria-label="撤销、重做、重开与导出">
@@ -105,11 +112,11 @@ export default function LifecyclePanel({
           type="button"
           id="ws-export-button"
           className="ws-button"
-          aria-label="核对导出同源判据（需先采用）"
+          aria-label="导出 adopted 版本树到可交付目录（需先采用；状态只在真实导出后前进）"
           disabled={disabled || busyExport || !adopted}
           onClick={() => { if (typeof onExport === 'function') onExport(); }}
         >
-          {busyExport ? '核对中…' : '核对导出判据'}
+          {busyExport ? '导出中…' : '导出采用版本'}
         </button>
         <button
           type="button"
@@ -122,6 +129,15 @@ export default function LifecyclePanel({
           {busyVerification ? '读取中…' : '读取微信截图'}
         </button>
       </div>
+
+      <p
+        className="ws-field-hint"
+        role="note"
+        aria-label="adopted 版本树导出执行器的口径"
+        id="ws-export-adopted-chain-note"
+      >
+        {WS_EXPORT_ADOPTED_EXECUTOR_TEXT}｜{WS_EXPORT_ADOPTED_CHAIN_TEXT}
+      </p>
 
       <p
         className="ws-field-hint"
@@ -138,8 +154,9 @@ export default function LifecyclePanel({
       </p>
 
       {/*
-        T12：「同源导出」判据。core 没有“按 adopted 版本再导出一次”的命令，
-        所以这里只呈现 digest 绑定事实 + 指向项目既有导出入口，**绝不写「已导出」**。
+        T12/P2：「同源导出」判据。adopt 期已把 adoptedVersionId + 两个摘要钉在 attempt 上；
+        P2 起这里还会显示**真实导出执行器**的结果（`agent:export-adopted`），
+        但状态只来自主进程真实返回，面板**绝不预写「已导出」**。
       */}
       <div
         className={`ws-field-hint${binding.status === 'READY' ? '' : ' ws-field-hint-warn'}`}
@@ -173,7 +190,9 @@ export default function LifecyclePanel({
         <p id="ws-export-binding-explain" aria-label={bindingLabels.explain}>{bindingView.explanation}</p>
         <p id="ws-export-host-status" aria-label={bindingLabels.host} data-host-executor={hostExecutor}>
           宿主导出执行器：{hostExecutor === 'READY' ? 'READY（已接宿主执行器）' : 'MISSING'}｜
-          {hostExecutor === 'READY' ? '导出仍以宿主结果为准，面板不预写「已导出」' : WS_EXPORT_HOST_MISSING_LINE.replace('宿主导出执行器：MISSING｜', '')}
+          {hostExecutor === 'READY'
+            ? '导出走本面板「导出采用版本」（agent:export-adopted）；状态只取主进程真实结果，面板不预写「已导出」'
+            : WS_EXPORT_HOST_MISSING_LINE.replace('宿主导出执行器：MISSING｜', '')}
         </p>
         {typeof onOpenProjectExport === 'function' ? (
           <button
@@ -192,18 +211,59 @@ export default function LifecyclePanel({
           </p>
         ) : null}
         {/*
-          E-F3：本轮**不实现** adopted 版本树 → 可交付目录的导出执行器。
-          这一行固定如实写 MISSING / NOT_RUN，任何分支都不许出现「已导出」。
+          P2/E-CLOSE：adopted 版本树导出执行器**已接线**（`agent:export-adopted`）。
+          状态只来自真实调用结果：还没点过就是 NOT_RUN（如实写 MISSING / NOT_RUN）；
+          只有主进程返回真实导出事实（目标目录名 + 文件数 + 导出树摘要）才可能是 EXPORTED。
         */}
-        <p
-          className="ws-field-hint ws-field-hint-warn"
-          role="note"
-          aria-label="版本树导出执行器状态"
-          id="ws-export-executor-not-implemented"
-          data-export-executor-state="NOT_RUN"
-        >
-          {WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT}
-        </p>
+        {exportView.status === 'NOT_RUN' ? (
+          <p
+            className="ws-field-hint ws-field-hint-warn"
+            role="note"
+            aria-label="版本树导出执行器状态 NOT_RUN"
+            id="ws-export-executor-not-implemented"
+            data-export-executor-state="NOT_RUN"
+          >
+            {WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT}
+          </p>
+        ) : (
+          <div
+            className={`ws-field-hint${exportView.status === 'EXPORTED' ? '' : ' ws-field-hint-warn'}`}
+            role="status"
+            aria-label={executorLabel}
+            id="ws-export-executor-result"
+            data-export-executor-state={exportView.status}
+          >
+            <p id="ws-export-executor-state" aria-label={`版本树导出执行器：${exportView.status}`}>
+              版本树导出执行器：{exportView.status}
+              {exportView.code ? <span className="ws-badge ws-badge-warn">{exportView.code}</span> : null}
+            </p>
+            {exportView.status === 'EXPORTED' ? (
+              <>
+                <p id="ws-export-executor-target" aria-label="导出目标目录名">
+                  目标目录：<code>{exportView.targetName}</code>
+                  {exportView.targetToken ? `（token=${exportView.targetToken}）` : ''}
+                </p>
+                <p id="ws-export-executor-files" aria-label="导出文件数">
+                  文件数：<code>{exportView.fileCount}</code>
+                </p>
+                <p id="ws-export-executor-digest" aria-label="导出目录树摘要">
+                  导出树摘要：<code>{exportView.exportTreeDigest}</code>
+                  {exportView.sourceExportTreeDigest && exportView.sourceExportTreeDigest !== exportView.exportTreeDigest
+                    ? `｜源导出树（adopt 期）${exportView.sourceExportTreeDigest}`
+                    : ''}
+                </p>
+                <p id="ws-export-executor-appid" aria-label="导出工程 AppID 事实">
+                  AppID：{exportView.appidKind || 'unknown'}
+                </p>
+                <p id="ws-export-executor-note" aria-label="导出事实的边界">{WS_EXPORT_EXPORTED_NOTE_TEXT}</p>
+              </>
+            ) : null}
+            {exportView.note ? (
+              <p id="ws-export-executor-reason" aria-label="导出失败或进行中的真实原因">{exportView.note}</p>
+            ) : null}
+            <p id="ws-export-executor-chain" aria-label="两条导出链的区别">{WS_EXPORT_ADOPTED_CHAIN_TEXT}</p>
+          </div>
+        )}
       </div>
 
       {adopted ? null : (
@@ -225,6 +285,9 @@ export default function LifecyclePanel({
       <p className="ws-field-hint" role="note" aria-label="导出状态说明" id="ws-export-status">
         导出状态：{exportState.status}
         {exportState.versionId ? ` · 版本 ${exportState.versionId}` : ''}
+        {exportState.targetName ? ` · 目标目录 ${exportState.targetName}` : ''}
+        {Number.isInteger(exportState.fileCount) && exportState.fileCount > 0 ? ` · 文件数 ${exportState.fileCount}` : ''}
+        {exportState.code ? ` · ${exportState.code}` : ''}
         {exportState.note ? `｜${exportState.note}` : ''}
       </p>
 

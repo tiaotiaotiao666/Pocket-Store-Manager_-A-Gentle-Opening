@@ -34,7 +34,7 @@ const COMMANDS = [
   'agent:get-context', 'agent:list-files', 'agent:read-file', 'agent:search-files',
   'agent:write-files', 'agent:delete-files', 'agent:add-image-asset', 'agent:get-diff',
   'agent:run-check', 'agent:verify-wechat', 'agent:read-verification', 'agent:read-artifact',
-  'agent:submit-candidate', 'agent:adopt-attempt', 'agent:versions', 'agent:adopt-version', 'agent:undo',
+  'agent:submit-candidate', 'agent:adopt-attempt', 'agent:export-adopted', 'agent:versions', 'agent:adopt-version', 'agent:undo',
   'agent:redo', 'agent:reopen', 'agent:cancel-run',
 ];
 

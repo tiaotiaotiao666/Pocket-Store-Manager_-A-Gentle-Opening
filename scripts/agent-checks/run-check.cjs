@@ -51,6 +51,12 @@ const TARGET_ALLOWLIST = Object.freeze([
 ]);
 
 const MAX_TIMEOUT_MS = 600000;
+/**
+ * 真机验证的时间下限：一次完整跑要「候选编译 + 页面/交互 + before 基线编译 + 基线页面」，
+ * 实测 2–8 分钟。默认的 120s 会在中途把子进程 kill 掉，结果是没有任何摘要的空 BLOCKED。
+ * 注意：这是**内部下限**，与模型可传的 `--timeout` 上限（MAX_TIMEOUT_MS）是两件事。
+ */
+const WECHAT_TIMEOUT_FLOOR_MS = 900000;
 const MAX_ISSUES = 200;
 
 function parseArgs(argv) {
@@ -59,7 +65,8 @@ function parseArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     const value = argv[index + 1];
-    if (!['--check', '--root', '--target', '--timeout'].includes(flag)) return { ok: false, message: '未知参数' };
+    const FLAGS = ['--check', '--root', '--target', '--timeout', '--appid', '--json', '--shots', '--baseline-root', '--baseline-shots'];
+    if (!FLAGS.includes(flag)) return { ok: false, message: '未知参数' };
     // --target 允许重复（unit.targeted 的固定白名单文件），其它参数不允许重复。
     if (flag !== '--target' && seen.has(flag)) return { ok: false, message: '参数重复' };
     if (typeof value !== 'string' || value === '' || value.includes('\0')) return { ok: false, message: '参数缺少值' };
@@ -72,6 +79,23 @@ function parseArgs(argv) {
       if (out.targets.includes(value)) return { ok: false, message: 'target 重复' };
       if (out.targets.length >= 5) return { ok: false, message: 'target 过多' };
       out.targets.push(value);
+    }
+    if (flag === '--json' || flag === '--shots' || flag === '--baseline-root' || flag === '--baseline-shots') {
+      // E-CLOSE P1：证据落点/基线工程由平台注入的绝对路径决定；分发器只做白名单与绝对路径校验，
+      // 不拼接、不猜默认值（缺省就是没有证据目录/没有 before 基线）。
+      if (!CHECKS[out.checkId || ''] || CHECKS[out.checkId].wechat !== true) return { ok: false, message: '该 check 不接受 ' + flag };
+      if (!path.isAbsolute(value)) return { ok: false, message: flag + ' 必须是绝对路径' };
+      if (value.includes('\0')) return { ok: false, message: flag + ' 非法' };
+      if (flag === '--json') out.evidenceFile = value;
+      if (flag === '--shots') out.shotsDir = value;
+      if (flag === '--baseline-root') out.baselineRoot = value;
+      if (flag === '--baseline-shots') out.baselineShotsDir = value;
+    }
+    if (flag === '--appid') {
+      // E-CLOSE P1：只接受 wx + 16 位小写十六进制，且只对固定 wechat.verify 脚本生效。
+      if (!/^wx[0-9a-f]{16}$/.test(value)) return { ok: false, message: 'appid 格式非法' };
+      if (!CHECKS[out.checkId || ''] || CHECKS[out.checkId].wechat !== true) return { ok: false, message: '该 check 不接受 appid' };
+      out.appid = value;
     }
     if (flag === '--timeout') {
       const parsed = Number(value);
@@ -158,6 +182,10 @@ function parseWechatReport(stdout) {
 
 function fixedEnv() {
   const env = {};
+  // Electron 宿主下 `process.execPath` 是 electron.exe：子 node 脚本必须显式声明 node 语义，
+  // 否则会启动一个完整 Electron 应用（实测表现为 libpng 噪声 + 退出码非 0 的假 SPAWN_FAILED）。
+  // 微信 CLI 子进程由 scripts/wechat-devtools-run.cjs#cleanEnv 再把这个变量剔掉。
+  if (/electron/i.test(path.basename(process.execPath))) env.ELECTRON_RUN_AS_NODE = '1';
   for (const key of ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'TEMP', 'TMP', 'HOME', 'USERPROFILE', 'ComSpec', 'PATHEXT']) {
     if (typeof process.env[key] === 'string') env[key] = process.env[key];
   }
@@ -245,18 +273,69 @@ async function main() {
     const extra = definition.requiresRoot
       ? (definition.positionalRoot ? [args.root] : ['--root', args.root])
       : [];
+    // E-CLOSE P1：把平台已校验的 AppID 交给固定运行器（运行器只在一次性副本上写 AppID）。
+    if (definition.wechat && args.appid) extra.push('--appid', args.appid);
+    // 证据落点与 before 基线：平台给定就透传（运行器自己负责复制/清理/绑定摘要）。
+    if (definition.wechat && args.evidenceFile) extra.push('--json', args.evidenceFile);
+    if (definition.wechat && args.shotsDir) extra.push('--shots', args.shotsDir);
+    if (definition.wechat && args.baselineRoot) {
+      extra.push('--baseline-root', args.baselineRoot);
+      if (args.baselineShotsDir) extra.push('--baseline-shots', args.baselineShotsDir);
+    }
     argv = [process.execPath, scriptPath, ...definition.args, ...extra];
   }
 
-  const result = await runProcess(argv, { timeoutMs: args.timeoutMs });
+  const timeoutMs = definition.wechat
+    ? Math.max(args.timeoutMs, WECHAT_TIMEOUT_FLOOR_MS)
+    : args.timeoutMs;
+  const result = await runProcess(argv, { timeoutMs });
   if (definition.wechat) {
     const report = parseWechatReport(result.stdout);
-    if (result.ok && report) {
+    // 运行器的退出码：0=通过，1=FAIL/BLOCKED（它自己的设计值，不是启动失败）。
+    // 只要拿到可解析摘要就按「运行器自报状态」透传；拿不到才算工具不可用（BLOCKED + TOOL_MISSING）。
+    if (process.env.AGENT_CHECK_DEBUG === '1') {
+      process.stderr.write('[dispatcher] wechat '
+        + JSON.stringify({
+          ok: result.ok,
+          code: result.code,
+          killed: Boolean(result.killed),
+          report: Boolean(report),
+          stdoutLen: String(result.stdout || '').length,
+        }) + '\n');
+    }
+    // 摘要行由运行器在**真的跑完一次**之后才写（含 FAIL/BLOCKED 的自报状态）；
+    // 有摘要就按它自报的状态透传，没有摘要才算「工具不可用/输出不可解析」。
+    const runnerReported = Boolean(report);
+    if (runnerReported) {
+      // E-CLOSE P1：运行器写出的单行摘要必须**原样透传**（页面/必查交互/截图/基线/摘要绑定），
+      // 否则上层只能看到 status，把「跑了但没证据」和「真有证据」混为一谈。
+      const bounded = (value, max) => (Array.isArray(value) ? value.slice(0, max) : []);
       process.stdout.write(JSON.stringify({
         checkId: args.checkId,
         status: report.status,
         durationMs: result.durationMs,
-        issues: issuesFromText('', result.stderr, report.status === 'PASS' ? 'CHECK_OK' : 'CHECK_BLOCKED', 'wechat').slice(0, MAX_ISSUES),
+        issues: report.status === 'PASS'
+          ? []
+          : [{
+            file: null,
+            line: null,
+            column: null,
+            code: report.status === 'FAIL' ? 'CHECK_FAILED' : 'CHECK_BLOCKED',
+            message: String(
+              (report.verdict && report.verdict.reason)
+              || report.blocked
+              || (report.status + '：运行器未给出更多原因'),
+            ).slice(0, 240),
+            source: 'wechat',
+          }],
+        pages: bounded(report.pages, 50),
+        requiredInteractions: bounded(report.requiredInteractions, 20),
+        screenshots: bounded(report.screenshots, 24),
+        ...(report.baseline ? { baseline: report.baseline } : {}),
+        ...(report.appid ? { appid: report.appid } : {}),
+        ...(report.sourceCandidate ? { sourceCandidate: report.sourceCandidate } : {}),
+        ...(report.verificationCopy ? { verificationCopy: report.verificationCopy } : {}),
+        ...(typeof report.blocked === 'string' ? { blocked: report.blocked.slice(0, 240) } : {}),
         ...(typeof report.evidenceRelative === 'string' ? { evidenceRelative: report.evidenceRelative } : {}),
       }) + '\n');
       return;

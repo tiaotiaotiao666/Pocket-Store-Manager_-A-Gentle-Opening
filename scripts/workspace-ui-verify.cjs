@@ -63,8 +63,8 @@ const REQUIRED_CONTROLS = [
   { label: '宿主导出执行器（读值 MISSING/READY）', text: '宿主导出执行器：', automationId: 'ws-export-host-status' },
   { label: '导出状态说明', text: '导出状态', automationId: 'ws-export-status' },
   { label: '去既有导出入口按钮', text: '改用项目既有导出入口', automationId: 'ws-open-project-export-button' },
-  // E-F3：adopted 版本树 → 可交付目录的导出执行器本轮未接，面板必须如实写 MISSING / NOT_RUN
-  { label: '版本树导出执行器状态（读值 MISSING / NOT_RUN）', text: '版本树导出执行器状态', automationId: 'ws-export-executor-not-implemented' },
+  // E-CLOSE：执行器已接线；未调用时读 NOT_RUN，真实复核成功后才读 EXPORTED
+  { label: '版本树导出执行器状态（已接线，未调用时读值 NOT_RUN）', text: '版本树导出执行器状态', automationId: 'ws-export-executor-not-run' },
   // E-F2：四项检查由 Agent/Runtime 触发、UI 只读（不新增触发入口）
   { label: '四项检查触发归属说明', text: '四项检查触发归属', automationId: 'ws-checks-ownership' },
   { label: '读取微信截图按钮', text: '读取真实微信验证截图', automationId: 'ws-verification-button' },

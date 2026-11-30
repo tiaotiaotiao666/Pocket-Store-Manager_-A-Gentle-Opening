@@ -296,9 +296,9 @@ export const WS_EXPORT_HOST_MISSING_LINE =
 /* 任何分支都不许出现「已导出」或暗示版本树导出已完成。                    */
 /* ------------------------------------------------------------------ */
 
-export const WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT =
-  'adopted 版本树 → 可交付目录的导出执行器：MISSING / NOT_RUN'
-  + '（执行器已接线，但本次还没有真实调用：只有真实导出并复核通过，状态才写 EXPORTED）';
+export const WS_EXPORT_EXECUTOR_NOT_RUN_TEXT =
+  'adopted 版本树 → 可交付目录：执行器已接线；本次导出 NOT_RUN'
+  + '（只有真实导出并复核通过，状态才写 EXPORTED）';
 
 export const WS_EXPORT_PROJECT_ENTRY_TEXT =
   '「去项目的导出入口」是**另一条链**：它打开项目既有的「部署与导出」，导出项目组合计划（Composer plan），'

@@ -577,6 +577,7 @@ function runOutputConsistency(exportRoot) {
 function createCheckRegistry(options) {
   const opts = options || {};
   const runner = typeof opts.runner === 'function' ? opts.runner : defaultRunner;
+  const baselineBuilder = typeof opts.baselineBuilder === 'function' ? opts.baselineBuilder : buildBaselineTree;
   const sanitize = (text) => sanitizeText(text);
   const startedAt = () => Date.now();
 
@@ -744,7 +745,7 @@ function createCheckRegistry(options) {
           baseline = { ok: false, code: 'BASELINE_SKIPPED', message: '调用方显式跳过 before 基线' };
         } else {
           dbg('baseline-begin');
-          baseline = await buildBaselineTree(evidenceDir, sanitize);
+          baseline = await baselineBuilder(evidenceDir, sanitize);
           dbg('baseline-end');
         }
         if (baseline.ok) {
@@ -754,6 +755,21 @@ function createCheckRegistry(options) {
         const result = await runner(dispatcherRequest(checkId, params, extra));
         dbg('runner-returned', { ok: result && result.ok, code: result && result.code, stdout: String((result && result.stdout) || '').length });
         const report = reportFromProcess(checkId, result, sanitize);
+        const baselineStatus = baseline && baseline.ok && report.baseline
+          ? String(report.baseline.status || 'NOT_RUN').toUpperCase()
+          : 'NOT_RUN';
+        if (report.status === 'PASS' && baselineStatus !== 'PASS') {
+          report.status = 'BLOCKED';
+          report.blocked = 'before 基线未取得 PASS，after 结果不能作为完整 before/after 验收';
+          report.issues = [
+            ...(Array.isArray(report.issues) ? report.issues : []),
+            {
+              code: 'BASELINE_UNAVAILABLE',
+              message: report.blocked + '：' + String((baseline && baseline.message) || baselineStatus).slice(0, 160),
+              source: 'wechat',
+            },
+          ];
+        }
         // 证据相对路径以 attempt 根为基准（coordinator 只接受 attempt 内的相对引用）。
         let evidenceRelative = report.evidenceRelative;
         if (!evidenceRelative) {

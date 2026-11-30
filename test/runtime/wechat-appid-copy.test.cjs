@@ -252,3 +252,72 @@ test('必查交互清单是固定的 7 项，且每项都按关键项参与总�
   const failed = interactions.map((item, index) => (index === 6 ? { ...item, status: 'FAIL' } : item));
   assert.strictEqual(runner.computeVerificationStatus({ pages, interactions: failed }).status, 'FAIL');
 });
+test('候选或 baseline 临时目录清理失败时不得保留完整 PASS', () => {
+  const candidate = runner.applyCleanupTruthfulness({
+    status: 'PASS',
+    tempCleanup: [{ label: 'candidate', cleaned: false }],
+  });
+  assert.strictEqual(candidate.status, 'BLOCKED');
+  assert.deepStrictEqual(candidate.cleanupIncomplete, ['candidate']);
+
+  const baseline = runner.applyCleanupTruthfulness({
+    status: 'PASS',
+    tempCleanup: [{ label: 'candidate', cleaned: true }],
+    baseline: { tempCleaned: false },
+  });
+  assert.strictEqual(baseline.status, 'BLOCKED');
+  assert.deepStrictEqual(baseline.cleanupIncomplete, ['baseline']);
+
+  const clean = runner.applyCleanupTruthfulness({
+    status: 'PASS',
+    tempCleanup: [{ label: 'candidate', cleaned: true }],
+    baseline: { tempCleaned: true },
+  });
+  assert.strictEqual(clean.status, 'PASS');
+});
+
+test('证据只保留相对截图引用与文件摘要，命令输出中的绝对路径被脱敏', (t) => {
+  const root = tempDir('wx-evidence-redaction-');
+  dispose(t, root);
+  const shots = path.join(root, 'shots');
+  const baselineShots = path.join(root, 'baseline-shots');
+  fs.mkdirSync(shots, { recursive: true });
+  fs.mkdirSync(baselineShots, { recursive: true });
+  const pageShot = path.join(shots, 'page.png');
+  const baselineShot = path.join(baselineShots, 'baseline.png');
+  fs.writeFileSync(pageShot, Buffer.from([0, 1, 2, 3]));
+  fs.writeFileSync(baselineShot, Buffer.from([4, 5, 6]));
+  const report = {
+    status: 'PASS',
+    pages: [{ route: '/pages/home/index', screenshot: pageShot }],
+    interactions: [{ label: 'cart', screenshot: pageShot }],
+    requiredInteractions: [],
+    screenshots: [
+      { side: 'candidate', label: '/pages/menu/index', file: pageShot },
+      { side: 'baseline', label: '/pages/menu/index', file: baselineShot },
+    ],
+    baseline: { shots: [baselineShot] },
+    steps: [{ stdout: 'opened ' + pageShot, stderr: '' }],
+  };
+  const view = runner.prepareReportForEvidence(report, path.join(root, 'wechat.json'), shots);
+  assert.strictEqual(view.pages[0].route, '/pages/home/index');
+  assert.strictEqual(view.pages[0].screenshot, 'shots/page.png');
+  assert.strictEqual(view.interactions[0].screenshot, 'shots/page.png');
+  assert.strictEqual(view.baseline.shots[0], 'baseline-shots/baseline.png');
+  assert.strictEqual(view.screenshots[0].file, 'shots/page.png');
+  assert.strictEqual(view.screenshots[0].bytes, 4);
+  assert.match(view.screenshots[0].sha256, /^[0-9a-f]{64}$/);
+  assert.strictEqual(view.screenshots[1].file, 'baseline-shots/baseline.png');
+  assert.ok(!JSON.stringify(view).includes(root));
+  assert.ok(!/[A-Za-z]:[\\/]/.test(JSON.stringify(view)));
+  assert.match(view.steps[0].stdout, /<path>/);
+});
+test('页面 data.error 非空时不得把路由打开当成页面 PASS', () => {
+  assert.strictEqual(runner.pageStatusOf({ error: '' }), 'PASS');
+  assert.strictEqual(runner.pageStatusOf({ error: '目录加载失败' }), 'FAIL');
+  const verdict = runner.computeVerificationStatus({
+    pages: [{ route: '/pages/menu/index', status: runner.pageStatusOf({ error: '目录加载失败' }) }],
+    interactions: [],
+  });
+  assert.strictEqual(verdict.status, 'FAIL');
+});

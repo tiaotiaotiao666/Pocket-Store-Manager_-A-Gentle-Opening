@@ -450,7 +450,7 @@ test('UI 结构：版本面板接上真实执行器状态，且项目既有入�
   assert.doesNotThrow(() => babelParser.parse(source, { sourceType: 'module', plugins: ['jsx'] }), 'LifecyclePanel.jsx 语法错误');
 
   // 执行器状态来自真实结果（NOT_RUN 分支保留回归锚点；其余分支才可能显示 EXPORTED）
-  assert.match(source, /id="ws-export-executor-not-implemented"[\s\S]*?data-export-executor-state="NOT_RUN"/);
+  assert.match(source, /id="ws-export-executor-not-run"[\s\S]*?data-export-executor-state="NOT_RUN"/);
   assert.match(source, /id="ws-export-executor-result"/);
   assert.match(source, /data-export-executor-state=\{exportView\.status\}/);
   assert.match(source, /describeExportExecution\(exportState\)/);
@@ -464,7 +464,7 @@ test('UI 结构：版本面板接上真实执行器状态，且项目既有入�
   assert.match(model.WS_EXPORT_ADOPTED_CHAIN_TEXT, /另一条链/);
   assert.match(model.WS_EXPORT_PROJECT_ENTRY_TEXT, /另一条链/);
   assert.match(model.WS_EXPORT_PROJECT_ENTRY_TEXT, /不是本面板展示的 adopted 版本树/);
-  assert.match(model.WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT, /^adopted 版本树 → 可交付目录的导出执行器：MISSING \/ NOT_RUN/);
+  assert.match(model.WS_EXPORT_EXECUTOR_NOT_RUN_TEXT, /^adopted 版本树 → 可交付目录：执行器已接线；本次导出 NOT_RUN/);
 });
 
 test('接线：preload 暴露的 agent:* 通道与主进程注册的命令面一致（含新增导出通道）', () => {

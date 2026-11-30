@@ -15,7 +15,7 @@ import {
   WS_EXPORT_ADOPTED_CHAIN_TEXT,
   WS_EXPORT_ADOPTED_EXECUTOR_TEXT,
   WS_EXPORT_DIGEST_SEMANTICS_TEXT,
-  WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT,
+  WS_EXPORT_EXECUTOR_NOT_RUN_TEXT,
   WS_EXPORT_EXPORTED_NOTE_TEXT,
   WS_EXPORT_HOST_MISSING_LINE,
   WS_EXPORT_PROJECT_ENTRY_TEXT,
@@ -212,7 +212,7 @@ export default function LifecyclePanel({
         ) : null}
         {/*
           P2/E-CLOSE：adopted 版本树导出执行器**已接线**（`agent:export-adopted`）。
-          状态只来自真实调用结果：还没点过就是 NOT_RUN（如实写 MISSING / NOT_RUN）；
+          状态只来自真实调用结果：还没点过就是 NOT_RUN；
           只有主进程返回真实导出事实（目标目录名 + 文件数 + 导出树摘要）才可能是 EXPORTED。
         */}
         {exportView.status === 'NOT_RUN' ? (
@@ -220,10 +220,10 @@ export default function LifecyclePanel({
             className="ws-field-hint ws-field-hint-warn"
             role="note"
             aria-label="版本树导出执行器状态 NOT_RUN"
-            id="ws-export-executor-not-implemented"
+            id="ws-export-executor-not-run"
             data-export-executor-state="NOT_RUN"
           >
-            {WS_EXPORT_EXECUTOR_NOT_IMPLEMENTED_TEXT}
+            {WS_EXPORT_EXECUTOR_NOT_RUN_TEXT}
           </p>
         ) : (
           <div

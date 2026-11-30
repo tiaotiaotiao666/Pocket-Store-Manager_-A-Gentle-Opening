@@ -245,7 +245,7 @@ export function createWorkspaceAgentRun(options = {}) {
 
   /** P2：真实导出执行器（`agent:export-adopted`）是否可用；没有就只能如实 MISSING。 */
   function hasExportExecutor() {
-    return Boolean(facade) && typeof facade.exportAdoptedVersion === 'function';
+    return Boolean(facade) && facade.exportExecutorAvailable === true;
   }
 
   /* ---------------------------------------------------------------- */

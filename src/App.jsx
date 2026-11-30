@@ -1315,9 +1315,8 @@ export default function App() {
   // `test/e-all-workspace-ui.test.cjs` 里有一条静态顺序断言守着这个回归点。
   const handleWorkspaceOpenExport = () => {
     goToStage(PHASES.DEPLOY);
-    // E-F3：这里打开的是项目既有「部署与导出」——它导出项目组合计划（Composer plan），
-    // 不是工作区面板里的 adopted 版本树；版本树导出执行器仍是 MISSING / NOT_RUN。
-    setNotice('已切到「部署与导出」：本入口导出项目组合计划（Composer plan），不是工作区面板里的 adopted 版本树；面板只给同源判据（adoptedVersionId + treeDigest + exportTreeDigest），版本树导出执行器仍为 MISSING / NOT_RUN，不显示「已导出」');
+    // E-CLOSE：这里导出项目组合计划；adopted 版本树由工作区面板的独立执行器导出。
+    setNotice('已切到「部署与导出」：本入口导出项目组合计划（Composer plan），不是工作区面板里的 adopted 版本树；adopted 版本树请在工作区面板使用「导出采用版本」，实际结果以主进程返回为准');
   };
 
   // T20：参考图必须走**既有资产链**，否则面板只能给本地预览 → 平台不认（静默降级成纯文本）。

@@ -174,15 +174,12 @@ node scripts/e-all-verify/run.cjs --mode real      # 真实能力探测（本轮
   `facade.runCheck(...)` / `facade.verifyWechat(...)` 调用（`test/e-all-workspace-ui.test.cjs` 有静态断言守着）。
 - 回归：`test/e-all-workspace-ui.test.cjs` 的「E-F2 候选面板」「E-F2 空 checks」两条。
 
-### E-F3 · adopted 版本树导出执行器未接（本轮如实降级，不新扩导出链）
+### E-F3 · adopted 版本树真实导出执行器（E-CLOSE 已接线）
 
-- 保留的**判据**：`adoptedVersionId + treeDigest + exportTreeDigest`（同源判据可核对）。
-- **未实现**：adopted 版本树 → 可交付目录的导出执行器。面板固定写
-  `MISSING / NOT_RUN`（`ws-export-executor-not-implemented`，`data-export-executor-state="NOT_RUN"`）。
-- 面板只提供两个动作：①「核对导出判据」；②「去项目的导出入口」——
-  后者打开的是项目既有「部署与导出」，导出的是**项目组合计划（Composer plan）**，
-  **不是** adopted 版本树（`ws-export-project-entry-note`）。任何分支都不出现「已导出」。
-- 本轮不为消 finding 去新扩 Composer/IPC 大导出链；该执行器如实列入 RESULT 的 `notDone`。
+- 同源判据继续绑定 `adoptedVersionId + treeDigest + exportTreeDigest`。
+- 面板「导出采用版本」调用 `agent:export-adopted`，只接受安全目标 token，主进程重算候选与导出树摘要后才复制，非空目标拒绝覆盖。
+- 执行器可用性与本次执行状态分开：可用为 READY/MISSING；未调用为 NOT_RUN，真实复核成功才为 EXPORTED。
+- 未调用节点为 `ws-export-executor-not-run`，`data-export-executor-state="NOT_RUN"`；项目既有入口仍明确导出组合计划，不冒充 adopted 版本树。
 
 ## 未覆盖（诚实声明）
 

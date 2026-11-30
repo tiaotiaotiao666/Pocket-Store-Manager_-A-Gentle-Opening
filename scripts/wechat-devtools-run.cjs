@@ -266,6 +266,8 @@ async function main() {
     requested: { appid: Boolean(appidOption), baseline: Boolean(baselineRoot) },
   };
   const tempDirs = [];
+  let openedProjectRoot = projectRoot;
+  let baselineTempParent = '';
   let finished = false;
 
   /** 唯一出口：先清理一次性副本，再把截图清单落成可核对的列表，最后打印/写 JSON。 */
@@ -273,6 +275,11 @@ async function main() {
     if (finished) return;
     finished = true;
     report.tempCleanup = tempDirs.map((dir) => ({ label: path.basename(dir), cleaned: removeTree(dir) }));
+    if (report.baseline && baselineTempParent) {
+      report.baseline.tempCleaned = removeTree(baselineTempParent);
+      delete report.baseline.tempParent;
+    }
+    applyCleanupTruthfulness(report);
     report.screenshots = [
       ...(report.pages || []).filter((item) => item.screenshot).map((item) => ({ side: 'candidate', label: item.route, file: item.screenshot })),
       ...(report.interactions || []).filter((item) => item.screenshot).map((item) => ({ side: 'candidate', label: item.label, file: item.screenshot })),
@@ -280,7 +287,7 @@ async function main() {
         ? report.baseline.shots.map((file) => ({ side: 'baseline', label: report.baseline.route, file }))
         : []),
     ];
-    finish(report, jsonOut);
+    finish(report, jsonOut, shotsDir);
   };
 
   const body = async () => {
@@ -332,6 +339,7 @@ async function main() {
         return;
       }
       verificationRoot = prepared.project;
+      openedProjectRoot = verificationRoot;
     }
 
     if (!cliPath) {
@@ -370,6 +378,9 @@ async function main() {
           route: '/pages/menu/index',
           appid: appidOption,
         });
+        baselineTempParent = report.baseline && typeof report.baseline.tempParent === 'string'
+          ? report.baseline.tempParent
+          : '';
         // 基线窗口用完就关，全程只保留一个微信窗口（候选接下来自己开）。
       }
       if (report.baseline && report.baseline.status !== 'PASS') {
@@ -482,8 +493,8 @@ async function main() {
           report.pages.push(entry);
           continue;
         }
-        entry.status = 'PASS';
         const data = await page.data();
+        entry.status = pageStatusOf(data);
         entry.data = {
           keys: data && typeof data === 'object' ? Object.keys(data).slice(0, 24) : [],
           error: data && typeof data.error === 'string' ? data.error : '',
@@ -609,7 +620,20 @@ async function main() {
     report.status = 'BLOCKED';
     report.blocked = '验证流程异常终止：' + (error && error.message ? error.message : String(error));
   } finally {
-    if (cliPath) await closeProject(cliPath, projectRoot);
+    if (cliPath) {
+      await closeProject(cliPath, openedProjectRoot);
+      if (appidOption) {
+        const quit = await runCli(cliPath, ['quit'], 120000);
+        report.shutdownIncomplete = quit.exitCode !== 0;
+        report.steps.push({
+          id: 'shutdown',
+          title: '关闭本轮微信开发者工具',
+          status: quit.exitCode === 0 ? 'PASS' : 'BLOCKED',
+          ...quit,
+        });
+      }
+      await sleep(1000);
+    }
     finalize();
   }
 }
@@ -628,6 +652,10 @@ function treeDigestOf(dir) {
   }
 }
 
+function pageStatusOf(data) {
+  return data && typeof data.error === 'string' && data.error.trim() ? 'FAIL' : 'PASS';
+}
+
 function readAppidOf(dir) {
   try {
     const parsed = JSON.parse(fs.readFileSync(path.join(dir, 'project.config.json'), 'utf8'));
@@ -641,11 +669,97 @@ function readAppidOf(dir) {
 function removeTree(dir) {
   if (!dir) return true;
   try {
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-    return !fs.existsSync(dir);
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+  } catch (error) {
+    // 继续尝试只删除空目录；仍有文件时下面的遍历会拒绝收口。
+  }
+  if (!fs.existsSync(dir)) return true;
+  const removeEmptyDirectories = (current) => {
+    const entries = fs.readdirSync(current, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.isSymbolicLink() || !entry.isDirectory()) return false;
+      if (!removeEmptyDirectories(path.join(current, entry.name))) return false;
+    }
+    fs.rmdirSync(current);
+    return true;
+  };
+  try {
+    return removeEmptyDirectories(dir) && !fs.existsSync(dir);
   } catch (error) {
     return false;
   }
+}
+
+function applyCleanupTruthfulness(report) {
+  const failed = [];
+  for (const item of report.tempCleanup || []) {
+    if (item && item.cleaned === false) failed.push(item.label || 'candidate');
+  }
+  if (report.baseline && report.baseline.tempCleaned === false) failed.push('baseline');
+  if (report.shutdownIncomplete) failed.push('devtools');
+  if (failed.length === 0) return report;
+  report.cleanupIncomplete = failed;
+  const detail = '临时验证目录未清理完成：' + failed.join('、');
+  report.blocked = report.blocked ? report.blocked + '；' + detail : detail;
+  if (report.status === 'PASS') {
+    report.status = 'BLOCKED';
+    if (report.verdict) report.verdict = { ...report.verdict, status: 'BLOCKED', reason: detail };
+  }
+  return report;
+}
+
+function sanitizeEvidenceText(value) {
+  return String(value)
+    .replace(/[A-Za-z]:[\\/][^\s"',)\]]+/g, '<path>')
+    .replace(/\\\\[^\s"',)\]]+/g, '<path>')
+    .replace(/(^|[\s"'])(?:\/(?:tmp|home|Users|var|private)\/[^\s"',)\]]+)/gm, '$1<path>');
+}
+
+function sanitizeEvidenceValue(value) {
+  if (typeof value === 'string') return sanitizeEvidenceText(value);
+  if (Array.isArray(value)) return value.map(sanitizeEvidenceValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sanitizeEvidenceValue(item)]));
+  }
+  return value;
+}
+
+function prepareReportForEvidence(report, jsonOut, shotsDir) {
+  const view = JSON.parse(JSON.stringify(report || {}));
+  const evidenceRoot = jsonOut
+    ? path.dirname(path.resolve(jsonOut))
+    : (shotsDir ? path.dirname(path.resolve(shotsDir)) : '');
+  const toRef = (file) => {
+    if (typeof file !== 'string' || !file) return '';
+    if (!evidenceRoot) return path.basename(file);
+    const relative = path.relative(evidenceRoot, path.resolve(file));
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) return path.basename(file);
+    return relative.split(path.sep).join('/');
+  };
+  const fileFacts = (file) => {
+    try {
+      return {
+        bytes: fs.statSync(file).size,
+        sha256: crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex'),
+      };
+    } catch (error) {
+      return { bytes: 0, sha256: null };
+    }
+  };
+  for (const collection of [view.pages, view.interactions, view.requiredInteractions]) {
+    for (const item of collection || []) {
+      if (item && item.screenshot) item.screenshot = toRef(item.screenshot);
+    }
+  }
+  if (view.baseline && Array.isArray(view.baseline.shots)) {
+    view.baseline.shots = view.baseline.shots.map(toRef);
+  }
+  view.screenshots = (view.screenshots || []).map((item) => ({
+    ...item,
+    file: toRef(item.file),
+    ...fileFacts(item.file),
+  }));
+  return sanitizeEvidenceValue(view);
 }
 
 /**
@@ -1474,6 +1588,7 @@ async function captureBaseline(options) {
     result.reason = copy.code + '：' + copy.message;
     return result;
   }
+  result.tempParent = copy.parent;
   try {
     const appid = readAppidOf(copy.project);
     result.appid = { kind: APPID_RE.test(appid) ? 'real' : (appid === 'touristappid' ? 'tourist' : 'invalid'), masked: maskAppid(appid) };
@@ -1562,7 +1677,8 @@ async function captureBaseline(options) {
     return result;
   } finally {
     await closeProject(opts.cliPath, copy.project);
-    result.tempCleaned = removeTree(copy.parent);
+    await sleep(500);
+    result.tempCleaned = null;
   }
 }
 
@@ -1881,7 +1997,8 @@ async function attempt(label, fn) {
   }
 }
 
-function finish(report, jsonOut) {
+function finish(report, jsonOut, shotsDir) {
+  report = prepareReportForEvidence(report, jsonOut, shotsDir);
   const lines = [];
   lines.push('微信小程序真实编译/运行验证');
   lines.push('  工程：' + (report.projectRootLabel || '(未提供)'));
@@ -1931,7 +2048,7 @@ function finish(report, jsonOut) {
   if (jsonOut) {
     fs.mkdirSync(path.dirname(path.resolve(jsonOut)), { recursive: true });
     fs.writeFileSync(path.resolve(jsonOut), JSON.stringify(report, null, 2), 'utf8');
-    console.log('  证据：' + path.resolve(jsonOut));
+    console.log('  证据：' + maskLocalPath(path.resolve(jsonOut)));
   }
   // 机器可读摘要（stdout 最后一行，单行 JSON）：固定包装器 scripts/agent-checks/run-check.cjs
   // 用这一行接管真实状态，不再把「有结论但不能解析」一律降成 BLOCKED。人读输出仍是上面那些行。
@@ -1971,6 +2088,10 @@ if (require.main === module) {
 
 module.exports = {
   ADVISORY_INTERACTIONS,
+  prepareReportForEvidence,
+  pageStatusOf,
+  sanitizeEvidenceText,
+  applyCleanupTruthfulness,
   prepareVerificationCopy,
   COMPOSER_EXCLUDES,
   REQUIRED_INTERACTIONS,

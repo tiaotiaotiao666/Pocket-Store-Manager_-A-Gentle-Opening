@@ -1882,10 +1882,10 @@ test('E-F2 空 checks：一律读作 NOT_RUN，不得显示成 PASS', async () =
 });
 
 /* ------------------------------------------------------------------ */
-/* 10. E-F3：adopted 版本树导出执行器 MISSING / NOT_RUN（如实降级）        */
+/* 10. E-CLOSE：adopted 版本树导出执行器可用性与真实执行状态              */
 /* ------------------------------------------------------------------ */
 
-test('E-F3 版本面板：版本树导出执行器固定 MISSING / NOT_RUN，且说明项目入口导出的是组合计划', async () => {
+test('E-CLOSE 版本面板：执行器已接线但未调用时为 NOT_RUN，项目入口仍明确是组合计划', async () => {
   const { model } = await loadModules();
   const exported = model.normalizeExportBinding({
     status: 'READY',
@@ -1894,7 +1894,7 @@ test('E-F3 版本面板：版本树导出执行器固定 MISSING / NOT_RUN，且
     sourceTreeDigest: 'sha256:0394b74079564a5f',
     exportTreeDigest: 'sha256:f818dd6b58de69ba',
     exportRelative: 'verification/dry-run',
-    hostExecutor: 'MISSING',
+    hostExecutor: 'READY',
     at: '2026-11-26T00:00:00.000Z',
   });
   const html = renderView({
@@ -1907,19 +1907,82 @@ test('E-F3 版本面板：版本树导出执行器固定 MISSING / NOT_RUN，且
     onOpenProjectExport: () => {},
   });
 
-  // 判据继续展示（adoptedVersionId + treeDigest + exportTreeDigest）
   assert.match(html, /adoptedVersionId/);
   assert.match(html, /源码树 treeDigest/);
   assert.match(html, /派生导出树 exportTreeDigest/);
-  // 执行器如实降级
-  assert.match(html, /id="ws-export-executor-not-implemented"[^>]*data-export-executor-state="NOT_RUN"/);
-  assert.match(html, /adopted 版本树 → 可交付目录的导出执行器：MISSING \/ NOT_RUN/);
-  // 项目既有入口的边界必须写清（导出的不是 adopted 版本树）
+  assert.match(html, /id="ws-export-executor-not-run"[^>]*data-export-executor-state="NOT_RUN"/);
+  assert.match(html, /执行器已接线；本次导出 NOT_RUN/);
+  assert.doesNotMatch(html, /导出执行器：MISSING \/ NOT_RUN/);
   assert.match(html, /id="ws-export-project-entry-note"/);
   assert.match(html, /导出项目组合计划（Composer plan）/);
   assert.match(html, /不是本面板展示的 adopted 版本树/);
-  // 任何分支都不许出现「已导出」这类完成态
   assert.doesNotMatch(html, /已导出成功/);
   assert.doesNotMatch(html, /导出完成/);
   assert.doesNotMatch(html, /已导出：/);
+});
+
+test('E-CLOSE 导出可用性：包装方法存在但真实桥缺失时仍是 MISSING', async () => {
+  const { controller } = await loadModules();
+  const fake = createFakeFacade();
+  fake.bridge.exportAdoptedVersion = async () => ({ ok: true, data: {} });
+  const run = controller.createWorkspaceAgentRun({ facade: fake.bridge, projectId: 'proj-1' });
+  await run.actions.refreshExportBinding();
+  assert.equal(run.getState().exportBinding.hostExecutor, 'MISSING');
+
+  fake.bridge.exportExecutorAvailable = true;
+  await run.actions.refreshExportBinding();
+  assert.equal(run.getState().exportBinding.hostExecutor, 'READY');
+});
+
+test('E-CLOSE 导出行为：主进程完整事实才进入 EXPORTED，并传回同一 attempt 身份', async () => {
+  const { controller } = await loadModules();
+  const { run, facade } = await adoptedController(controller, adoptHandlersWith());
+  const calls = [];
+  facade.bridge.exportExecutorAvailable = true;
+  facade.bridge.exportAdoptedVersion = async (payload) => {
+    calls.push(payload);
+    return {
+      ok: true,
+      data: {
+        status: 'EXPORTED',
+        targetToken: '__default__',
+        targetName: 'adopted-proj-1-ver-2',
+        fileCount: 146,
+        exportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+        sourceExportTreeDigest: EXPORT_DIGESTS.exportTreeDigest,
+        appid: { kind: 'touristappid' },
+      },
+    };
+  };
+  const result = await run.actions.exportCandidate();
+  assert.equal(result.ok, true);
+  assert.equal(run.getState().export.status, 'EXPORTED');
+  assert.equal(run.getState().export.fileCount, 146);
+  assert.equal(run.getState().export.targetName, 'adopted-proj-1-ver-2');
+  assert.deepEqual(calls[0], {
+    projectId: 'proj-1',
+    runId: 'frun-1',
+    turnId: 'turn-1',
+    attemptId: 'attempt-1',
+    targetToken: '__default__',
+  });
+});
+
+test('E-CLOSE 导出行为：桥返回失败或事实不完整都不能写 EXPORTED', async () => {
+  const { controller } = await loadModules();
+  const { run, facade } = await adoptedController(controller, adoptHandlersWith());
+  facade.bridge.exportExecutorAvailable = true;
+  facade.bridge.exportAdoptedVersion = async () => ({
+    ok: false,
+    code: 'AGENT_EXPORT_TARGET_NOT_EMPTY',
+    message: '目标目录非空',
+  });
+  await run.actions.exportCandidate();
+  assert.equal(run.getState().export.status, 'FAILED');
+  assert.equal(run.getState().export.code, 'AGENT_EXPORT_TARGET_NOT_EMPTY');
+
+  facade.bridge.exportAdoptedVersion = async () => ({ ok: true, data: { status: 'EXPORTED' } });
+  await run.actions.exportCandidate();
+  assert.equal(run.getState().export.status, 'FAILED');
+  assert.match(run.getState().export.note, /没有返回完整导出事实/);
 });

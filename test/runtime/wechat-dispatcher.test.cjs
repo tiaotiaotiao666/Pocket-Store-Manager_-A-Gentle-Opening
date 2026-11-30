@@ -20,6 +20,7 @@ const test = require('node:test');
 
 const REPO = path.join(__dirname, '..', '..');
 const DISPATCHER = path.join(REPO, 'scripts', 'agent-checks', 'run-check.cjs');
+const checksMod = require(path.join(REPO, 'desktop', 'agent-workspace', 'checks.cjs'));
 
 function runDispatcher(argv) {
   const result = spawnSync(process.execPath, [DISPATCHER, ...argv], {
@@ -108,4 +109,50 @@ test('before 基线截图数量：运行器摘要给数字，checks 侧不得只
     '旧的「只认数组」写法会把 shots 恒算成 0',
   );
   assert.match(checks, /typeof report\.baseline\.shots === 'number'/);
+});
+async function runWithBaseline(t, baseline, runnerReport) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'wechat-baseline-gate-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const exportRoot = path.join(root, 'exported');
+  fs.mkdirSync(exportRoot);
+  const calls = [];
+  const registry = checksMod.createCheckRegistry({
+    baselineBuilder: async () => baseline,
+    runner: async (request) => {
+      calls.push(request.args);
+      return { ok: true, code: 'OK', stdout: JSON.stringify(runnerReport), stderr: '' };
+    },
+  });
+  const result = await registry.runCheck({ checkId: 'wechat.verify', exportRoot });
+  return { result, calls };
+}
+
+test('before 构建失败：after 自报 PASS 也必须降为 BLOCKED', async (t) => {
+  const { result, calls } = await runWithBaseline(t,
+    { ok: false, code: 'BASELINE_COMPOSE_FAILED', message: 'fixture failed' },
+    { status: 'PASS', pages: [], requiredInteractions: [], screenshots: [] });
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.baseline.status, 'NOT_RUN');
+  assert.ok(result.issues.some((item) => item.code === 'BASELINE_UNAVAILABLE'));
+  assert.ok(!calls[0].includes('--baseline-root'));
+});
+
+test('before 运行证据 FAIL：after 自报 PASS 也必须降为 BLOCKED', async (t) => {
+  const baselineRoot = path.join(os.tmpdir(), 'baseline-before');
+  const { result, calls } = await runWithBaseline(t,
+    { ok: true, root: baselineRoot, treeDigest: 'sha256:before' },
+    { status: 'PASS', pages: [], requiredInteractions: [], screenshots: [], baseline: { status: 'FAIL', shots: 0 } });
+  assert.equal(result.status, 'BLOCKED');
+  assert.equal(result.baseline.status, 'FAIL');
+  assert.ok(result.issues.some((item) => item.code === 'BASELINE_UNAVAILABLE'));
+  assert.ok(calls[0].includes('--baseline-root'));
+});
+
+test('before 构建与运行证据都 PASS：after PASS 可保持 PASS', async (t) => {
+  const baselineRoot = path.join(os.tmpdir(), 'baseline-before');
+  const { result } = await runWithBaseline(t,
+    { ok: true, root: baselineRoot, treeDigest: 'sha256:before' },
+    { status: 'PASS', pages: [], requiredInteractions: [], screenshots: [], baseline: { status: 'PASS', shots: 1 } });
+  assert.equal(result.status, 'PASS');
+  assert.equal(result.baseline.status, 'PASS');
 });

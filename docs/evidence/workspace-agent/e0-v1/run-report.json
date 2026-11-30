@@ -2,8 +2,8 @@
   "schemaVersion": "e0-verify-report.v1",
   "kind": "E0-V1 准备阶段运行报告（非验收结论）",
   "mode": "offline",
-  "generatedAt": "2026-11-26T12:18:49.656Z",
-  "durationMs": 205160,
+  "generatedAt": "2026-11-30T08:59:58.039Z",
+  "durationMs": 181869,
   "head": null,
   "tempUserData": {
     "prefix": "dsh-e0v1-",
@@ -152,7 +152,7 @@
     }
   ],
   "readiness": {
-    "generatedAt": "2026-11-26T12:18:49.665Z",
+    "generatedAt": "2026-11-30T08:59:58.047Z",
     "note": "本表只陈述事实，不关闭任何 X；X1–X12 关闭结论由 t8（E0-V1）出具。",
     "rows": [
       {
@@ -394,7 +394,7 @@
         "insideTmpdir": true,
         "insideRepo": false
       },
-      "durationMs": 1
+      "durationMs": 0
     },
     {
       "id": "P02",
@@ -415,7 +415,7 @@
         "versionId": "v1",
         "treeDigest": "sha256:72b9d9301134ea0b64aee1ae2f524ae3ad481b376a69513ae36957d8c259e452"
       },
-      "durationMs": 346
+      "durationMs": 360
     },
     {
       "id": "P03",
@@ -437,7 +437,7 @@
         "treeDigest": "sha256:72b9d9301134ea0b64aee1ae2f524ae3ad481b376a69513ae36957d8c259e452",
         "revision": 1
       },
-      "durationMs": 518
+      "durationMs": 525
     },
     {
       "id": "P04",
@@ -460,7 +460,7 @@
         "digestBefore": "sha256:72b9d9301134ea0b64aee1ae2f524ae3ad481b376a69513ae36957d8c259e452",
         "digestAfter": "sha256:5b5a3df4785298603578bca50e6eaee0cbf313cb1b507f5bda5db130479dc5fd"
       },
-      "durationMs": 1016
+      "durationMs": 1079
     },
     {
       "id": "P05",
@@ -482,7 +482,7 @@
         "sourceKind": "agent-edit",
         "treeDigest": "sha256:dc4ec246230d5b4f5a267781806ab213935affdb71d5d984ed792914eed37f66"
       },
-      "durationMs": 1370
+      "durationMs": 1406
     },
     {
       "id": "P06",
@@ -502,7 +502,7 @@
       "observed": {
         "versions": 2
       },
-      "durationMs": 1503
+      "durationMs": 1500
     },
     {
       "id": "P07",
@@ -523,7 +523,7 @@
         "versionId": "v2",
         "treeDigest": "sha256:d69e5864b1d317c21878deee8e70ef82afe0a6f78fac46239823467891f23f06"
       },
-      "durationMs": 1579
+      "durationMs": 1548
     },
     {
       "id": "P08",
@@ -541,7 +541,7 @@
       "status": "PASS",
       "detail": "摘要可独立重算",
       "observed": {},
-      "durationMs": 1144
+      "durationMs": 1149
     },
     {
       "id": "C01",
@@ -562,12 +562,12 @@
       "status": "PASS",
       "detail": "startRun 复制当前版本树建 attempt，返回冻结字段，版本零写入",
       "observed": {
-        "runId": "frun-mwximy0k-04ab6f",
+        "runId": "frun-mx31b487-a13839",
         "baseVersionId": "v1",
         "treeDigest": "sha256:72b9d9301134ea0b64aee1ae2f524ae3ad481b376a69513ae36957d8c259e452",
         "revision": 1
       },
-      "durationMs": 639
+      "durationMs": 624
     },
     {
       "id": "C02",
@@ -591,7 +591,7 @@
         "missingVersionCode": "AGENT_VERSION_NOT_FOUND",
         "unknownProjectCode": "AGENT_VERSION_NOT_FOUND"
       },
-      "durationMs": 280
+      "durationMs": 300
     },
     {
       "id": "C03",
@@ -618,7 +618,7 @@
           "AGENT_PAYLOAD_INVALID"
         ]
       },
-      "durationMs": 940
+      "durationMs": 892
     },
     {
       "id": "C04",
@@ -645,7 +645,7 @@
         "digestBefore": "sha256:72b9d9301134ea0b64aee1ae2f524ae3ad481b376a69513ae36957d8c259e452",
         "digestAfter": "sha256:78c1be944e373e35ebdc5f80da97602ea1b821888e90f177c8358d5bea1ad157"
       },
-      "durationMs": 1407
+      "durationMs": 1329
     },
     {
       "id": "C05",
@@ -682,7 +682,7 @@
           "child_process": "AGENT_TOOL_NOT_ALLOWED"
         }
       },
-      "durationMs": 702
+      "durationMs": 651
     },
     {
       "id": "C06",
@@ -707,7 +707,7 @@
         "message": "静态门禁未通过：缺少 source.check（未执行）、composer.dry-run（未执行）、mini.check（未执行）、output.consistency（未执行）",
         "status": "open"
       },
-      "durationMs": 801
+      "durationMs": 688
     },
     {
       "id": "C07",
@@ -736,7 +736,7 @@
         "submitCode": "AGENT_STATIC_GATE_FAILED",
         "submitMessage": "静态门禁未通过：缺少 mini.check（未执行）、output.consistency（未执行）；不满足 source.check 的证据主体不是 attempt、composer.dry-run 的证据主体不是 attempt"
       },
-      "durationMs": 1688
+      "durationMs": 1566
     },
     {
       "id": "C08",
@@ -766,7 +766,7 @@
         "resubmitCode": "AGENT_RUN_ALREADY_SUBMITTED",
         "cancelState": "too-late"
       },
-      "durationMs": 2198
+      "durationMs": 2111
     },
     {
       "id": "C09",
@@ -801,7 +801,7 @@
           "adoptedVersionId": "v2"
         }
       },
-      "durationMs": 4961
+      "durationMs": 4837
     },
     {
       "id": "C10",
@@ -829,7 +829,7 @@
         "crossRunCode": "AGENT_RUN_NOT_FOUND",
         "tamperedCode": "AGENT_PROJECT_MISMATCH"
       },
-      "durationMs": 1219
+      "durationMs": 1210
     },
     {
       "id": "C11",
@@ -859,7 +859,7 @@
         "directCalls": 0,
         "idleCancel": "cancelled"
       },
-      "durationMs": 2013
+      "durationMs": 1957
     },
     {
       "id": "C12",
@@ -891,7 +891,7 @@
           "succeeded"
         ]
       },
-      "durationMs": 1926
+      "durationMs": 1865
     },
     {
       "id": "C13",
@@ -918,7 +918,7 @@
           "attemptStatus": "submitted"
         }
       },
-      "durationMs": 2034
+      "durationMs": 1879
     },
     {
       "id": "C14",
@@ -948,7 +948,7 @@
           "tooManyAssets": "AGENT_PAYLOAD_INVALID"
         }
       },
-      "durationMs": 239
+      "durationMs": 240
     },
     {
       "id": "C15",
@@ -975,7 +975,7 @@
         "runnerCalls": 0,
         "submitCode": "AGENT_STATIC_GATE_FAILED"
       },
-      "durationMs": 761
+      "durationMs": 728
     },
     {
       "id": "C16",
@@ -1021,7 +1021,7 @@
           "previousVersionId": "v1"
         }
       },
-      "durationMs": 5108
+      "durationMs": 4147
     },
     {
       "id": "C17",
@@ -1055,7 +1055,7 @@
         "candidateUnchangedBySubmit": true,
         "attemptStatus": "open"
       },
-      "durationMs": 3591
+      "durationMs": 2815
     },
     {
       "id": "S01",
@@ -1076,7 +1076,7 @@
         "maxQueueLength": 2,
         "totalAcquired": 5
       },
-      "durationMs": 101
+      "durationMs": 96
     },
     {
       "id": "S02",
@@ -1122,7 +1122,7 @@
         "postCancelRan": true,
         "activeAfter": 0
       },
-      "durationMs": 1
+      "durationMs": 0
     },
     {
       "id": "S04",
@@ -1145,7 +1145,7 @@
         "heldA": 0,
         "degraded": false
       },
-      "durationMs": 972
+      "durationMs": 959
     },
     {
       "id": "S05",
@@ -1195,7 +1195,7 @@
           "maxQueueLength": 3
         }
       },
-      "durationMs": 98
+      "durationMs": 99
     },
     {
       "id": "W01",
@@ -1228,7 +1228,7 @@
         ],
         "evidenceSubjectKind": "attempt"
       },
-      "durationMs": 2354
+      "durationMs": 2103
     },
     {
       "id": "W02",
@@ -1258,7 +1258,7 @@
         "exportTreeDigestHead": "sha256:3cf6c5948ef4",
         "exportedContainsAttemptEdit": true
       },
-      "durationMs": 2655
+      "durationMs": 2437
     },
     {
       "id": "W03",
@@ -1287,7 +1287,7 @@
         "consistencySubjectKind": "export",
         "afterExportRemoved": "AGENT_CHECK_UNKNOWN"
       },
-      "durationMs": 4596
+      "durationMs": 4272
     },
     {
       "id": "W04",
@@ -1316,7 +1316,7 @@
         "rootInjected": null,
         "subjectKindInjected": null
       },
-      "durationMs": 642
+      "durationMs": 621
     },
     {
       "id": "W05",
@@ -1369,7 +1369,7 @@
         },
         "source": "scripts/agent-source-facts.cjs#PAGE_IDS/PAGE_CONTRACTS"
       },
-      "durationMs": 1978
+      "durationMs": 1889
     },
     {
       "id": "W06",
@@ -1400,7 +1400,7 @@
         "dryRun": "PASS",
         "submittedTargetPage": "home"
       },
-      "durationMs": 3742
+      "durationMs": 3330
     },
     {
       "id": "W07",
@@ -1432,7 +1432,7 @@
         "bundleSha256Head": "11c87a112cf24ae8",
         "unchangedAcrossSubmit": true
       },
-      "durationMs": 3709
+      "durationMs": 3388
     },
     {
       "id": "W08",
@@ -1461,7 +1461,7 @@
         "bundleCreatedBy": "source.check",
         "finalSubmit": "submitted"
       },
-      "durationMs": 3447
+      "durationMs": 3386
     },
     {
       "id": "W09",
@@ -1491,7 +1491,7 @@
         "copyZeroWrites": true,
         "digestUnchanged": true
       },
-      "durationMs": 1144
+      "durationMs": 1121
     },
     {
       "id": "W10",
@@ -1548,7 +1548,7 @@
         "transportCalls": 1,
         "badRequestCode": "AGENT_PAYLOAD_INVALID"
       },
-      "durationMs": 794
+      "durationMs": 793
     },
     {
       "id": "W12",
@@ -1575,7 +1575,7 @@
         "noTransportCode": "AGENT_RUNTIME_TOOL_MISSING",
         "notConfiguredCode": "AGENT_RUNTIME_TOOL_MISSING"
       },
-      "durationMs": 788
+      "durationMs": 790
     },
     {
       "id": "W13",
@@ -1602,7 +1602,7 @@
         "adoptCode": "AGENT_EVIDENCE_STALE",
         "nextAction": "rerun-checks"
       },
-      "durationMs": 3375
+      "durationMs": 3187
     },
     {
       "id": "W14",
@@ -1629,7 +1629,7 @@
         "tamperedPartial": false,
         "adoptCode": "AGENT_PARTIAL_CONFIRM_REQUIRED"
       },
-      "durationMs": 3404
+      "durationMs": 3251
     },
     {
       "id": "W15",
@@ -1659,7 +1659,7 @@
         "submitCode": "AGENT_EVIDENCE_STALE",
         "submitPartial": null
       },
-      "durationMs": 3426
+      "durationMs": 3127
     },
     {
       "id": "W16",
@@ -1690,7 +1690,7 @@
         "forbiddenToolCode": "AGENT_TOOL_NOT_ALLOWED",
         "sourceCheckStatus": "PASS"
       },
-      "durationMs": 1942
+      "durationMs": 2095
     },
     {
       "id": "W17",
@@ -1718,7 +1718,7 @@
         "modelWriteCode": "AGENT_PAYLOAD_INVALID",
         "sourceCheckStatus": "NOT_RUN_IF_REJECTED"
       },
-      "durationMs": 1068
+      "durationMs": 1082
     },
     {
       "id": "V01",
@@ -1741,14 +1741,14 @@
       "status": "PASS",
       "detail": "startRun 从当前版本复制 attempt，平台生成 id；缺版本零建目录",
       "observed": {
-        "runId": "frun-mwxiogl4-354d17",
+        "runId": "frun-mx31cj11-b3b48c",
         "attemptId": "attempt-1",
         "baseVersionId": "v1",
         "baseTreeDigest": "sha256:72b9d9301134ea0b64aee1ae2f524ae3ad481b376a69513ae36957d8c259e452",
         "revision": 1,
         "missingVersionCode": "AGENT_VERSION_NOT_FOUND"
       },
-      "durationMs": 649
+      "durationMs": 620
     },
     {
       "id": "V02",
@@ -1777,7 +1777,7 @@
         "versionReadOnly": true,
         "subjectKind": "attempt"
       },
-      "durationMs": 869
+      "durationMs": 842
     },
     {
       "id": "V03",
@@ -1818,7 +1818,7 @@
         "modelCalls": 2,
         "versionWrites": false
       },
-      "durationMs": 1373
+      "durationMs": 1306
     },
     {
       "id": "V04",
@@ -1847,7 +1847,7 @@
         "deleted": 0,
         "modelDeriveRejected": "AGENT_TOOL_NOT_ALLOWED"
       },
-      "durationMs": 1875
+      "durationMs": 1821
     },
     {
       "id": "V05",
@@ -1880,7 +1880,7 @@
         ],
         "versionFileStillValid": true
       },
-      "durationMs": 1992
+      "durationMs": 1872
     },
     {
       "id": "V06",
@@ -1907,7 +1907,7 @@
         "exportTreeDigest": "sha256:451f70bf4aedf89b7ed6c0625573bf230bc02d77dd6bf1d0bbab781792b13c2d",
         "twoDryRunsEqual": true
       },
-      "durationMs": 3155
+      "durationMs": 2782
     },
     {
       "id": "V07",
@@ -1936,7 +1936,7 @@
         "rootInjection": "AGENT_PAYLOAD_INVALID",
         "exportRootPinned": true
       },
-      "durationMs": 3884
+      "durationMs": 3381
     },
     {
       "id": "V08",
@@ -1972,7 +1972,7 @@
           "partial": true
         }
       },
-      "durationMs": 6356
+      "durationMs": 5315
     },
     {
       "id": "V09",
@@ -1998,11 +1998,11 @@
         "writeAfter": "AGENT_ATTEMPT_IMMUTABLE",
         "deleteAfter": "AGENT_ATTEMPT_IMMUTABLE",
         "again": "AGENT_RUN_ALREADY_SUBMITTED",
-        "repairRunId": "frun-mwxioyma-308f9b",
+        "repairRunId": "frun-mx31cyxj-9892fc",
         "repairAttemptId": "attempt-1",
         "submittedAttemptUnchanged": true
       },
-      "durationMs": 4302
+      "durationMs": 3626
     },
     {
       "id": "V10",
@@ -2031,7 +2031,7 @@
         "runtimeVerification": "BLOCKED",
         "treeDigest": "sha256:4199c938d4927477f7289e9e19f66559fb2c203c8bb5041ebd7edfe6b0257f59"
       },
-      "durationMs": 3932
+      "durationMs": 3248
     },
     {
       "id": "V11",
@@ -2058,7 +2058,7 @@
         "conflict": "AGENT_VERSION_CONFLICT",
         "versionDirs": 2
       },
-      "durationMs": 3828
+      "durationMs": 3222
     },
     {
       "id": "V12",
@@ -2085,7 +2085,7 @@
         "treeDigest": "sha256:92f47bb063a0dab1c9cf648a6d69227563ca164cc73bf4e42b41a722bfc26812",
         "drift": "AGENT_EXPORT_IDENTITY_MISMATCH"
       },
-      "durationMs": 3884
+      "durationMs": 3362
     },
     {
       "id": "V13",
@@ -2117,7 +2117,7 @@
         "upstreamCalls": 0,
         "lateEvidenceCount": 0
       },
-      "durationMs": 4530
+      "durationMs": 3903
     },
     {
       "id": "V14",
@@ -2148,7 +2148,7 @@
           "succeeded"
         ]
       },
-      "durationMs": 1032
+      "durationMs": 914
     },
     {
       "id": "V15",
@@ -2178,7 +2178,7 @@
       "status": "PASS",
       "detail": "无 UI 全链闭环：所有检查/提交/采用摘要均绑定当前 attempt 及其派生导出树",
       "observed": {
-        "runId": "frun-mwxipcpo-e0628d",
+        "runId": "frun-mx31daxx-01809d",
         "attemptId": "attempt-1",
         "treeAfterWrite": "sha256:cfb1ff096c1d9b79de8ad6180eabb38153f4ea338bfe1cd24ae8b870b726a07c",
         "treeAfterCheck": "sha256:490e2e98ee17f03f46bac3b8aadef2d343c8e665a878901e9caf4aba64151f05",
@@ -2204,7 +2204,7 @@
         "exportIdentity": true,
         "v1Unchanged": true
       },
-      "durationMs": 3970
+      "durationMs": 3362
     },
     {
       "id": "R01",
@@ -2333,7 +2333,7 @@
       "observed": {
         "code": "AGENT_WORKSPACE_INVALID"
       },
-      "durationMs": 564
+      "durationMs": 509
     },
     {
       "id": "A17",
@@ -2358,7 +2358,7 @@
           "AGENT_PATH_INVALID"
         ]
       },
-      "durationMs": 1323
+      "durationMs": 1175
     },
     {
       "id": "A18",
@@ -2384,7 +2384,7 @@
           "AGENT_PATH_INVALID"
         ]
       },
-      "durationMs": 605
+      "durationMs": 515
     },
     {
       "id": "A19",
@@ -2406,7 +2406,7 @@
       "observed": {
         "code": "AGENT_BASE_DIGEST_MISMATCH"
       },
-      "durationMs": 1051
+      "durationMs": 941
     },
     {
       "id": "A20",
@@ -2428,7 +2428,7 @@
       "observed": {
         "code": "AGENT_ID_INVALID"
       },
-      "durationMs": 252
+      "durationMs": 229
     },
     {
       "id": "A23",
@@ -2453,7 +2453,7 @@
           "AGENT_PATH_LINK"
         ]
       },
-      "durationMs": 568
+      "durationMs": 534
     },
     {
       "id": "A11O",
@@ -2504,7 +2504,7 @@
         ],
         "hasCapabilitiesCheck": true
       },
-      "durationMs": 550
+      "durationMs": 488
     },
     {
       "id": "A13",
@@ -2567,7 +2567,7 @@
         "acceptedWithMismatchedProjectId": true,
         "note": "B1 层按布局与 candidateDir 判定归属；projectId 一致性由 Coordinator.assertAttemptHandle 负责（t1）"
       },
-      "durationMs": 1009
+      "durationMs": 874
     },
     {
       "id": "A24",
@@ -2590,7 +2590,7 @@
         "code": "AGENT_VERSION_CONFLICT",
         "currentVersionId": "v1"
       },
-      "durationMs": 617
+      "durationMs": 545
     },
     {
       "id": "A25",
@@ -2612,7 +2612,7 @@
       "observed": {
         "code": "AGENT_EXPORT_IDENTITY_MISMATCH"
       },
-      "durationMs": 640
+      "durationMs": 553
     },
     {
       "id": "A01",
@@ -2638,7 +2638,7 @@
         "code": "AGENT_STATIC_GATE_FAILED",
         "status": "open"
       },
-      "durationMs": 789
+      "durationMs": 691
     },
     {
       "id": "A02",
@@ -2663,7 +2663,7 @@
       "observed": {
         "code": "AGENT_STATIC_GATE_FAILED"
       },
-      "durationMs": 1376
+      "durationMs": 1143
     },
     {
       "id": "A03",
@@ -2689,7 +2689,7 @@
       "observed": {
         "code": "AGENT_STATIC_GATE_FAILED"
       },
-      "durationMs": 2091
+      "durationMs": 1792
     },
     {
       "id": "A04",
@@ -2714,7 +2714,7 @@
         "code": "AGENT_STATIC_GATE_FAILED",
         "issues": []
       },
-      "durationMs": 1245
+      "durationMs": 1119
     },
     {
       "id": "A05",
@@ -2743,7 +2743,7 @@
         ],
         "nextAction": "rerun-checks"
       },
-      "durationMs": 3939
+      "durationMs": 3308
     },
     {
       "id": "A06",
@@ -2770,7 +2770,7 @@
         "lateWrite": "AGENT_ATTEMPT_IMMUTABLE",
         "again": "AGENT_RUN_ALREADY_SUBMITTED"
       },
-      "durationMs": 3600
+      "durationMs": 2965
     },
     {
       "id": "A07",
@@ -2796,7 +2796,7 @@
         "code": "AGENT_EVIDENCE_STALE",
         "nextAction": "rerun-checks"
       },
-      "durationMs": 3509
+      "durationMs": 2927
     },
     {
       "id": "A08",
@@ -2824,7 +2824,7 @@
           "EVIDENCE_STALE_RERUN_CHECKS"
         ]
       },
-      "durationMs": 3496
+      "durationMs": 2933
     },
     {
       "id": "A09",
@@ -2851,7 +2851,7 @@
         "unconfirmed": "AGENT_PARTIAL_CONFIRM_REQUIRED",
         "runtimeVerification": "BLOCKED"
       },
-      "durationMs": 4059
+      "durationMs": 3263
     },
     {
       "id": "A49",
@@ -2878,7 +2878,7 @@
           "NOT_SUBMITTED"
         ]
       },
-      "durationMs": 645
+      "durationMs": 565
     },
     {
       "id": "A10",
@@ -2906,7 +2906,7 @@
         "subjectKind": "attempt",
         "status": "PASS"
       },
-      "durationMs": 2031
+      "durationMs": 1728
     },
     {
       "id": "A11",
@@ -2934,7 +2934,7 @@
         "matchesAttempt": true,
         "equalsVersion": false
       },
-      "durationMs": 2063
+      "durationMs": 1758
     },
     {
       "id": "A12",
@@ -2961,7 +2961,7 @@
         "noExport": "AGENT_CHECK_UNKNOWN",
         "runnerCalls": 0
       },
-      "durationMs": 1296
+      "durationMs": 1125
     },
     {
       "id": "A15",
@@ -2989,7 +2989,7 @@
         "injection": "AGENT_PAYLOAD_INVALID",
         "outsideDirCreated": false
       },
-      "durationMs": 1205
+      "durationMs": 1066
     },
     {
       "id": "A21",
@@ -3017,7 +3017,7 @@
         "aZeroWrites": true,
         "bCopyZeroWrites": true
       },
-      "durationMs": 1163
+      "durationMs": 1053
     },
     {
       "id": "A22",
@@ -3043,7 +3043,7 @@
         "crossTurnCode": "AGENT_ATTEMPT_NOT_FOUND",
         "crossRunCode": "AGENT_RUN_NOT_FOUND"
       },
-      "durationMs": 683
+      "durationMs": 595
     },
     {
       "id": "A26",
@@ -3070,7 +3070,7 @@
         "writeCode": "AGENT_ATTEMPT_IMMUTABLE",
         "delCode": "AGENT_ATTEMPT_IMMUTABLE"
       },
-      "durationMs": 3487
+      "durationMs": 2944
     },
     {
       "id": "A27",
@@ -3096,7 +3096,7 @@
         "first": "submitted",
         "second": "AGENT_RUN_ALREADY_SUBMITTED"
       },
-      "durationMs": 3535
+      "durationMs": 2986
     },
     {
       "id": "A28",
@@ -3121,13 +3121,13 @@
       "detail": "已提交候选不可覆盖；修复落在新 run 的新 attempt（同 run attempt-2 入口缺失，已登记偏差）",
       "observed": {
         "overwrite": "AGENT_ATTEMPT_IMMUTABLE",
-        "repairRunId": "frun-mwxiqiye-8f0e5e",
+        "repairRunId": "frun-mx31eark-8e56d1",
         "repairAttemptId": "attempt-1",
         "originalAttempts": [
           "attempt-1"
         ]
       },
-      "durationMs": 4443
+      "durationMs": 3669
     },
     {
       "id": "A29",
@@ -3155,7 +3155,7 @@
         ],
         "versionReadOnly": true
       },
-      "durationMs": 779
+      "durationMs": 691
     },
     {
       "id": "A30",
@@ -3187,7 +3187,7 @@
         ],
         "modelToolCount": 11
       },
-      "durationMs": 581
+      "durationMs": 524
     },
     {
       "id": "A31",
@@ -3232,7 +3232,7 @@
           "submit_candidate"
         ]
       },
-      "durationMs": 571
+      "durationMs": 540
     },
     {
       "id": "A32",
@@ -3256,7 +3256,7 @@
         "upstreamCalls": 1,
         "digestUnchanged": true
       },
-      "durationMs": 704
+      "durationMs": 620
     },
     {
       "id": "A33",
@@ -3278,7 +3278,7 @@
         "code": "AGENT_OUTPUT_TRUNCATED",
         "status": "output_truncated"
       },
-      "durationMs": 696
+      "durationMs": 611
     },
     {
       "id": "A34",
@@ -3353,7 +3353,7 @@
         "late": "AGENT_CANCELLED",
         "lateAfterSubmit": "AGENT_ATTEMPT_IMMUTABLE"
       },
-      "durationMs": 4099
+      "durationMs": 3346
     },
     {
       "id": "A37",
@@ -3380,7 +3380,7 @@
         "final": "cancelled",
         "tooLate": "too-late"
       },
-      "durationMs": 4402
+      "durationMs": 3704
     },
     {
       "id": "A38",
@@ -3401,7 +3401,7 @@
         "maxQueueLength": 2,
         "totalAcquired": 5
       },
-      "durationMs": 90
+      "durationMs": 102
     },
     {
       "id": "A39",
@@ -3442,7 +3442,7 @@
         "executed": 4,
         "reused": true
       },
-      "durationMs": 1
+      "durationMs": 0
     },
     {
       "id": "A41",
@@ -3509,7 +3509,7 @@
           "AGENT_IMAGE_INVALID"
         ]
       },
-      "durationMs": 252
+      "durationMs": 239
     },
     {
       "id": "A44",
@@ -3531,7 +3531,7 @@
         "max": 2097152,
         "code": "AGENT_IMAGE_INVALID"
       },
-      "durationMs": 275
+      "durationMs": 232
     },
     {
       "id": "A45",
@@ -3555,7 +3555,7 @@
           "svg:AGENT_IMAGE_INVALID"
         ]
       },
-      "durationMs": 262
+      "durationMs": 241
     },
     {
       "id": "A46",
@@ -3580,7 +3580,7 @@
         ],
         "pathTouched": false
       },
-      "durationMs": 246
+      "durationMs": 228
     },
     {
       "id": "A47",
@@ -3602,7 +3602,7 @@
         "code": "AGENT_VISION_UNAVAILABLE",
         "upstreamCalls": 0
       },
-      "durationMs": 592
+      "durationMs": 535
     },
     {
       "id": "A48",
@@ -3631,7 +3631,7 @@
         "offenders": [],
         "multimodal": true
       },
-      "durationMs": 617
+      "durationMs": 534
     },
     {
       "id": "G01",

@@ -91,3 +91,21 @@ test('分发器与 checks：Electron 宿主下 spawn 子 node 脚本必须显式
   const runner = fs.readFileSync(path.join(REPO, 'scripts', 'wechat-devtools-run.cjs'), 'utf8');
   assert.match(runner, /delete env\.ELECTRON_RUN_AS_NODE;/, 'CLI 子进程必须剔除该变量');
 });
+
+test('商品详情交互：如实接受本项目真实形态（页面内浮层），不能只认路由跳转', () => {
+  const runner = fs.readFileSync(path.join(REPO, 'scripts', 'wechat-devtools-run.cjs'), 'utf8');
+  // menu 页 onOpenDetail 是 detailVisible=true 浮层，不是 navigateTo；只断言路由会把真实点击判成 FAIL。
+  assert.match(runner, /const overlayOpen = detailData\.detailVisible === true && overlayId === product\.id;/);
+  assert.match(runner, /\(routed \|\| overlayOpen\) \? 'PASS' : 'FAIL'/);
+  // 断言文案必须把两种形态都摆出来，便于人读证据。
+  assert.match(runner, /菜单浮层 detailVisible=/);
+});
+
+test('before 基线截图数量：运行器摘要给数字，checks 侧不得只认数组（否则恒为 0）', () => {
+  const checks = fs.readFileSync(path.join(REPO, 'desktop', 'agent-workspace', 'checks.cjs'), 'utf8');
+  assert.ok(
+    !/Array\.isArray\(report\.baseline\.shots\)\) \? report\.baseline\.shots\.length : 0,/.test(checks),
+    '旧的「只认数组」写法会把 shots 恒算成 0',
+  );
+  assert.match(checks, /typeof report\.baseline\.shots === 'number'/);
+});

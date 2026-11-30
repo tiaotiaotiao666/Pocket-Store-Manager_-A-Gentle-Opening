@@ -1135,9 +1135,16 @@ async function probeRequiredInteractions(miniProgram, shotsDir) {
         const route = current ? current.path : '';
         const detailData = current ? await current.data() : {};
         const detailId = (detailData.product && detailData.product.id) || '';
-        push('menu.product-detail', route === 'pages/product-detail/index' && (!detailId || detailId === product.id) ? 'PASS' : 'FAIL',
-          '点击商品卡（' + (tap.method || '未取到路径') + '）后落到 ' + (route || '(未知)')
-          + '，详情页 product.id=' + JSON.stringify(detailId) + '，期望 ' + JSON.stringify(product.id)
+        // 两种真实形态都算通过：路由跳转，或菜单页内浮层打开（本项目的实现是后者）。
+        const overlayId = ((detailData.detailProduct && detailData.detailProduct.id) || '');
+        const overlayOpen = detailData.detailVisible === true && overlayId === product.id;
+        const routed = route === 'pages/product-detail/index' && (!detailId || detailId === product.id);
+        push('menu.product-detail', (routed || overlayOpen) ? 'PASS' : 'FAIL',
+          '点击商品卡（' + (tap.method || '未取到路径') + '）后：路由=' + (route || '(未知)')
+          + '，详情页 product.id=' + JSON.stringify(detailId)
+          + '，菜单浮层 detailVisible=' + JSON.stringify(detailData.detailVisible === true)
+          + ' / detailProduct.id=' + JSON.stringify(overlayId)
+          + '，期望 ' + JSON.stringify(product.id)
           + (tap.notes.length ? ' · ' + tap.notes.join('；') : ''),
           { path: tap.method || 'ANCHOR_CLICK' });
       }

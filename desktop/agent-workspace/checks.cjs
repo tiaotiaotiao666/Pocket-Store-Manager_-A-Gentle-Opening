@@ -773,7 +773,12 @@ function createCheckRegistry(options) {
             ? {
               status: (report.baseline && report.baseline.status) || (baseline.composedStatus || 'NOT_RUN'),
               treeDigest: baseline.treeDigest || null,
-              shots: (report.baseline && Array.isArray(report.baseline.shots)) ? report.baseline.shots.length : 0,
+              // 运行器摘要里是数量；万一将来改成数组也照样兼容。
+              shots: report.baseline
+                ? (typeof report.baseline.shots === 'number'
+                  ? report.baseline.shots
+                  : (Array.isArray(report.baseline.shots) ? report.baseline.shots.length : 0))
+                : 0,
             }
             : { status: 'NOT_RUN', reason: (baseline && baseline.message) || '基线不可用', code: (baseline && baseline.code) || null },
           ...(evidenceRelative ? { evidenceRelative } : {}),

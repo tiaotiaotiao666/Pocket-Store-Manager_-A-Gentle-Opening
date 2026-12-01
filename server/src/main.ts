@@ -216,13 +216,26 @@ export function configureBodyParsers(
  * 这不是第二套后端：页面只调用同源的 `/api/v1/cloud-export/*`。
  */
 export function installDemoStatic(app: INestApplication, distDir: string): void {
-  const indexFile = join(resolve(distDir), 'index.html');
+  const demoRoot = resolve(distDir);
+  const indexFile = join(demoRoot, 'index.html');
   if (!existsSync(indexFile)) {
     throw new Error('CLOUD_DEMO_DIST_MISSING：CLOUD_DEMO_DIST_DIR 下缺少 index.html');
   }
+  const isDotOrTraversalPath = (requestPath: string): boolean => {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(requestPath);
+    } catch {
+      return true;
+    }
+    return decoded
+      .replace(/\\/g, '/')
+      .split('/')
+      .some((segment) => segment.startsWith('.'));
+  };
   const server = app.getHttpAdapter().getInstance();
   server.use(
-    express.static(resolve(distDir), {
+    express.static(demoRoot, {
       index: false,
       maxAge: '1h',
       setHeaders: (response: Response, filePath: string) => {
@@ -240,16 +253,29 @@ export function installDemoStatic(app: INestApplication, distDir: string): void 
   );
   server.use((request: Request, response: Response, next: NextFunction) => {
     if (request.method !== 'GET' && request.method !== 'HEAD') return next();
-    if (request.path.startsWith('/api/') || request.path.startsWith('/uploads/')) return next();
+    if (
+      request.path === '/api' ||
+      request.path.startsWith('/api/') ||
+      request.path === '/uploads' ||
+      request.path.startsWith('/uploads/') ||
+      request.path === '/health' ||
+      request.path.startsWith('/health/') ||
+      request.path === '/readyz' ||
+      request.path.startsWith('/readyz/')
+    ) {
+      return next();
+    }
     // 点号路径（/.env、/../server/.env 归一化后的 /server/.env 等）不落入 SPA，避免误把 index 当作配置。
-    if (request.path.split('/').some((segment) => segment.startsWith('.'))) return next();
+    if (isDotOrTraversalPath(request.path)) return next();
     if (!request.accepts('html')) return next();
     response.setHeader('Cache-Control', 'no-store');
     response.setHeader(
       'Content-Security-Policy',
       "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     );
-    response.sendFile(indexFile);
+    // 使用固定相对文件名 + 显式 root，避免 Express 5/send 在部分生产环境
+    // 对绝对路径 sendFile 抛 NotFoundError；root 同时锁死可访问目录。
+    response.sendFile('index.html', { root: demoRoot });
   });
 }
 

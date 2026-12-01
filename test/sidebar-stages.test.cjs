@@ -92,8 +92,11 @@ test('S3 接线：步骤块点击走 PHASE_GOTO，已填数据由 reducer 保留
   assert.match(app, /setReachedStage/);
 
   // PHASE_GOTO 只切视图/相位/会话，不回滚门店、能力等业务 slice。
-  assert.match(machine, /case 'PHASE_GOTO': \{[\s\S]{0,900}view: 'flow'/);
-  assert.doesNotMatch(machine, /case 'PHASE_GOTO': \{[\s\S]{0,900}store: \{\s*\.\.\.initialState/);
+  // C0-B 起落地逻辑抽成 applyPhaseGoto()，两条入口（用户点击 / Agent 迟到导航）共用。
+  assert.match(machine, /function applyPhaseGoto\(state, phase\) \{[\s\S]{0,700}view: 'flow'/);
+  assert.match(machine, /case 'PHASE_GOTO':\s*\n\s*return applyPhaseGoto\(state, action\.phase\)/);
+  assert.match(machine, /case 'AGENT_TURN_NAVIGATE':[\s\S]{0,160}isCurrentAgentChatCompletion/);
+  assert.doesNotMatch(machine, /function applyPhaseGoto\(state, phase\) \{[\s\S]{0,700}store: \{\s*\.\.\.initialState/);
 });
 
 test('S4 步骤块样式：白底卡片、当前步高亮、未完成为弱化态', () => {

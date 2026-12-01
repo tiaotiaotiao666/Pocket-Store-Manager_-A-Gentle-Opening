@@ -16,10 +16,13 @@ function read(file) {
   return fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
 }
 
-test('App 只通过 actionExecutor 执行动作，导航复用 PHASE_GOTO', () => {
+test('App 只通过 actionExecutor 执行动作，导航走带身份校验的动作', () => {
   const app = read(APP_PATH);
   assert.match(app, /executeAppAssistantActions\(proposal\.actionRequests/, '只走显式映射');
-  assert.match(app, /navigate: \(nextPhase\) => dispatch\(\{ type: 'PHASE_GOTO', phase: nextPhase \}\)/, '导航复用既有动作');
+  // C0-B：导航不再直接复用 PHASE_GOTO（用户切走后晚到的响应会把页面拽走），
+  // 改成带 projectId/requestId/contextRevision 的 AGENT_TURN_NAVIGATE。
+  assert.match(app, /navigate: \(nextPhase\) => dispatch\(\{\s*type: 'AGENT_TURN_NAVIGATE',[\s\S]{0,200}projectId,[\s\S]{0,80}requestId,/, '导航必须带身份');
+  assert.doesNotMatch(app, /navigate: \(nextPhase\) => dispatch\(\{ type: 'PHASE_GOTO'/, '迟到导航不许无条件落地');
   assert.doesNotMatch(app, /dispatch\(\{ type: action\./, '禁止通用 dispatch(action.type)');
   assert.doesNotMatch(app, /ipcRenderer|window\.smartStore\.invoke\(['"]fs\./, '不得调用任意 IPC');
 });

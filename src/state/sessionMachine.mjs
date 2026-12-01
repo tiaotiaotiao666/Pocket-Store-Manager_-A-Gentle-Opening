@@ -602,37 +602,56 @@ function enterFeatures(state) {
   return { ...next, phase: PHASES.FEATURES };
 }
 
+/**
+ * 阶段跳转的落地逻辑（纯函数）。
+ *
+ * 单独抽出来是因为有两条入口：用户自己点（`PHASE_GOTO`，无条件）
+ * 和 Agent 迟到响应带来的动作（`AGENT_TURN_NAVIGATE`，必须先过四元组校验）。
+ */
+function applyPhaseGoto(state, phase) {
+  if (!Object.values(PHASES).includes(phase)) return state;
+  const sessionByPhase = {
+    [PHASES.STORE_INFO]: 'session-store',
+    [PHASES.PROMPT_STUDIO]: 'session-visual',
+    [PHASES.IMAGE_REVIEW]: 'session-visual',
+    [PHASES.DEPLOY]: 'session-deploy',
+  };
+  const targetSession = sessionByPhase[phase];
+  const hasSession = state.sessions.some((session) => session.id === targetSession);
+  const nextSessionId = hasSession ? targetSession : state.activeSessionId;
+  const leavingDeploy = state.phase === PHASES.DEPLOY && phase !== PHASES.DEPLOY;
+  return {
+    ...state,
+    view: 'flow',
+    phase,
+    activeSessionId: nextSessionId,
+    sessions: nextSessionId !== state.activeSessionId
+      ? markSessionSettled(state.sessions, state.activeSessionId)
+      : state.sessions,
+    // 离开部署页去改能力勾选时留一条回路：回来时不需要重走整条流程。
+    phaseReturn: leavingDeploy
+      ? { phase: state.phase, sessionId: state.activeSessionId || 'session-deploy' }
+      : (phase === PHASES.DEPLOY ? null : (state.phaseReturn ?? null)),
+  };
+}
+
 function baseReducer(state, action) {
   switch (action.type) {
     case 'VIEW_SET':
       return VIEWS.includes(action.view) ? { ...state, view: action.view } : state;
 
-    case 'PHASE_GOTO': {
-      if (!Object.values(PHASES).includes(action.phase)) return state;
-      const sessionByPhase = {
-        [PHASES.STORE_INFO]: 'session-store',
-        [PHASES.PROMPT_STUDIO]: 'session-visual',
-        [PHASES.IMAGE_REVIEW]: 'session-visual',
-        [PHASES.DEPLOY]: 'session-deploy',
-      };
-      const targetSession = sessionByPhase[action.phase];
-      const hasSession = state.sessions.some((session) => session.id === targetSession);
-      const nextSessionId = hasSession ? targetSession : state.activeSessionId;
-      const leavingDeploy = state.phase === PHASES.DEPLOY && action.phase !== PHASES.DEPLOY;
-      return {
-        ...state,
-        view: 'flow',
-        phase: action.phase,
-        activeSessionId: nextSessionId,
-        sessions: nextSessionId !== state.activeSessionId
-          ? markSessionSettled(state.sessions, state.activeSessionId)
-          : state.sessions,
-        // 离开部署页去改能力勾选时留一条回路：回来时不需要重走整条流程。
-        phaseReturn: leavingDeploy
-          ? { phase: state.phase, sessionId: state.activeSessionId || 'session-deploy' }
-          : (action.phase === PHASES.DEPLOY ? null : (state.phaseReturn ?? null)),
-      };
-    }
+    case 'PHASE_GOTO':
+      return applyPhaseGoto(state, action.phase);
+
+    /**
+     * C0-B：Agent 一轮带来的导航动作。
+     *
+     * 四元组（projectId + requestId + draftRevision/contextRevision）任一不匹配就整体丢弃：
+     * 切走项目后晚到的响应不能把用户正在看的页面拽到别的阶段。
+     */
+    case 'AGENT_TURN_NAVIGATE':
+      if (!isCurrentAgentChatCompletion(state, action)) return state;
+      return applyPhaseGoto(state, action.phase);
 
     case 'PHASE_RETURN': {
       const back = state.phaseReturn;
@@ -678,12 +697,21 @@ function baseReducer(state, action) {
     case 'PROJECT_OPEN_REQUEST':
       return {
         ...state,
-        project: { ...state.project, status: 'loading', openError: null },
+        project: {
+          ...state.project,
+          status: 'loading',
+          openError: null,
+          // C0-B：记住这次要打开哪个项目，晚到的读取结果不能顶掉更新的点击。
+          pendingOpenId: action.projectId ?? null,
+        },
         // 切项目即放弃在途会话请求：加载期间不该继续显示「正在等待」，重开也不会转圈。
         agentChat: abandonAgentChatRequest(state.agentChat),
       };
 
     case 'PROJECT_OPEN_SUCCESS': {
+      // 迟到的读取结果：只有在「这次打开的还是当前目标」时才落地。
+      const pendingOpenId = state.project?.pendingOpenId ?? null;
+      if (pendingOpenId && action.projectId && pendingOpenId !== action.projectId) return state;
       const hydrated = fromDocument(action.doc);
       const opened = {
         ...state,
@@ -702,6 +730,7 @@ function baseReducer(state, action) {
           saveError: null,
           openError: null,
           deleteTarget: null,
+          pendingOpenId: null,
         },
       };
       // 会话切到目标项目：消息优先用快照恢复（T2 口径），没有就是空会话；
@@ -713,7 +742,10 @@ function baseReducer(state, action) {
       return withAgentChatProject(opened, action.projectId, restoredMessages);
     }
 
-    case 'PROJECT_OPEN_FAILURE':
+    case 'PROJECT_OPEN_FAILURE': {
+      // 同样是迟到结果：已经把目标切到别的项目时，旧的失败不能覆盖新的加载状态。
+      const pendingOnFailure = state.project?.pendingOpenId ?? null;
+      if (pendingOnFailure && action.projectId && pendingOnFailure !== action.projectId) return state;
       return {
         ...state,
         project: {
@@ -721,8 +753,10 @@ function baseReducer(state, action) {
           status: (state.project.list || []).length > 0 ? 'ready' : 'error',
           saving: false,
           openError: action.error || { code: 'PROJECT_READ_FAILED', message: '项目读取失败' },
+          pendingOpenId: null,
         },
       };
+    }
 
     case 'PROJECT_OPEN_ERROR_CLEAR':
       return { ...state, project: { ...state.project, openError: null } };
@@ -1437,6 +1471,21 @@ function baseReducer(state, action) {
      * 整批原子：任一字段/菜品校验失败则不写任何东西，也不触碰 undo 元数据。
      */
     case 'APP_ASSISTANT_CHANGES_APPLY': {
+      // C0-B：字段批次写入必须同时校验「同一个项目 + 同一轮请求」。
+      // 只比 revision 不够：两个项目的 contentRevision 都可能从 0 开始，
+      // 切项目后晚到的一轮会正好撞上相同的 revision 而写进新项目。
+      const applyProjectId = chatIdText(action.projectId);
+      if (applyProjectId && chatIdText(state.project?.activeId) !== applyProjectId) return state;
+      const applyRequestId = chatIdText(action.requestId);
+      if (applyRequestId) {
+        // 带上 requestId 就要求它仍是「当前在途那一轮」：
+        // 项目切走再切回来、或这一轮已被弃置（activeRequestId 为空）时一律拒绝，
+        // 否则旧批次会以为「项目 id 对得上」就写回来。
+        const activeRequestId = chatIdText(state.agentChat?.activeRequestId);
+        if (activeRequestId !== applyRequestId) return state;
+        const chatProjectId = chatIdText(state.agentChat?.activeProjectId);
+        if (chatProjectId && applyProjectId && chatProjectId !== applyProjectId) return state;
+      }
       const currentRevision = Number.isInteger(state.project?.contentRevision) ? state.project.contentRevision : 0;
       if (!Number.isInteger(action.baseContextRevision) || action.baseContextRevision !== currentRevision) {
         return state;

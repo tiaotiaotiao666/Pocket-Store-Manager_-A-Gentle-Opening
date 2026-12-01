@@ -341,36 +341,64 @@ describe('ModelProviderServiceTest', () => {
 });
 
 describe('GenerationControllerTest', () => {
-  it('POST images 路由将请求转发给生图方法', async () => {
+  // C0-A：三条旧计费路由默认下线（410）。只有显式打开 GENERATION_LEGACY_ROUTES_ENABLED
+  // 才允许转发到上游，且此时仍然先过 AgentAuthGuard + 计费护栏。
+  afterEach(() => {
+    delete process.env.GENERATION_LEGACY_ROUTES_ENABLED;
+  });
+
+  function retiredCode(error: unknown): string {
+    const payload = (error as { getResponse?: () => unknown }).getResponse?.();
+    const record = typeof payload === 'object' && payload ? (payload as Record<string, unknown>) : {};
+    return String(record.code ?? '');
+  }
+
+  it('POST images 默认已下线：410 GENERATION_ROUTE_RETIRED，且不触达上游', async () => {
     const result: ImageResult = { dataUrl: `data:image/png;base64,${pngBase64}`, provider: 'test-image-provider', disclaimer: '测试说明' };
     const generateImage = vi.fn<(input: { prompt?: string; size?: string }) => Promise<ImageResult>>().mockResolvedValue(result);
     const provider = { generateImage } as unknown as ModelProviderService;
-    const controller = new GenerationController(provider);
+    const controller = new GenerationController(provider, { status: () => ({}) } as never);
     const request = { prompt: '门店海报', size: '512x512' };
 
-    await expect(controller.generateImage(request)).resolves.toBe(result);
-    expect(generateImage).toHaveBeenCalledWith(request);
+    let caught: unknown = null;
+    try {
+      await controller.generateImage(request);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(HttpException);
+    expect((caught as HttpException).getStatus()).toBe(410);
+    expect(retiredCode(caught)).toBe('GENERATION_ROUTE_RETIRED');
+    expect(generateImage).not.toHaveBeenCalled();
     expect(Reflect.getMetadata('path', GenerationController.prototype.generateImage)).toBe('images');
     expect(Reflect.getMetadata('method', GenerationController.prototype.generateImage)).toBe(RequestMethod.POST);
   });
 
-  it('保留健康检查、图标生成与风格推荐路由转发', async () => {
+  it('显式开关打开后才转发；健康检查始终可读', async () => {
+    process.env.GENERATION_LEGACY_ROUTES_ENABLED = 'true';
+    const result: ImageResult = { dataUrl: `data:image/png;base64,${pngBase64}`, provider: 'test-image-provider', disclaimer: '测试说明' };
+    const generateImage = vi.fn<(input: { prompt?: string; size?: string }) => Promise<ImageResult>>().mockResolvedValue(result);
+    const provider = { generateImage } as unknown as ModelProviderService;
+    const controller = new GenerationController(provider, { status: () => ({}) } as never);
+    const request = { prompt: '门店海报', size: '512x512' };
+
+    await expect(controller.generateImage(request)).resolves.toBe(result);
+    expect(generateImage).toHaveBeenCalledWith(request);
+  });
+
+  it('健康检查保留，图标生成与风格推荐同样默认下线', async () => {
     const statusResult = { provider: 'test-image-provider', configured: true, imageModel: true, visionModel: true, disclaimer: '状态说明' };
-    const iconResult: ImageResult = { dataUrl: `data:image/png;base64,${pngBase64}`, provider: 'test-image-provider', disclaimer: '图标说明' };
-    const styleResult = { templateId: 'warm-bistro', reason: '适合门店', disclaimer: '风格说明' };
     const status = vi.fn().mockReturnValue(statusResult);
-    const generateIcon = vi.fn<(input: { name?: string; theme?: string; seed?: number; referenceImages?: string[] }) => Promise<ImageResult>>().mockResolvedValue(iconResult);
-    const recommendStyle = vi.fn<(input: { storeName?: string; storeType?: string; notes?: string; referenceImages?: string[] }) => Promise<typeof styleResult>>().mockResolvedValue(styleResult);
+    const generateIcon = vi.fn();
+    const recommendStyle = vi.fn();
     const provider = { status, generateIcon, recommendStyle } as unknown as ModelProviderService;
-    const controller = new GenerationController(provider);
-    const iconRequest = { name: '菜单', theme: 'citrus' };
-    const styleRequest = { referenceImages: [referenceImage()] };
+    const controller = new GenerationController(provider, { status: () => ({}) } as never);
 
     expect(controller.status()).toBe(statusResult);
-    await expect(controller.generateIcon(iconRequest)).resolves.toBe(iconResult);
-    await expect(controller.recommendStyle(styleRequest)).resolves.toBe(styleResult);
-    expect(generateIcon).toHaveBeenCalledWith(iconRequest);
-    expect(recommendStyle).toHaveBeenCalledWith(styleRequest);
+    await expect(controller.generateIcon({ name: '菜单', theme: 'citrus' })).rejects.toBeInstanceOf(HttpException);
+    await expect(controller.recommendStyle({ referenceImages: [referenceImage()] })).rejects.toBeInstanceOf(HttpException);
+    expect(generateIcon).not.toHaveBeenCalled();
+    expect(recommendStyle).not.toHaveBeenCalled();
     expect(Reflect.getMetadata('path', GenerationController.prototype.status)).toBe('health');
     expect(Reflect.getMetadata('method', GenerationController.prototype.status)).toBe(RequestMethod.GET);
   });

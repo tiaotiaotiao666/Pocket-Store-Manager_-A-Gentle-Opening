@@ -1,5 +1,6 @@
-import { Body, Controller, Get, Inject, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpException, HttpStatus, Inject, Post, Req, UseGuards } from '@nestjs/common';
 import type { Request } from 'express';
+import { AgentAuthGuard } from '../agent/agent-auth.guard';
 import { SessionAuthGuard } from '../common/auth/session-auth.guard';
 import type { AppRequest } from '../common/http/request-context';
 import { ModelProviderService } from './model-provider.service';
@@ -36,6 +37,35 @@ interface PosterPromptRequest {
 interface PosterGenerationRequest {
   prompt?: string;
   size?: string;
+}
+
+/**
+ * C0-A：旧计费路由的下线开关。
+ *
+ * `icons` / `recommend-style` / `images` 在 2026-12-01 的复核里已确认**不在桌面主线上**：
+ * 渲染层 icon 走本地占位图（`src/services/imageService.js`），生图统一走
+ * `POST /generation/posters`（已带 SessionAuthGuard）。因此默认直接下线为 410，
+ * 而不是「补个 guard 继续对外开放」。
+ *
+ * 需要临时排查时，只有显式设置 `GENERATION_LEGACY_ROUTES_ENABLED=true` 才会真的转发到上游；
+ * 即使打开，这三个入口仍然先过 `AgentAuthGuard`（真实调用者身份）+ 计费护栏
+ * （`AgentRateLimitGuard` / `AgentConcurrencyInterceptor`，覆盖 `/api/v1/generation/` 写请求）。
+ */
+export const LEGACY_GENERATION_ROUTES_ENV = 'GENERATION_LEGACY_ROUTES_ENABLED';
+export const LEGACY_ROUTE_RETIRED_CODE = 'GENERATION_ROUTE_RETIRED';
+const LEGACY_ROUTE_RETIRED_MESSAGE =
+  '该生成接口已下线：请改用带鉴权的正式生图入口（/generation/posters），或接入云端生成任务合同。';
+
+function legacyRouteEnabled(): boolean {
+  return String(process.env[LEGACY_GENERATION_ROUTES_ENV] ?? '').trim().toLowerCase() === 'true';
+}
+
+function assertLegacyRouteEnabled(): void {
+  if (legacyRouteEnabled()) return;
+  throw new HttpException(
+    { code: LEGACY_ROUTE_RETIRED_CODE, message: LEGACY_ROUTE_RETIRED_MESSAGE, retired: true },
+    HttpStatus.GONE,
+  );
 }
 
 @Controller('generation')
@@ -103,18 +133,29 @@ export class GenerationController {
     };
   }
 
+  /** 已下线（410）。真实调用者鉴权在前，handler 内部的 410 在后。 */
   @Post('icons')
-  generateIcon(@Body() request: IconGenerationRequest): Promise<{ dataUrl: string; provider: string; disclaimer: string }> {
+  @UseGuards(AgentAuthGuard)
+  async generateIcon(@Body() request: IconGenerationRequest): Promise<{ dataUrl: string; provider: string; disclaimer: string }> {
+    assertLegacyRouteEnabled();
     return this.modelProvider.generateIcon(request);
   }
 
+  /** 已下线（410）。 */
   @Post('recommend-style')
-  recommendStyle(@Body() request: StyleRecommendationRequest): Promise<{ templateId: string; reason: string; disclaimer: string }> {
+  @UseGuards(AgentAuthGuard)
+  async recommendStyle(
+    @Body() request: StyleRecommendationRequest,
+  ): Promise<{ templateId: string; reason: string; disclaimer: string }> {
+    assertLegacyRouteEnabled();
     return this.modelProvider.recommendStyle(request);
   }
 
+  /** 已下线（410）。真实生图请走 `POST /generation/posters`。 */
   @Post('images')
-  generateImage(@Body() request: ImageGenerationRequest): Promise<{ dataUrl: string; provider: string; disclaimer: string }> {
+  @UseGuards(AgentAuthGuard)
+  async generateImage(@Body() request: ImageGenerationRequest): Promise<{ dataUrl: string; provider: string; disclaimer: string }> {
+    assertLegacyRouteEnabled();
     return this.modelProvider.generateImage(request);
   }
 }

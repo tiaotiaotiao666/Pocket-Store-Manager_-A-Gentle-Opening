@@ -95,6 +95,8 @@ test('系统对话框确认后才允许导出并生成报告', async () => {
 
   const exported = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: chosen.path,
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败（禁止回退共享演示店）。
+    storeId: 'store-preview-desktoptest',
     plan: { planId: 'order-classic' },
     projectName: 'demo',
   });
@@ -131,6 +133,8 @@ test('角色参数经 IPC 透传到组合校验与导出', async () => {
   const chosen = await created.handlers['composer:choose-directory'](senderEvent('file:///x'), {});
   const exported = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: chosen.path,
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败（禁止回退共享演示店）。
+    storeId: 'store-preview-desktoptest',
     plan: { planId: 'order-classic' },
     projectName: 'demo',
     role: 'merchant',
@@ -145,6 +149,8 @@ test('超体积 payload 被拒绝', async () => {
   const chosen = await created.handlers['composer:choose-directory'](senderEvent('file:///x'), {});
   const result = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: chosen.path,
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败（禁止回退共享演示店）。
+    storeId: 'store-preview-desktoptest',
     plan: {},
     projectName: 'demo',
     padding: 'x'.repeat(MAX_PAYLOAD_BYTES + 10),
@@ -274,11 +280,15 @@ test('并发导出返回 EXPORT_BUSY，取消可中断', async () => {
 
   const first = created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: chosen.path,
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败（禁止回退共享演示店）。
+    storeId: 'store-preview-desktoptest',
     plan: {},
     projectName: 'demo',
   });
   const second = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: chosen.path,
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败（禁止回退共享演示店）。
+    storeId: 'store-preview-desktoptest',
     plan: {},
     projectName: 'demo-2',
   });
@@ -368,6 +378,8 @@ test('P5c 用默认位置 token 直接导出，不需要弹原生目录对话框
 
   const result = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     plan: { planVersion: 'p.v1' },
     projectName: '柑橘小馆演示店',
   });
@@ -385,6 +397,8 @@ test('P5c 默认位置导出前的只读预检也认这个 token', async () => {
 
   const free = await ctx.created.handlers['composer:preflight-target'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     projectName: '柑橘小馆演示店',
   });
   assert.strictEqual(free.ok, true);
@@ -394,6 +408,8 @@ test('P5c 默认位置导出前的只读预检也认这个 token', async () => {
   fs.mkdirSync(path.join(path.resolve(defaultDir), '柑橘小馆演示店'), { recursive: true });
   const taken = await ctx.created.handlers['composer:preflight-target'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     projectName: '柑橘小馆演示店',
   });
   assert.strictEqual(taken.ok, true);
@@ -409,6 +425,8 @@ test('P5c 未配置默认位置时明确报错，不回落到任意路径', asyn
 
   const exported = await ctx.created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     plan: { planVersion: 'p.v1' },
     projectName: 'demo',
   });
@@ -428,6 +446,8 @@ test('P5c 默认位置建不出来时明确报错，界面不会给一个坏按�
 
   const exported = await ctx.created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     plan: { planVersion: 'p.v1' },
     projectName: 'demo',
   });
@@ -461,6 +481,8 @@ test('P5c 目录改名被系统拒绝时整段重试，成功后再交付', asyn
 
   const result = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     plan: { planVersion: 'p.v1' },
     projectName: 'demo',
   });
@@ -487,6 +509,8 @@ test('P5c 重试次数用尽后仍然如实失败，不假装成功', async () =
 
   const result = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     plan: { planVersion: 'p.v1' },
     projectName: 'demo',
   });
@@ -517,6 +541,8 @@ test('P5c 主进程提交失败后改用 node 子进程重跑同一个 Composer'
 
   const result = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     plan: { planVersion: 'p.v1' },
     projectName: 'demo',
   });
@@ -541,6 +567,8 @@ test('P5c node 子进程兜底也失败时如实返回失败', async () => {
 
   const result = await created.handlers['composer:export'](senderEvent('file:///x'), {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店（默认位置导出也算正式导出）。
+    storeId: 'store-preview-desktoptest',
     plan: { planVersion: 'p.v1' },
     projectName: 'demo',
   });

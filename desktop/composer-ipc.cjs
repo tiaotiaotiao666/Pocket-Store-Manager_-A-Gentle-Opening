@@ -384,6 +384,20 @@ function createComposerIpc(options) {
     const identity = verifyAgentWorkspaceExport({ userDataDir, projectId: payload && payload.projectId });
     if (!identity.ok) return resultError(identity.code, identity.message);
 
+    // C0-B：正式导出必须显式绑定门店（storeId + 业务数据版本）。
+    // 缺绑定就继续，Composer 会落到共享演示店 store-demo-001，
+    // 「A 店导出带上 B 店数据」这类事故就是这么来的。预览工程除外。
+    // 放在候选/版本身份校验之后：那些结构化拒绝要优先报出来，别被归属问题盖住。
+    if (payload && payload.parentDir !== PREVIEW_PARENT_TOKEN) {
+      const boundStoreId = payload.storeId;
+      if (typeof boundStoreId !== 'string' || !boundStoreId.trim()) {
+        return resultError(
+          'STORE_BINDING_MISSING',
+          '正式导出缺少门店绑定：请先完成门店预览绑定后重试（不允许回退共享演示店）',
+        );
+      }
+    }
+
     const taskId = (payload.taskId && String(payload.taskId)) || 'task-' + Date.now();
     const signal = { cancelled: false };
     active = { taskId, signal, startedAt: Date.now() };

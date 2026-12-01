@@ -491,6 +491,8 @@ test('P5 正式导出：Composer 使用同一 overlay，报告与产物都带候
 
   const exported = await created.handlers['composer:export'](event, {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败。
+    storeId: 'store-preview-p5',
     plan: built.plan,
     projectName: 'p5-candidate-export',
     mode: 'development',
@@ -517,6 +519,8 @@ test('P5 正式导出：Composer 使用同一 overlay，报告与产物都带候
   const before = fs.readdirSync(exportParent).sort();
   const missing = await created.handlers['composer:export'](event, {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败。
+    storeId: 'store-preview-p5',
     plan: built.plan,
     projectName: 'p5-candidate-missing',
     mode: 'development',
@@ -528,6 +532,8 @@ test('P5 正式导出：Composer 使用同一 overlay，报告与产物都带候
   // 伪造候选 id → overlay 与 Plan 不一致。
   const forged = await created.handlers['composer:export'](event, {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败。
+    storeId: 'store-preview-p5',
     plan: built.plan,
     projectName: 'p5-candidate-forged',
     candidateOverlay: { ...overlay, candidateId: 'fr-forged000000' },
@@ -538,6 +544,8 @@ test('P5 正式导出：Composer 使用同一 overlay，报告与产物都带候
   // 渲染进程尝试传路径 → 只接受受控 id。
   const withPath = await created.handlers['composer:export'](event, {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败。
+    storeId: 'store-preview-p5',
     plan: built.plan,
     projectName: 'p5-candidate-path',
     candidateOverlay: { ...overlay, overlayRoot: 'C:/evil' },
@@ -550,6 +558,8 @@ test('P5 正式导出：Composer 使用同一 overlay，报告与产物都带候
   fs.appendFileSync(manifestFile, '\n');
   const drifted = await created.handlers['composer:export'](event, {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败。
+    storeId: 'store-preview-p5',
     plan: built.plan,
     projectName: 'p5-candidate-drift',
     candidateOverlay: overlay,
@@ -755,6 +765,8 @@ test('P5 端到端：采用→保存→重开（校验摘要）→正式导出�
   assert.strictEqual(validated.candidate.candidateId, candidate.candidateId);
   const exported = await composerIpc.handlers['composer:export'](event, {
     parentDir: '__default__',
+    // C0-B：正式导出必须显式绑定门店，缺绑定直接失败。
+    storeId: 'store-preview-p5',
     plan: planAfter.plan,
     projectName: 'p5-e2e',
     mode: 'development',

@@ -1,6 +1,7 @@
 import { plainToInstance, Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUrl, Matches, Max, Min, validateSync } from 'class-validator';
 import { isLoopbackHost } from '../../desktop/loopback';
+import { SERVER_PROFILE_ENV_KEY } from './server-profile';
 
 class EnvironmentVariables {
   @IsIn(['development', 'test', 'production'])
@@ -99,6 +100,19 @@ class EnvironmentVariables {
   /** 监听地址：默认只对本机开放。改成 0.0.0.0 等非回环地址时必须强制鉴权。 */
   @Matches(/^[A-Za-z0-9._:-]{1,64}$/)
   SERVER_HOST = '127.0.0.1';
+
+  /**
+   * 部署 profile（C0-A）：`local` 才允许桌面本机申领与回环匿名联调；
+   * `cloud` 一律要求真实凭证，且关闭 `/desktop/session`。
+   */
+  @IsOptional()
+  @IsIn(['local', 'cloud'])
+  SERVER_PROFILE?: string;
+
+  /** 旧计费路由（generation/icons|recommend-style|images）开关；默认下线。 */
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  GENERATION_LEGACY_ROUTES_ENABLED?: string;
 
   /** 额外允许的浏览器来源（逗号分隔）；与 DESKTOP_ORIGIN 合并成 CORS 白名单。 */
   @IsOptional()
@@ -265,6 +279,12 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
     normalized.SERVER_HOST = '127.0.0.1';
   }
 
+  // C0-A：profile 缺省即 local；非法值交给下面的 class-validator 报错，不静默改写。
+  const rawProfile = (normalized as Record<string, unknown>)[SERVER_PROFILE_ENV_KEY];
+  if (rawProfile === undefined || rawProfile === null || (typeof rawProfile === 'string' && !String(rawProfile).trim())) {
+    (normalized as Record<string, unknown>)[SERVER_PROFILE_ENV_KEY] = 'local';
+  }
+
   // B2：护栏与会话默认值同样落进 normalized，
   // 让 ConfigService.get 拿到确定值（各消费方仍保留同名兜底，双保险）。
   const numericDefaults: Record<string, number> = {
@@ -309,6 +329,21 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
     throw new Error(
       'SERVER_HOST 不是回环地址时必须配置 AGENT_REQUIRE_AUTH=true（局域网/公网禁止匿名调用模型接口）',
     );
+  }
+
+  // C0-A：云 profile 不存在本机身份。回环 socket 不等于可信来源
+  // （同机反向代理会把公网请求变成回环请求），因此云上必须显式开启鉴权，
+  // 并且不允许用「本机匿名联调」继续跑。
+  if (normalized.SERVER_PROFILE === 'cloud') {
+    if (instance.AGENT_REQUIRE_AUTH !== 'true') {
+      throw new Error('SERVER_PROFILE=cloud 时必须配置 AGENT_REQUIRE_AUTH=true，云端禁止本机匿名联调');
+    }
+    if (instance.NODE_ENV !== 'production' && instance.NODE_ENV !== 'test') {
+      throw new Error('SERVER_PROFILE=cloud 只允许与 NODE_ENV=production（或测试）搭配，避免把开发态配置带上公网');
+    }
+    if (instance.GENERATION_LEGACY_ROUTES_ENABLED === 'true') {
+      throw new Error('SERVER_PROFILE=cloud 时禁止开启 GENERATION_LEGACY_ROUTES_ENABLED（旧计费路由已下线）');
+    }
   }
 
   const baseUrl = String(instance.DEEPSEEK_API_BASE_URL);

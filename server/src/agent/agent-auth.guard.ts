@@ -2,10 +2,12 @@ import { CanActivate, ExecutionContext, HttpException, HttpStatus, Inject, Injec
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { SessionAuthGuard } from '../common/auth/session-auth.guard';
+import { isCloudProfile } from '../common/config/server-profile';
 import { AppError } from '../common/http/app-error';
 import { resolveRequestId } from '../common/request-id';
 import { getSharedDesktopStore } from '../desktop/desktop-session.store';
 import { isLoopbackAddress } from '../desktop/loopback';
+import { inspectProxyOrigin } from '../desktop/proxy-detection';
 
 const AUTH_REQUIRED = '需要店主身份或桌面会话后才能使用开店助手，请先登录或重新连接本地服务。';
 const AUTH_INVALID = 'Authorization 头格式无效，请重新连接后再试。';
@@ -84,6 +86,11 @@ export class AgentAuthGuard implements CanActivate {
     const nodeEnv = String(this.config.get('NODE_ENV') ?? process.env.NODE_ENV ?? 'development').toLowerCase();
     const requireAuth = String(this.config.get('AGENT_REQUIRE_AUTH') ?? 'false').toLowerCase() === 'true';
 
+    // C0-A：云 profile 不存在「本机匿名联调」，一律要求凭证。
+    if (isCloudProfile(this.config)) {
+      throw new HttpException({ code: 'AUTH_REQUIRED', message: AUTH_REQUIRED }, HttpStatus.UNAUTHORIZED);
+    }
+
     if (nodeEnv === 'production' || requireAuth) {
       throw new HttpException({ code: 'AUTH_REQUIRED', message: AUTH_REQUIRED }, HttpStatus.UNAUTHORIZED);
     }
@@ -93,6 +100,16 @@ export class AgentAuthGuard implements CanActivate {
     // 「非 production 就匿名」的远程通道。
     const remote = request.socket && request.socket.remoteAddress ? request.socket.remoteAddress : '';
     if (!isLoopbackAddress(remote)) {
+      throw new HttpException(
+        { code: 'AUTH_REQUIRED', message: AUTH_REMOTE_REQUIRED },
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+
+    // C0-A：回环 socket ≠ 本机进程。经同机反向代理进来的外部请求同样落在回环，
+    // 因此出现转发头或 Host 非本机名时，不再给匿名身份。
+    const proxy = inspectProxyOrigin(request.headers, request.headers && request.headers.host);
+    if (proxy.proxied) {
       throw new HttpException(
         { code: 'AUTH_REQUIRED', message: AUTH_REMOTE_REQUIRED },
         HttpStatus.UNAUTHORIZED,

@@ -1,0 +1,211 @@
+{
+  "schemaVersion": 1,
+  "contractVersion": "cloud-export.v1",
+  "status": "design",
+  "summary": "云端导出任务合同：本地编辑权威不动，云只接收不可变导出快照，Job/Artifact 由服务端按 jobId 回写。本文件是机器可读事实源；说明见 docs/cloud-export-contract.md。",
+  "authority": {
+    "editSourceOfTruth": "local-project-json",
+    "cloudAccepts": "immutable-export-snapshot",
+    "autoWriteBack": false,
+    "realtimeDualWrite": false,
+    "laterLocalEditsAffectSubmittedJob": false,
+    "workerWriteBackKey": "jobId"
+  },
+  "endpoints": {
+    "submit": {
+      "method": "POST",
+      "path": "/api/v1/cloud-export/jobs",
+      "idempotent": true,
+      "idempotencyKey": "commandId"
+    },
+    "status": {
+      "method": "GET",
+      "path": "/api/v1/cloud-export/jobs/:jobId"
+    },
+    "cancel": {
+      "method": "POST",
+      "path": "/api/v1/cloud-export/jobs/:jobId/cancel"
+    }
+  },
+  "headers": {
+    "requestId": "X-Request-Id",
+    "contract": "X-Export-Contract",
+    "idempotencyKey": "Idempotency-Key"
+  },
+  "ids": {
+    "requestId": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$" },
+    "commandId": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$" },
+    "projectId": { "pattern": "^p_[a-z0-9]{8,24}$" },
+    "storeId": { "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$" },
+    "jobId": { "pattern": "^job_[a-z0-9]{8,32}$" },
+    "artifactId": { "pattern": "^art_[a-z0-9]{8,32}$" },
+    "posterAssetId": { "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$" },
+    "specDigest": { "pattern": "^sha256:[0-9a-f]{64}$" },
+    "treeSha256": { "pattern": "^[0-9a-f]{64}$" },
+    "zipSha256": { "pattern": "^[0-9a-f]{64}$" }
+  },
+  "request": {
+    "requiredKeys": [
+      "contractVersion",
+      "requestId",
+      "commandId",
+      "projectId",
+      "projectRevision",
+      "sourceKind",
+      "store",
+      "template",
+      "media",
+      "appid",
+      "runtime",
+      "specDigest"
+    ],
+    "allowedKeys": [
+      "contractVersion",
+      "requestId",
+      "commandId",
+      "projectId",
+      "projectRevision",
+      "sourceKind",
+      "store",
+      "template",
+      "media",
+      "appid",
+      "runtime",
+      "specDigest",
+      "client"
+    ],
+    "sourceKinds": ["local-project-json", "local-composer-plan"],
+    "limits": {
+      "maxBodyBytes": 2097152,
+      "maxSourceKindCount": 2,
+      "maxPlanNodes": 5000,
+      "maxPosterBytes": 5242880
+    },
+    "client": {
+      "allowedKeys": ["surface", "appVersion", "requestedAt"],
+      "surfaces": ["desktop", "cli"]
+    }
+  },
+  "snapshot": {
+    "projectRevision": { "type": "integer", "minimum": 0 },
+    "immutable": true,
+    "revisionMustMatchRenderedDocument": true,
+    "staleRevisionErrorCode": "EXPORT_SPEC_EXPIRED"
+  },
+  "store": {
+    "requiredKeys": ["storeId", "storeConfigVersion", "catalogVersion", "environment"],
+    "allowedKeys": ["storeId", "storeConfigVersion", "catalogVersion", "environment", "storeName"],
+    "environment": ["preview", "production"],
+    "forbidsSharedDemoStoreInProduction": true,
+    "demoStoreIds": ["store-demo-001"],
+    "forbidsPreviewStoreInProduction": true,
+    "previewStorePrefix": "store-preview-",
+    "mustBeBoundToProject": true,
+    "missingBindingErrorCode": "EXPORT_STORE_BINDING_MISSING"
+  },
+  "template": {
+    "requiredKeys": ["templateId", "templateVersion", "recipeId", "recipeDigest", "registryId", "registryDigest", "compositionPlanDigest", "lockDigest"],
+    "allowedKeys": ["templateId", "templateVersion", "recipeId", "recipeDigest", "registryId", "registryDigest", "compositionPlanDigest", "lockDigest", "layoutId"],
+    "digestPattern": "^sha256:[0-9a-f]{64}$",
+    "planLockRequired": true
+  },
+  "media": {
+    "requiredKeys": ["posterAssetId"],
+    "allowedKeys": ["posterAssetId", "posterSha256", "posterBytes", "mimeType"],
+    "allowedMimeTypes": ["image/png", "image/jpeg"],
+    "digestPattern": "^[0-9a-f]{64}$",
+    "mustBelongToProject": true,
+    "referenceImageCandidatesAllowed": false
+  },
+  "appid": {
+    "requiredKeys": ["postProcess"],
+    "allowedKeys": ["postProcess", "appidSource", "touristAppidStripped"],
+    "postProcess": ["project.json"],
+    "allowedValues": ["project.json", "none"],
+    "forbidsTouristAppid": true
+  },
+  "runtime": {
+    "requiredKeys": ["apiBaseUrl", "environment", "mode"],
+    "allowedKeys": ["apiBaseUrl", "environment", "mode", "miniprogramVersion", "serverBaseUrl"],
+    "environment": ["development", "production"],
+    "mode": ["development", "production"],
+    "apiBaseUrlMustBeHttps": true,
+    "forbidsLoopbackHosts": true,
+    "forbidsPrivateIpHosts": true,
+    "allowedScheme": ["https"],
+    "productionRequiresProductionMode": true,
+    "userSuppliedBaseUrlAllowed": false,
+    "userSuppliedServerPathAllowed": false,
+    "userSuppliedCommandAllowed": false
+  },
+  "digests": {
+    "specDigestAlgorithm": "sha256",
+    "specDigestCovers": [
+      "projectId",
+      "projectRevision",
+      "sourceKind",
+      "store",
+      "template",
+      "media",
+      "appid",
+      "runtime"
+    ],
+    "canonicalization": "sorted-keys-json-no-whitespace",
+    "specDigestReuse": "same-normalized-specDigest-may-reuse-same-job-and-artifact"
+  },
+  "response": {
+    "allowedKeys": ["contractVersion", "requestId", "commandId", "jobId", "state", "specDigest", "artifactId", "treeSha256", "zipSha256", "createdAt", "updatedAt", "error", "progress", "reusedJob"],
+    "states": ["queued", "running", "succeeded", "failed", "reconciling", "cancelled"],
+    "terminalStates": ["succeeded", "failed", "cancelled"],
+    "retryableStates": ["queued", "running", "reconciling"],
+    "errorObjectKeys": ["code", "message", "retryable", "details"],
+    "progressKeys": ["stage", "percent"]
+  },
+  "job": {
+    "workerReportsByJobIdOnly": true,
+    "clientCannotSetJobId": true,
+    "reconcilingMeans": "服务端在核对 Worker 上报与产物摘要，客户端此时不得重试提交同一 commandId"
+  },
+  "artifact": {
+    "requiredKeys": ["artifactId", "jobId", "treeSha256", "zipSha256", "bytes", "createdAt"],
+    "allowedKeys": ["artifactId", "jobId", "treeSha256", "zipSha256", "bytes", "createdAt", "expiresAt", "downloadUrlKind"],
+    "downloadUrlKindMustBeServerIssued": true,
+    "artifactOwnerIsProject": true
+  },
+  "errorCodes": {
+    "EXPORT_SPEC_EXPIRED": { "status": 409, "meaning": "projectRevision 或 specDigest 已过期：本地文档在提交后被修改，需重新生成快照", "retryable": false },
+    "EXPORT_SPEC_CONFLICT": { "status": 409, "meaning": "commandId 幂等冲突：同一 commandId 提交了不同的规范化 specDigest", "retryable": false },
+    "EXPORT_VERSION_CONFLICT": { "status": 409, "meaning": "contractVersion 不受支持或模板/Registry 版本与云端不兼容", "retryable": false },
+    "EXPORT_FORBIDDEN": { "status": 403, "meaning": "无权限：项目不属于当前用户，或该用户无导出权限", "retryable": false },
+    "EXPORT_NOT_ALLOWED_SOURCE": { "status": 422, "meaning": "请求包含合同禁止的字段（任意上游 baseURL、服务器路径、命令、参考图候选）", "retryable": false },
+    "EXPORT_INCOMPATIBLE": { "status": 422, "meaning": "模板/Recipe/Registry/CompositionPlan 与快照不兼容（摘要不匹配或缺字段）", "retryable": false },
+    "EXPORT_STORE_BINDING_MISSING": { "status": 422, "meaning": "缺少显式门店绑定，禁止回退共享演示店", "retryable": false },
+    "EXPORT_QUOTA_EXCEEDED": { "status": 429, "meaning": "限额：并发任务数或当日导出次数超限", "retryable": true },
+    "EXPORT_UPSTREAM_FAILED": { "status": 502, "meaning": "上游（构建/生图/存储）失败，可重试", "retryable": true },
+    "EXPORT_JOB_NOT_FOUND": { "status": 404, "meaning": "jobId 不存在或不属于当前用户", "retryable": false }
+  },
+  "forbidden": {
+    "fields": [
+      "apiBaseUrlOverride",
+      "serverPath",
+      "command",
+      "shellCommand",
+      "workerScript",
+      "referenceImageCandidates",
+      "sourceCode",
+      "wxml",
+      "wxss",
+      "sellerNotes"
+    ],
+    "rule": "普通用户不能传任意上游 baseURL、服务器路径、命令或源码；出现即 EXPORT_NOT_ALLOWED_SOURCE"
+  },
+  "invariants": [
+    "本地 project.json 仍是唯一编辑权威；云只接受不可变导出快照",
+    "不自动回写本地、不实时双写：已提交任务与后续本地修改无关",
+    "commandId 幂等：同一 commandId + 同一规范化 specDigest 返回同一 job/artifact；specDigest 不同则 EXPORT_SPEC_CONFLICT",
+    "Worker 只按 jobId 回写，客户端不能自造 jobId",
+    "生产模式强制 runtime.environment=production 且 apiBaseUrl 必须 HTTPS 非回环",
+    "导出必须显式绑定 storeId + 业务数据版本，禁止静默回退共享演示店",
+    "合同不含参考图候选，也不接受任意源码生成"
+  ]
+}

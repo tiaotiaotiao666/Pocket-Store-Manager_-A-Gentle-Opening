@@ -239,11 +239,24 @@ export function createProjectService(options) {
     return typeof unsubscribe === 'function' ? unsubscribe : () => {};
   }
 
-  async function reportFlushDone() {
+  /** C0-B：主进程因「关窗前保存失败」中止了退出，界面要保留文档并提示重试/放弃。 */
+  function onFlushFailed(listener) {
+    if (mode !== 'desktop' || typeof listener !== 'function') return () => {};
+    const api = bridge();
+    if (!api || typeof api.onProjectFlushFailed !== 'function') return () => {};
+    const unsubscribe = api.onProjectFlushFailed(listener);
+    return typeof unsubscribe === 'function' ? unsubscribe : () => {};
+  }
+
+  async function reportFlushDone(outcome) {
     if (mode !== 'desktop') return { status: 'ok' };
     const api = bridge();
     if (!api || typeof api.reportFlushDone !== 'function') return { status: 'ok' };
-    const result = await api.reportFlushDone();
+    // 把「存不上」如实告诉主进程：否则它会在用户不知情的情况下退出，最后一轮编辑直接丢。
+    const failed = Boolean(outcome && outcome.status === 'failed');
+    const result = await api.reportFlushDone(
+      failed ? { ok: false, code: outcome.code || 'PROJECT_WRITE_FAILED' } : { ok: true },
+    );
     return result && result.ok === false
       ? failure(result.code || 'PROJECT_WRITE_FAILED', result.message || 'flush 回执失败')
       : { status: 'ok' };
@@ -422,6 +435,7 @@ export function createProjectService(options) {
     flush,
     cancelPending,
     onFlushRequest,
+    onFlushFailed,
     reportFlushDone,
     openDataDirectory,
     remove,

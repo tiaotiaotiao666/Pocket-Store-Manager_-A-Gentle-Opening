@@ -21,6 +21,10 @@ const EXPORT_ERROR_TEXT = Object.freeze({
   ASSET_NOT_REGISTERED: '模板资产未登记，无法导出。',
   ASSET_VERSION_NOT_FOUND: '模板版本不存在，请更新应用。',
   API_BASE_URL_NOT_HTTPS: '生产环境的接口地址必须使用 HTTPS。',
+  // C0-B：正式导出必须显式绑定门店；缺绑定就失败，绝不回退共享演示店。
+  STORE_BINDING_MISSING: '导出前没有绑上门店：请先完成门店预览绑定再导出，避免把别的门店数据带进工程。',
+  STORE_BINDING_FAILED: '门店绑定失败，暂时无法导出；请检查登录状态与门店数据后重试。',
+  STORE_BINDING_STALE: '门店数据已经变化，请重新生成预览后再导出。',
   STORE_CONFIG_SCHEMA_UNSUPPORTED: '门店配置版本过旧，请重新导出。',
   OUTPUT_STATIC_CHECK_FAILED: '生成工程未通过静态校验，已回滚。',
   // 目录改名被系统拒绝时只给可恢复提示；路径等技术细节留在主进程日志里。

@@ -206,6 +206,8 @@ function createHarness(t, userDataDir, exportParent) {
     userDataDir,
     exportWith: (plan, candidateOverlay, projectName) => composer.handlers['composer:export'](event, {
       parentDir: exportParent,
+      // C0-B：正式导出必须显式绑定门店，缺绑定直接失败（禁止回退共享演示店）。
+      storeId: 'store-preview-b1',
       plan,
       projectName: projectName || 'b1-demo',
       ...(candidateOverlay ? { candidateOverlay } : {}),

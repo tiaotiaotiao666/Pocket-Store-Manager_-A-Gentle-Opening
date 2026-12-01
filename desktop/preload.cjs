@@ -22,6 +22,18 @@ ipcRenderer.on('project:flush-request', () => {
   });
 });
 
+// C0-B：关窗时保存失败，主进程中止了这次退出 —— 通知界面保留文档并给出重试/放弃选项。
+const flushFailedListeners = new Set();
+ipcRenderer.on('project:flush-failed', (_event, payload) => {
+  flushFailedListeners.forEach((listener) => {
+    try {
+      listener(payload);
+    } catch (error) {
+      /* 单个监听器失败不影响其他监听器 */
+    }
+  });
+});
+
 // P4：候选前端进度（主进程只推有界阶段信息，不含路径/源码/base64）。
 const frontendProgressListeners = new Set();
 ipcRenderer.on('frontend:progress', (_event, payload) => {
@@ -146,7 +158,13 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
     flushRequestListeners.add(listener);
     return () => flushRequestListeners.delete(listener);
   },
-  reportFlushDone: () => ipcRenderer.invoke('project:flush-done'),
+  onProjectFlushFailed: (listener) => {
+    if (typeof listener !== 'function') return () => {};
+    flushFailedListeners.add(listener);
+    return () => flushFailedListeners.delete(listener);
+  },
+  // 回执要带结果：主进程据此决定「继续退出」还是「中止退出、把窗口留给用户」。
+  reportFlushDone: (payload) => ipcRenderer.invoke('project:flush-done', payload),
 
   // P4：图片驱动前端重构（受控候选前端）。
   // 只暴露 8 个语义 API，全部由主进程重新校验来源/上限/工作区归属；

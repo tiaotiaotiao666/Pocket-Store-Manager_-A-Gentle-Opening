@@ -58,6 +58,13 @@ import {
   normalizeChatRun,
 } from './domain/agentSidebar.mjs';
 import { toDocument, fromDocument } from './domain/projectSnapshot.mjs';
+// C0-B：切项目/关窗时的「最后一轮编辑不许静默丢」判定（纯函数）。
+import {
+  describeQuitBlocked,
+  evaluateFlushOutcome,
+  evaluateProjectSwitch,
+  isExplicitDiscard,
+} from './domain/saveSwitchGuard.mjs';
 import { buildProposalApplyPlan } from './domain/appAssistantProposal.mjs';
 import { requestAppAssistant } from './services/appAssistant/appAssistantService.js';
 import { executeAppAssistantActions, selectUnexecutedActions, APP_ASSISTANT_ACTION_HANDLERS } from './services/appAssistant/actionExecutor.js';
@@ -656,6 +663,12 @@ export default function App() {
     success: null,
   });
   const posterGenSeq = useRef(0);
+  // C0-B：异步副作用落地前要能读到「此刻在哪个项目」。
+  // 每次渲染同步一次（纯赋值，不触发渲染），比 state 闭包可靠。
+  const activeProjectIdRef = useRef(state.project.activeId ?? null);
+  activeProjectIdRef.current = state.project.activeId ?? null;
+  // C0-B：上一次因「保存失败」被拦下的切换目标。再点同一个目标 = 明确放弃。
+  const blockedSwitchRef = useRef(null);
   const posterPromptLoaded = useRef('');
   const [draftEditorOpen, setDraftEditorOpen] = useState(false);
   const [thumbnails, setThumbnails] = useState({});
@@ -1062,11 +1075,32 @@ export default function App() {
   useEffect(() => {
     const service = projectServiceRef.current;
     return service.onFlushRequest(async () => {
+      // C0-B：flush 结果以前被完全忽略、回执恒为「已保存」，
+      // 于是关窗前保存失败时主进程照样退出，最后一轮编辑静默丢失。
+      let outcome = { status: 'failed', code: 'PROJECT_SAVE_FAILED', message: '保存失败' };
       try {
-        await service.flush();
+        outcome = (await service.flush()) || outcome;
+      } catch (error) {
+        outcome = {
+          status: 'failed',
+          code: 'PROJECT_SAVE_FAILED',
+          message: error instanceof Error ? error.message : '保存失败',
+        };
       } finally {
-        await service.reportFlushDone();
+        await service.reportFlushDone(outcome);
       }
+    });
+  }, []);
+
+  useEffect(() => {
+    const service = projectServiceRef.current;
+    // 主进程按这个回调中止了这次退出：文档还在内存里，让用户选重试还是放弃。
+    return service.onFlushFailed((payload) => {
+      dispatch({
+        type: 'PROJECT_SAVE_FAILED',
+        error: { code: (payload && payload.code) || 'PROJECT_SAVE_FAILED', message: '关窗前保存失败' },
+      });
+      setNotice(describeQuitBlocked(payload));
     });
   }, []);
 
@@ -1428,7 +1462,28 @@ export default function App() {
   const handleProjectOpen = async (projectId) => {
     const service = projectServiceRef.current;
     if (state.project.activeId && state.project.activeId !== projectId) {
-      await service.flush();
+      // C0-B：切换前必须先确认上一项目的改动真的落了盘。
+      // 以前这里 `await service.flush()` 的结果被直接丢掉，存不上也照样切走，
+      // 最后一轮编辑就这么静默没了。现在存不上就停住，文档留在内存里。
+      const flushed = await service.flush();
+      const decision = evaluateProjectSwitch({
+        flushResult: flushed,
+        activeProjectId: state.project.activeId,
+        targetProjectId: projectId,
+        // 同一目标被拦下一次后再点 = 用户明确放弃（提示里已经说清楚了）。
+        explicitDiscard: isExplicitDiscard(blockedSwitchRef.current, projectId),
+      });
+      if (!decision.allowed) {
+        blockedSwitchRef.current = projectId;
+        dispatch({
+          type: 'PROJECT_SAVE_FAILED',
+          error: { code: decision.code, message: decision.message },
+        });
+        setNotice(decision.notice);
+        return;
+      }
+      blockedSwitchRef.current = null;
+      if (decision.discarded) setNotice(decision.message);
     }
     dispatch({ type: 'PROJECT_OPEN_REQUEST', projectId });
     let result;
@@ -1521,7 +1576,17 @@ export default function App() {
   const handleProjectCreate = async () => {
     const service = projectServiceRef.current;
     if (state.project.activeId) {
-      await service.flush().catch(() => {});
+      // C0-B：新建项目同样会离开当前项目，别把没存上的改动顺手扔掉。
+      const flushed = await service.flush();
+      const outcome = evaluateFlushOutcome(flushed);
+      if (!outcome.saved) {
+        dispatch({
+          type: 'PROJECT_SAVE_FAILED',
+          error: { code: outcome.code, message: outcome.message },
+        });
+        setNotice(`当前项目的改动还没保存成功（${outcome.message}），所以没有新建项目。请先点「重试保存」。`);
+        return false;
+      }
     }
     let result;
     try {
@@ -2803,6 +2868,9 @@ export default function App() {
           proposalId: proposal.proposalId,
           // 带上本轮 requestId：变更卡要锚定到这一轮的助手消息后面。
           requestId,
+          // C0-B：字段批次只允许写回「发起这一轮的那个项目」；
+          // 切项目后晚到的批次在 reducer 里被整批丢弃，不会写进新项目。
+          projectId,
           baseContextRevision: frozenRevision,
           changes: applyPlan.autoChanges,
         }
@@ -2829,7 +2897,16 @@ export default function App() {
           })),
           actions: selectUnexecutedActions(executeAppAssistantActions(proposal.actionRequests, {
             state: frozenState,
-            navigate: (nextPhase) => dispatch({ type: 'PHASE_GOTO', phase: nextPhase }),
+            // C0-B：导航副作用同样要过身份校验。
+            // 之前这里直接 PHASE_GOTO，用户切走项目后晚到的一轮仍会把页面拽到别的阶段；
+            // 现在改成带四元组的 AGENT_TURN_NAVIGATE，不匹配就整条丢弃。
+            navigate: (nextPhase) => dispatch({
+              type: 'AGENT_TURN_NAVIGATE',
+              phase: nextPhase,
+              projectId,
+              requestId,
+              contextRevision: frozenRevision,
+            }),
           })),
         },
         run: normalizeChatRun({
@@ -4028,10 +4105,24 @@ export default function App() {
     }
     posterGenSeq.current += 1;
     const seq = posterGenSeq.current;
+    // 迟到的生图结果有两类：被新一轮取代（seq 变了），或用户已经切走项目。
+    // 后者以前只在 UI 之外「悄悄」发生：图落盘到旧项目，卡片和资产却写进新项目。
+    const abortIfStale = () => {
+      if (seq !== posterGenSeq.current) return true;
+      if (activeProjectIdRef.current !== projectId) {
+        setPosterGen((previous) => ({
+          ...previous,
+          busy: false,
+          error: '这张海报已保存在原来那个项目里，但你已切换项目，所以没有写进当前项目',
+        }));
+        return true;
+      }
+      return false;
+    };
     setPosterGen((previous) => ({ ...previous, busy: true, error: '', success: null }));
     try {
       const result = await generatePoster(state.settings.config?.apiBaseUrl, { prompt });
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       if (!result.ok) {
         setPosterGen((previous) => ({ ...previous, busy: false, error: describePosterError(result.code, result.message) }));
         return;
@@ -4042,7 +4133,7 @@ export default function App() {
         provider: result.provider,
         model: result.model,
       });
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       if (saved.status !== 'ok' || !saved.asset || !saved.asset.assetId) {
         setPosterGen((previous) => ({
           ...previous,
@@ -4052,7 +4143,7 @@ export default function App() {
         return;
       }
       const preview = await service.readAsset(projectId, saved.asset.assetId, 720).catch(() => null);
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       if (!preview || preview.status !== 'ok' || !preview.asset || !preview.asset.dataUrl) {
         setPosterGen((previous) => ({ ...previous, busy: false, error: '图片已保存，但预览读取失败，请重新生成' }));
         return;
@@ -4086,7 +4177,7 @@ export default function App() {
       }));
       setNotice('AI 生成的海报已保存到项目');
     } catch (error) {
-      if (seq !== posterGenSeq.current) return;
+      if (abortIfStale()) return;
       setPosterGen((previous) => ({
         ...previous,
         busy: false,
@@ -4388,6 +4479,31 @@ export default function App() {
           return;
         }
       }
+      // C0-B：正式导出必须显式绑定门店（storeId + 业务数据版本）。
+      // 之前这里既没传 storeId 也没传 backendVersions，Composer 只好回退共享演示店，
+      // 于是「A 店导出、B 店数据」会静默串店。现在缺绑定就直接失败，绝不静默回退。
+      const adoptedForBinding = frontendCandidateRecord && frontendCandidateRecord.status === 'adopted'
+        ? frontendCandidateRecord
+        : null;
+      const deployBindingKey = adoptedForBinding
+        ? `${adoptedForBinding.projectId}:${adoptedForBinding.runId}`
+        : `${state.project.activeId || 'unscoped-project'}:base`;
+      const bound = await prepareProjectPreview({
+        bindingKey: deployBindingKey,
+        agentDraft: state.agentDraft,
+        store: state.store,
+      });
+      if (!bound || bound.status !== 'ok' || !bound.storeId) {
+        const bindingCode = (bound && bound.code) || 'STORE_BINDING_MISSING';
+        dispatch({
+          type: 'DEPLOY_FAILURE',
+          error: {
+            code: bindingCode,
+            message: `${describeExportError(bindingCode)}（${String((bound && bound.message) || '未返回门店绑定').replace(/[。！!.\s]+$/, '')}）`,
+          },
+        });
+        return;
+      }
       // UX0b：海报素材只传受控引用（项目 ID + 资产 ID），字节由主进程读取。
       const result = await exportProject({
         parentDir: directory,
@@ -4396,6 +4512,9 @@ export default function App() {
         mode: 'development',
         projectId: state.project.activeId || null,
         posterAssetId: state.visual.imageAssetId || null,
+        // 显式绑定：门店 + 后端业务数据版本，二者都必须来自本次绑定，不能省。
+        storeId: bound.storeId,
+        backendVersions: bound.backendVersions,
         candidateOverlay: frontendCandidateOverlay,
       });
       if (result.status === 'ok') {

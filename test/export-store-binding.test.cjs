@@ -82,6 +82,46 @@ test('正式导出带上门店绑定：storeId 与业务数据版本原样交给
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('两门店连续正式导出：门店 ID、业务版本和环境分别透传，不串店', async () => {
+  const dir = await approvedTarget();
+  const { ipc, composeCalls } = buildIpc(dir);
+  const chosen = await ipc.handlers['composer:choose-directory'](event(), {});
+  const bindings = [
+    {
+      projectId: 'p_storeaaaa0001',
+      projectName: 'store-a',
+      storeId: 'store-preview-aaaa01',
+      backendVersions: { storeConfigVersion: 7, catalogVersion: 70 },
+      mode: 'development',
+    },
+    {
+      projectId: 'p_storebbbb0002',
+      projectName: 'store-b',
+      storeId: 'store-preview-bbbb02',
+      backendVersions: { storeConfigVersion: 11, catalogVersion: 120 },
+      mode: 'production',
+    },
+  ];
+
+  for (const binding of bindings) {
+    const result = await ipc.handlers['composer:export'](event(), payload({
+      parentDir: chosen.path,
+      ...binding,
+    }));
+    assert.equal(result.ok, true, JSON.stringify(result));
+  }
+
+  assert.equal(composeCalls.length, 2);
+  for (let index = 0; index < bindings.length; index += 1) {
+    assert.equal(composeCalls[index].storeId, bindings[index].storeId);
+    assert.deepEqual(composeCalls[index].backendVersions, bindings[index].backendVersions);
+    assert.equal(composeCalls[index].mode, bindings[index].mode);
+    assert.notEqual(composeCalls[index].storeId, 'store-demo-001');
+  }
+  assert.notEqual(composeCalls[0].storeId, composeCalls[1].storeId);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('空的 storeId 等同于没绑定：仍然拒绝，不落成演示店', async () => {
   const dir = await approvedTarget();
   const { ipc, composeCalls } = buildIpc(dir);

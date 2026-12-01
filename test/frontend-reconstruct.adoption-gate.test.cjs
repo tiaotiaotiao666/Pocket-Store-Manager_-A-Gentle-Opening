@@ -216,6 +216,7 @@ function createHarness(t, userDataDir, exportParent) {
       projectId: candidate.projectId,
       runId: candidate.runId,
       attempt: candidate.attempt,
+      requestId: `fr-${candidate.runId}`, revision: 0, candidateId: candidate.candidateId,
       partialConfirmed: partialConfirmed === true,
     }),
   };

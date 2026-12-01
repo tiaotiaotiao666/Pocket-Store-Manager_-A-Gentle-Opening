@@ -194,7 +194,7 @@ export class FrontendReconstructService {
           maxParallelToolCalls: 2,
           maxReplyCharacters: 2_000,
           maxToolResultBytes: 24 * 1024,
-          modelMaxAttempts: 2,
+          modelMaxAttempts: 1,
           modelRetryBackoffMs: 300,
           toolTimeoutMs: 10_000,
         },
@@ -216,6 +216,9 @@ export class FrontendReconstructService {
       throw frontendError('FRONTEND_MODEL_RESPONSE_INVALID', { reason: 'truncated' });
     }
 
+    if (result.stopReason === 'max_model_calls' && session.draft === null && session.coverage?.status !== 'rejected') {
+      throw frontendError('FRONTEND_MODEL_CALL_LIMIT');
+    }
     if (session.requirement === null) {
       throw this.mapMissingRequirement(result);
     }

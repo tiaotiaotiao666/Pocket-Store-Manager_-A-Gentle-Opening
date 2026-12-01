@@ -861,13 +861,10 @@ function parseRequirementPages(
       FRONTEND_LIMITS.maxRegionsPerPage,
     );
     const regions: RegionNode[] = [];
+    const regionContext = { ids: regionIds, count: 0, code };
     let previousRegionOrder = -1;
     for (let regionIndex = 0; regionIndex < rawRegions.length; regionIndex += 1) {
-      const region = parseRegion(rawRegions[regionIndex], `${path}.regions[${regionIndex}]`, 0, {
-        ids: regionIds,
-        count: 0,
-        code,
-      });
+      const region = parseRegion(rawRegions[regionIndex], `${path}.regions[${regionIndex}]`, 0, regionContext);
       if (region.order <= previousRegionOrder) fail(code, `${path}.regions[${regionIndex}].order`);
       previousRegionOrder = region.order;
       regions.push(region);
@@ -902,7 +899,7 @@ function parseBindings(
 
     const hasDataPath = binding.dataPath !== undefined;
     const hasEventName = binding.eventName !== undefined;
-    if (hasDataPath === hasEventName) fail(code, path);
+    if (hasDataPath === hasEventName) throw frontendError(code, { path, expected: 'bound 项必须恰有 dataPath 或 eventName 之一。两个绑定分开写。' });
     if (hasDataPath) {
       const dataPath = assertPattern(binding.dataPath, DATA_PATH_PATTERN, `${path}.dataPath`, code);
       if (!facts.dataPaths.includes(dataPath)) fail(code, `${path}.dataPath`);

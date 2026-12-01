@@ -527,6 +527,8 @@ export function parseFrontendBuildResult(raw) {
     message: cleanText(source.message, FRONTEND_LIMITS.maxTextChars),
     candidate: candidateSource
       ? {
+        preview: staticSource.ok === true ? asArray(candidateSource.preview, 2).filter(page =>
+          FRONTEND_TARGET_PAGES.includes(page?.pageId) && typeof page.html === 'string' && page.html.length <= 245760) : [],
         candidateId: cleanText(candidateSource.candidateId, 80),
         candidateVersion: cleanText(candidateSource.candidateVersion, 24),
         attempt: Number.isInteger(candidateSource.attempt) ? candidateSource.attempt : null,
@@ -695,7 +697,7 @@ export function frontendReducer(state, action) {
         }
         const previousKey = request.image ? `${request.image.mediaType}:${request.image.bytes}` : '';
         const nextKey = normalized.image ? `${normalized.image.mediaType}:${normalized.image.bytes}` : '';
-        if (previousKey !== nextKey || (normalized.image && request.image && normalized.image.name !== request.image.name)) {
+        if (previousKey !== nextKey || (normalized.image && request.image && (normalized.image.name !== request.image.name || normalized.image.dataBase64 !== request.image.dataBase64))) {
           request.image = normalized.image;
           changed = true;
         }
@@ -746,7 +748,7 @@ export function frontendReducer(state, action) {
         runtimeVerification: null,
         pendingOp: null,
         adoption: null,
-        progress: { stage: 'analyze', label: '正在写回资料并准备参考图分析' },
+        progress: { stage: 'analyze', label: '正在准备参考图分析' },
         error: null,
         notice: null,
         cancelRequested: false,
@@ -1276,6 +1278,7 @@ function candidateView(candidate) {
   if (!candidate) return null;
   return {
     candidateId: candidate.candidateId,
+    preview: candidate.preview || [],
     label: candidate.candidateId ? `候选 ${candidate.candidateId}（v${candidate.candidateVersion || '1.0.0'}）` : '候选前端',
     attempt: candidate.attempt,
     pages: candidate.pages,

@@ -233,6 +233,7 @@ export function createFrontendReconstructService(options = {}) {
         projectId: cleanString(input.projectId, 80),
         runId: cleanString(input.runId, 80),
         draft,
+        ...(input.requestId ? {requestId: input.requestId, revision: input.revision} : {}),
         ...(hasPlan ? { plan: input.plan } : {}),
         ...(hasStoreId ? { storeId: input.storeId } : {}),
         ...(hasBackendVersions ? { backendVersions: input.backendVersions } : {}),
@@ -291,6 +292,7 @@ export function createFrontendReconstructService(options = {}) {
         runId: cleanString(input.runId, 80),
         attempt: Number.isInteger(input.attempt) ? input.attempt : null,
         partialConfirmed: input.partialConfirmed === true,
+        ...(input.requestId ? {requestId: input.requestId, revision: input.revision, candidateId: input.candidateId} : {}),
       });
     } catch (error) {
       return failure('FRONTEND_ADOPT_FAILED', describeFrontendError('FRONTEND_ADOPT_FAILED'));

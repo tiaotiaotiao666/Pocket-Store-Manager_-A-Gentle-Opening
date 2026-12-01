@@ -231,7 +231,7 @@ function seedOwnedAttempt(userDataDir, options) {
     integrity: 'sha256:' + 'a'.repeat(64),
   });
   assert.equal(recorded.ok, true, JSON.stringify(recorded));
-  return { projectId, runId, attempt, attemptDir };
+  return { projectId, runId, attempt, attemptDir, candidateId };
 }
 
 /** B2：桌面会话凭证桩（真实实现见 desktop/desktop-session.cjs）。 */
@@ -510,6 +510,11 @@ test('build：真实 materialize + dry-run 全链路通过，返回体无绝对�
   assert.strictEqual(result.ok, true, JSON.stringify(result));
   assert.strictEqual(result.staticPass, true, JSON.stringify(result.verification));
   assert.match(result.candidate.candidateId, /^fr-[0-9a-f]{12}$/);
+  const preview = result.candidate.preview;
+  assert.deepStrictEqual(preview.map(page => page.pageId), ['home']);
+  assert.match(preview[0].html, /fp-cand__root/);
+  assert.match(preview[0].html, /default-src 'none'/);
+  assert.doesNotMatch(preview[0].html, /data:image|<script[\s>]/i);
   assert.strictEqual(result.candidate.attempt, 1);
   assert.deepStrictEqual(result.candidate.pages, ['home']);
   assert.strictEqual(result.verification.static.ok, true);
@@ -561,9 +566,16 @@ test('采用门槛：静态通过但微信未跑必须单独确认；确认后�
   });
   assert.strictEqual(built.ok, true, JSON.stringify(built));
 
+  const identity = { projectId: 'p_adopt1234', runId: 'frun-ipc-adopt', attempt: 1,
+    requestId: 'fr-frun-ipc-adopt', revision: 0, candidateId: built.candidate.candidateId, partialConfirmed: true };
+  for (const mismatch of [{ requestId: undefined }, { requestId: 'old' }, { revision: 1 }, { candidateId: 'old' }, { attempt: 2 }, { projectId: 'p_another1' }]) {
+    const rejected = await created.handlers['frontend:adopt-candidate'](event, { ...identity, ...mismatch });
+    assert.equal(rejected.ok, false);
+  }
   const refused = await created.handlers['frontend:adopt-candidate'](event, {
     projectId: 'p_adopt1234',
     runId: 'frun-ipc-adopt',
+    requestId: 'fr-frun-ipc-adopt', revision: 0, candidateId: built.candidate.candidateId,
     attempt: 1,
     partialConfirmed: false,
   });
@@ -574,6 +586,7 @@ test('采用门槛：静态通过但微信未跑必须单独确认；确认后�
   const adopted = await created.handlers['frontend:adopt-candidate'](event, {
     projectId: 'p_adopt1234',
     runId: 'frun-ipc-adopt',
+    requestId: 'fr-frun-ipc-adopt', revision: 0, candidateId: built.candidate.candidateId,
     attempt: 1,
     partialConfirmed: true,
   });
@@ -773,6 +786,7 @@ test('静态门禁未通过时拒绝采用，并允许放弃；证据与本应�
     projectId: seeded.projectId,
     runId: seeded.runId,
     attempt: seeded.attempt,
+    requestId: `fr-${seeded.runId}`, revision: 0, candidateId: seeded.candidateId,
     partialConfirmed: true,
   });
   assert.strictEqual(adopted.ok, false);
@@ -801,6 +815,7 @@ test('微信证据 PASS 时不需要 partial 确认即可采用', async (t) => {
     projectId: seeded.projectId,
     runId: seeded.runId,
     attempt: seeded.attempt,
+    requestId: `fr-${seeded.runId}`, revision: 0, candidateId: seeded.candidateId,
     partialConfirmed: false,
   });
   assert.strictEqual(adopted.ok, true, JSON.stringify(adopted));
@@ -976,6 +991,7 @@ test('静态门禁失败（slot 锚点缺失）不返回 PASS，且候选只能�
     projectId: 'p_anchor12',
     runId: 'frun-anchor-1',
     attempt: result.candidate.attempt,
+    requestId: 'fr-frun-anchor-1', revision: 0, candidateId: result.candidate.candidateId,
     partialConfirmed: true,
   });
   assert.strictEqual(adopted.ok, false);

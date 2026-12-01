@@ -48,6 +48,7 @@ const KNOWN_TOP_KEYS = Object.freeze([
   // 展示补丁必须留在顶层：否则会被搬进 unmappedFields，
   // 重开项目时 fromDocument 读不到，用户改的主题/尺寸/文案就丢了。
   'presentation',
+  'frontendCandidate',
   'agentDraft',
   'agentConfirmedSeq',
   // 右侧栏「Agent 对话」的项目会话必须留在顶层：否则会被搬进 unmappedFields，
@@ -484,6 +485,11 @@ function createProjectStore(options) {
   async function loadFromDocument(projectId, doc, extra) {
     const futureVersion = Number(doc.schemaVersion) > 1;
     const normalized = futureVersion ? doc : { ...doc, projectId };
+    // Older stores moved this field under unmappedFields. Restore it in memory
+    // before project:load verifies the project-scoped overlay and its digest.
+    if (!futureVersion && !Object.hasOwn(normalized, 'frontendCandidate') && isPlainObject(normalized.unmappedFields?.frontendCandidate)) {
+      normalized.frontendCandidate = require('./frontend-reconstruct/adoption.cjs').pickAdoption(normalized.unmappedFields.frontendCandidate);
+    }
     const images = isPlainObject(normalized.assets) && Array.isArray(normalized.assets.images)
       ? normalized.assets.images
       : [];

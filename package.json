@@ -90,6 +90,7 @@
       "contracts/cloud-export.v1.json",
       "scripts/validate-miniprogram.cjs",
       "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-source/parse.cjs",
       "scripts/wechat-devtools-run.cjs",
       "server/src/agent/frontend-reconstruct/capabilities.snapshot.json",
       "package.json"

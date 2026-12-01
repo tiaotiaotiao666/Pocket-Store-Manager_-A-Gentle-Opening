@@ -14,6 +14,7 @@
  * - repair 只接受有界结构化 issues + 路径补丁，2 轮上限来自 state.ts。
  */
 
+import { requirementParameters, draftParameters } from './model-schema';
 import { AgentToolError, defineTool } from '../runtime';
 import type { AgentTool, AgentToolContext, JsonObject, JsonSchema, JsonValue } from '../runtime';
 import {
@@ -360,10 +361,7 @@ export const CHECK_FRONTEND_COVERAGE_SCHEMA: JsonSchema = {
   additionalProperties: false,
   required: ['requirement'],
   properties: {
-    requirement: {
-      type: 'object',
-      description: 'UiRequirement JSON（严格按 frontend-reconstruct.v1 契约）；顶层只允许 summary/mustKeep/pages/visual/bindings/unknownRegions/lowConfidence/inferredInteractions/unsupported/degradations，不要写 version/pageId/draft。mustKeep 必须是对象数组，如 [{"kind":"page","ref":"page:home"}]（kind ∈ page|action|data），不能是字符串数组。服务端会完整校验，缺字段或多字段会整包失败。',
-    },
+    requirement: requirementParameters,
     requestedCapabilities: {
       type: 'array',
       maxItems: 32,
@@ -379,10 +377,7 @@ export const PROPOSE_FRONTEND_DRAFT_SCHEMA: JsonSchema = {
   additionalProperties: false,
   required: ['draft'],
   properties: {
-    draft: {
-      type: 'object',
-      description: 'FrontendPackDraft JSON DSL（frontend-pack-draft.v1）；只允许 5 类受控节点。',
-    },
+    draft: draftParameters,
   },
 };
 

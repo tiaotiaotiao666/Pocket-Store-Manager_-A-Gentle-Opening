@@ -808,3 +808,23 @@ test('P5 快照体积：常规项目 + 候选记录仍远低于 1 MiB', async (t
   );
   assert.ok(snapshot.estimateBytes(doc) < 64 * 1024, '项目快照不应被候选记录放大：' + snapshot.estimateBytes(doc));
 });
+
+
+test('real projectStore preserves the adopted overlay across save, reopen and legacy migration', async t => {
+  const userDataDir = tempDir(t, 'real-store');
+  const candidate = materializeOnce(t, userDataDir, 'disk');
+  const snapshot = await loadSnapshot();
+  const doc = snapshot.toDocument(sessionState({ frontendCandidate: candidateSlice(candidate, { verified: true }) }), { projectId: candidate.projectId });
+  const store = require('../desktop/project-store.cjs').createProjectStore({ userDataDir });
+  await store.saveProject(candidate.projectId, doc);
+  const file = path.join(store.projectsDir, candidate.projectId, 'project.json');
+  const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepStrictEqual(raw.frontendCandidate, doc.frontendCandidate);
+  assert.deepStrictEqual((await store.loadProject(candidate.projectId)).doc.frontendCandidate, doc.frontendCandidate);
+  raw.unmappedFields = { frontendCandidate: raw.frontendCandidate };
+  delete raw.frontendCandidate;
+  const legacy = JSON.stringify(raw);
+  fs.writeFileSync(file, legacy);
+  assert.equal((await store.loadProject(candidate.projectId)).doc.frontendCandidate.candidateId, candidate.candidateId);
+  assert.equal(fs.readFileSync(file, 'utf8'), legacy);
+});

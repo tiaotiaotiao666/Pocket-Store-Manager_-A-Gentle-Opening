@@ -342,6 +342,11 @@ export default function FrontendCandidatePanel({
       {candidate ? (
         <div className="frontend-candidate-report" role="group" aria-label="候选前端摘要">
           <h4>候选前端：{candidate.label}</h4>
+          {(candidate.preview || []).map(page => <figure key={page.pageId}>
+            <figcaption>{page.pageId === 'home' ? '首页' : '菜单'} · 组合产物预览（动态数据及图片以占位显示）</figcaption>
+            <iframe title={`候选页面 ${page.pageId}`} sandbox="" srcDoc={page.html}
+              style={{ border: '1px solid #ddd', width: '100%', maxWidth: 390, height: 480 }} />
+          </figure>)}
           <p className="screen-ref-note">
             页面：{candidate.pages.length ? candidate.pages.join('、') : '沿用 Base 页面'}
             {candidate.files ? `；生成 ${candidate.files} 个文件` : ''}
@@ -419,7 +424,7 @@ export default function FrontendCandidatePanel({
                 if (typeof onAdopt === 'function') onAdopt(needsPartialConfirm ? partialConfirmed : false);
               }}
             >
-              按这个骨架继续制作
+              采用候选 · 按这个骨架继续制作
             </button>
             {safe.adoptBlockedReason ? <span className="screen-ref-note">{safe.adoptBlockedReason}</span> : null}
           </div>

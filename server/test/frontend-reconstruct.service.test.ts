@@ -384,6 +384,21 @@ function post(app: INestApplication, body: unknown) {
 }
 
 describe('POST /api/v1/agent/frontend-reconstruct 入口与边界', () => {
+  it('stops after eight invalid requirements and returns field-specific repair feedback', async () => {
+    const seen: Array<{ messages: unknown[] }> = [];
+    const model = scriptedModel(Array.from({ length: 8 }, (_, i) => toolCall('check_frontend_coverage', {
+      requirement: requirement({ summary: `attempt ${i}`, visual: {} }),
+    }, `call_${i}`)), seen);
+    const { app } = await createApp({ model });
+    const response = await post(app, validRequest());
+    expect(seen).toHaveLength(8);
+    const feedback = seen[1]!.messages.filter(m => (m as { role: string }).role === 'tool');
+    expect(JSON.stringify(feedback)).toContain('theme');
+    expect(response.status).toBe(429);
+    expect(response.body.code).toBe('FRONTEND_MODEL_CALL_LIMIT');
+    expect(response.body).not.toHaveProperty('draft');
+  });
+
   it('S1 planned：四工具链路返回有界 planned 响应，且 draft 可被 P2 schema 接受', async () => {
     resetFrontendFactsCacheForTests();
     resetFrontendPageFactsCacheForTests();

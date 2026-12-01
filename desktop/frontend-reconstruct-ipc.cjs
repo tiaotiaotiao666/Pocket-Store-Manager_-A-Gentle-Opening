@@ -163,10 +163,10 @@ const ALLOWED_KEYS = Object.freeze({
     'runId', 'projectId', 'requestId', 'utterance', 'image', 'targetPages', 'current', 'client', 'contractVersion',
     'consent',
   ]),
-  'frontend:build-candidate': Object.freeze(['projectId', 'runId', 'draft', 'plan', 'storeId', 'backendVersions']),
+  'frontend:build-candidate': Object.freeze(['projectId', 'runId', 'draft', 'plan', 'storeId', 'backendVersions', 'requestId', 'revision']),
   'frontend:validate-candidate': Object.freeze(['projectId', 'runId', 'attempt']),
   'frontend:verify-candidate': Object.freeze(['projectId', 'runId', 'attempt', 'appId', 'timeoutMs']),
-  'frontend:adopt-candidate': Object.freeze(['projectId', 'runId', 'attempt', 'partialConfirmed']),
+  'frontend:adopt-candidate': Object.freeze(['projectId', 'runId', 'attempt', 'partialConfirmed', 'requestId', 'revision', 'candidateId']),
   'frontend:discard-candidate': Object.freeze(['projectId', 'runId', 'attempt']),
   'frontend:cancel-run': Object.freeze(['projectId', 'runId']),
 });
@@ -750,6 +750,7 @@ function createFrontendReconstructIpc(options) {
     workspace: opts.workspace || reconstruct.workspace,
     now: typeof opts.now === 'function' ? opts.now : () => Date.now(),
     activeByProject: new Map(),
+    latestCandidate: new Map(),
     activeByRun: new Map(),
     ownedAttempts: new Map(),
     lastCancelAt: null,
@@ -786,6 +787,7 @@ function createFrontendReconstructIpc(options) {
     const slot = acquireSlot(state, event, projectId, runId);
     if (slot.error) return slot.error;
     const session = slot.session;
+    state.latestCandidate.set(projectId, { runId, requestId: built.body.requestId });
     emitProgress(state, session, 'analyze');
     try {
       let config = {};
@@ -918,6 +920,9 @@ function createFrontendReconstructIpc(options) {
           { retryable: true, reason: 'AUTH_REJECTED' },
         );
       }
+      if (parsed?.code === 'FRONTEND_MODEL_CALL_LIMIT') {
+        return fail(parsed.code, '模型调用次数已达上限，仍未生成合法页面。请精简目标分区后重试。');
+      }
       if (responseStatus === 429) {
         return fail(
           CODES.ANALYZE_RATE_LIMITED,
@@ -932,6 +937,9 @@ function createFrontendReconstructIpc(options) {
         const upstream = isPlainObject(parsed) && typeof parsed.code === 'string' && /^[A-Z0-9_]{3,60}$/.test(parsed.code)
           ? parsed.code
           : null;
+        if (upstream === 'FRONTEND_MODEL_RESPONSE_INVALID') {
+          return fail(upstream, '模型没有返回完整的结构化页面，没有生成候选。');
+        }
         if (upstream === 'DEEPSEEK_VISION_UNAVAILABLE') {
           return fail(CODES.ANALYZE_UNAVAILABLE, '图片识别服务当前不可用，这次没有识别结果');
         }
@@ -980,6 +988,10 @@ function createFrontendReconstructIpc(options) {
     if (!isPlainObject(payload.draft)) return fail(CODES.PAYLOAD_INVALID, 'draft 必须是对象');
     if (payloadBytes(payload.draft) > MAX_DRAFT_BYTES) {
       return fail(CODES.PAYLOAD_TOO_LARGE, '草稿超过 64 KB，已拒绝');
+    }
+    const binding = state.latestCandidate.get(projectId);
+    if ((binding || payload.requestId !== undefined) && (binding?.runId !== runId || binding.requestId !== payload.requestId || !Number.isSafeInteger(payload.revision) || payload.revision < 0)) {
+      return fail(CODES.WORKSPACE_INVALID, '候选请求身份已过期');
     }
     const hasPlan = Object.prototype.hasOwnProperty.call(payload, 'plan');
     if (hasPlan) {
@@ -1126,6 +1138,11 @@ function createFrontendReconstructIpc(options) {
       rememberAttempt(state, projectId, runId, finalMeta.attempt);
       const bounds = checkCandidateBounds(state, finalDir, finalMeta);
       if (!bounds.ok) return bounds;
+      const identity = { runId, requestId: payload.requestId ?? `fr-${runId}`, revision: payload.revision ?? 0,
+        attempt: finalMeta.attempt, candidateId: finalMeta.candidate.id };
+      const recorded = state.workspace.writeJsonAtomic(path.join(finalDir, 'preview-identity.json'), identity);
+      if (!recorded.ok) return fail(CODES.BUILD_FAILED, '未能记录候选身份，请重新构建');
+      state.latestCandidate.set(projectId, identity);
       const staticGates = staticGateOf(dry);
       const relativeAttempt = attemptRelative(state, finalDir);
       if (!relativeAttempt || relativeAttempt.startsWith('..')) {
@@ -1140,7 +1157,11 @@ function createFrontendReconstructIpc(options) {
         message: staticGates.ok
           ? '候选已生成并通过静态门禁'
           : '静态门禁未通过：' + bounded((dry && dry.summary) || '未知原因', 120),
-        candidate: describeAttempt(finalMeta),
+        candidate: {
+          ...describeAttempt(finalMeta),
+          preview: staticGates.ok && dry?.artifacts?.outputDir
+            ? describeAttempt(finalMeta).pages.map(page => require('./frontend-reconstruct/static-preview.cjs').buildStaticPreview(dry.artifacts.outputDir, page)) : [],
+        },
         verification: {
           static: staticGates,
           repairs,
@@ -1291,6 +1312,17 @@ function createFrontendReconstructIpc(options) {
     if (state.activeByProject.has(checked.projectId)) {
       return fail(CODES.BUSY, '这个项目有任务在运行，等它结束再采用');
     }
+    const latest = state.latestCandidate.get(checked.projectId);
+    // Old registered attempts predate preview revisions. New previews are transient
+    // and must be rebuilt after restart; saved adoptions use project:load instead.
+    const legacy = !latest && !fs.existsSync(path.join(resolved.attemptDir, 'preview-identity.json'));
+    const expected = legacy ? { runId: checked.runId, requestId: `fr-${checked.runId}`, revision: 0,
+      attempt: resolved.attempt, candidateId: resolved.meta.candidate.id } : latest;
+    if (!expected || expected.runId !== checked.runId || expected.requestId !== payload.requestId
+      || expected.revision !== payload.revision || expected.attempt !== resolved.attempt
+      || expected.candidateId !== payload.candidateId || resolved.meta.candidate.id !== payload.candidateId) {
+      return fail(CODES.WORKSPACE_INVALID, '采用请求与当前项目的最新候选不一致');
+    }
     const dry = latestDryRun(resolved.attemptDir);
     if (!dry.ok) return fail(dry.code, dry.message);
     const staticGates = staticGateOf(dry.evidence);
@@ -1414,7 +1446,9 @@ function createFrontendReconstructIpc(options) {
     const runId = payload && typeof payload.runId === 'string' ? payload.runId : '';
     let session = null;
     if (runId) session = state.activeByRun.get(runId) || null;
-    if (!session && projectId) session = state.activeByProject.get(projectId) || null;
+    if (!runId && projectId) session = state.activeByProject.get(projectId) || null;
+    if (projectId && session && session.projectId !== projectId) return fail(CODES.NO_ACTIVE_RUN, '任务不属于该项目');
+    if (projectId && state.latestCandidate.get(projectId)?.runId === runId) state.latestCandidate.set(projectId, { runId: null });
     if (!session) return fail(CODES.NO_ACTIVE_RUN, '没有可取消的任务（可能已经结束）');
     cancelSession(state, session);
     return ok({ cancelled: true, runId: session.runId, projectId: session.projectId, stage: session.stage });

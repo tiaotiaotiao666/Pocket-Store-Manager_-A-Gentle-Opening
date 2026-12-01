@@ -14,6 +14,14 @@ const API_BASE = '/api/v1/cloud-export';
 const SPEC_COVERS = ['projectId', 'projectRevision', 'sourceKind', 'store', 'template', 'media', 'appid', 'runtime'];
 const TERMINAL_STATES = new Set(['succeeded', 'failed', 'cancelled']);
 const ACTIVE_STATES = new Set(['queued', 'running', 'reconciling']);
+const STATE_LABELS = {
+  queued: '已提交（排队）',
+  running: '生成中',
+  reconciling: '校验中',
+  succeeded: '成功',
+  failed: '失败',
+  cancelled: '已取消',
+};
 
 const state = {
   meta: null,
@@ -178,7 +186,7 @@ function renderJob() {
     return;
   }
   const statePill = el('job-state');
-  statePill.textContent = job.state;
+  statePill.textContent = STATE_LABELS[job.state] || job.state;
   statePill.className = stateClass(job.state);
   setText('job-project', job.projectId);
   setText('job-id', job.jobId);
@@ -224,6 +232,8 @@ function renderJob() {
     setText('job-hint', '任务已完成。请下载 ZIP 并做独立复验；这不等于微信运行时验收。');
   } else if (job.state === 'failed') {
     setText('job-hint', '任务失败：错误码与原因来自服务端记录。可修正配置后重新提交。');
+  } else if (job.state === 'cancelled') {
+    setText('job-hint', '任务已取消，不会继续生成产物。');
   } else {
     setText('job-hint', '提交后由真实 Worker 领取任务。');
   }

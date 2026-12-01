@@ -52,7 +52,7 @@ fs.writeFileSync(dir + "/manifest.json", JSON.stringify(manifest, null, 2) + "\n
 ' "$OUT" "$DB_NAME" "$CLOUD_EXPORT_ARTIFACT_ROOT"
 
 # Keep the newest 7 backup directories created by this script.
-mapfile -t OLD < <(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | sort | head -n -7)
+mapfile -t OLD < <(find "$BACKUP_DIR" -mindepth 1 -maxdepth 1 -type d -name '20??????T??????Z' -printf '%f\n' | sort | head -n -7)
 for name in "${OLD[@]:-}"; do
   [ -n "$name" ] || continue
   rm -rf "$BACKUP_DIR/$name"

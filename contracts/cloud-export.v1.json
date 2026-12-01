@@ -12,6 +12,21 @@
     "workerWriteBackKey": "jobId"
   },
   "endpoints": {
+    "createProject": {
+      "method": "POST",
+      "path": "/api/v1/cloud-export/projects",
+      "ownerScoped": true
+    },
+    "listProjects": {
+      "method": "GET",
+      "path": "/api/v1/cloud-export/projects",
+      "ownerScoped": true
+    },
+    "getProject": {
+      "method": "GET",
+      "path": "/api/v1/cloud-export/projects/:projectId",
+      "ownerScoped": true
+    },
     "submit": {
       "method": "POST",
       "path": "/api/v1/cloud-export/jobs",
@@ -20,11 +35,29 @@
     },
     "status": {
       "method": "GET",
-      "path": "/api/v1/cloud-export/jobs/:jobId"
+      "path": "/api/v1/cloud-export/jobs/:jobId",
+      "ownerScoped": true
     },
     "cancel": {
       "method": "POST",
-      "path": "/api/v1/cloud-export/jobs/:jobId/cancel"
+      "path": "/api/v1/cloud-export/jobs/:jobId/cancel",
+      "ownerScoped": true
+    },
+    "retry": {
+      "method": "POST",
+      "path": "/api/v1/cloud-export/jobs/:jobId/retry",
+      "ownerScoped": true
+    },
+    "artifact": {
+      "method": "GET",
+      "path": "/api/v1/cloud-export/jobs/:jobId/artifact",
+      "ownerScoped": true,
+      "serverIssuedOnly": true
+    },
+    "devLogin": {
+      "method": "POST",
+      "path": "/api/v1/cloud-export/dev/login",
+      "profileRule": "仅 local profile 且显式 CLOUD_EXPORT_LOCAL_DEV=true 时开放；cloud profile 一律拒绝"
     }
   },
   "headers": {
@@ -105,9 +138,16 @@
   },
   "template": {
     "requiredKeys": ["templateId", "templateVersion", "recipeId", "recipeDigest", "registryId", "registryDigest", "compositionPlanDigest", "lockDigest"],
-    "allowedKeys": ["templateId", "templateVersion", "recipeId", "recipeDigest", "registryId", "registryDigest", "compositionPlanDigest", "lockDigest", "layoutId"],
+    "allowedKeys": ["templateId", "templateVersion", "recipeId", "recipeDigest", "registryId", "registryDigest", "compositionPlanDigest", "lockDigest", "layoutId", "compositionPlan"],
     "digestPattern": "^sha256:[0-9a-f]{64}$",
-    "planLockRequired": true
+    "planLockRequired": true,
+    "embeddedPlan": {
+      "key": "compositionPlan",
+      "required": true,
+      "rule": "Worker 必须拿到不可变 CompositionPlan 才能生成；compositionPlanDigest 必须等于 CompositionPlan 的规范化摘要，不一致即 EXPORT_INCOMPATIBLE",
+      "serverOverrides": ["runtime.apiBaseUrl", "store.storeId", "storeConfigVersion", "catalogVersion"],
+      "overrideNote": "服务端覆盖项不参与 specDigest，且必须在摘要校验之后应用，并原样写入产物绑定清单"
+    }
   },
   "media": {
     "requiredKeys": ["posterAssetId"],
@@ -115,6 +155,8 @@
     "allowedMimeTypes": ["image/png", "image/jpeg"],
     "digestPattern": "^[0-9a-f]{64}$",
     "mustBelongToProject": true,
+    "noPosterSentinel": "none",
+    "noPosterSentinelRule": "posterAssetId=none 表示本任务不使用海报（无生图）；其它值必须在 cloud_assets 中属于该项目，否则 EXPORT_FORBIDDEN",
     "referenceImageCandidatesAllowed": false
   },
   "appid": {
@@ -154,7 +196,8 @@
     "specDigestReuse": "same-normalized-specDigest-may-reuse-same-job-and-artifact"
   },
   "response": {
-    "allowedKeys": ["contractVersion", "requestId", "commandId", "jobId", "state", "specDigest", "artifactId", "treeSha256", "zipSha256", "createdAt", "updatedAt", "error", "progress", "reusedJob"],
+    "allowedKeys": ["contractVersion", "requestId", "commandId", "jobId", "state", "specDigest", "artifactId", "treeSha256", "zipSha256", "createdAt", "updatedAt", "error", "progress", "reusedJob", "projectId", "storeId", "fileCount", "artifactState", "storageKind"],
+    "artifactMirrorKeysNote": "任务响应里镜像产物的只读元数据（artifactId/treeSha256/zipSha256/bytes/fileCount/artifactState/storageKind/projectId/storeId），字段名与 artifact 段一致，避免客户端为拿元数据再猜一个内部接口",
     "states": ["queued", "running", "succeeded", "failed", "reconciling", "cancelled"],
     "terminalStates": ["succeeded", "failed", "cancelled"],
     "retryableStates": ["queued", "running", "reconciling"],
@@ -168,9 +211,13 @@
   },
   "artifact": {
     "requiredKeys": ["artifactId", "jobId", "treeSha256", "zipSha256", "bytes", "createdAt"],
-    "allowedKeys": ["artifactId", "jobId", "treeSha256", "zipSha256", "bytes", "createdAt", "expiresAt", "downloadUrlKind"],
+    "allowedKeys": ["artifactId", "jobId", "treeSha256", "zipSha256", "bytes", "createdAt", "expiresAt", "downloadUrlKind", "fileCount", "state", "specDigest", "projectId", "storageKind"],
     "downloadUrlKindMustBeServerIssued": true,
-    "artifactOwnerIsProject": true
+    "artifactOwnerIsProject": true,
+    "storageKinds": ["local-dev-disk"],
+    "storageKindNote": "local-dev-disk 只是本地/测试目录，不是 OBS；OBS 适配属于 C2，必须另实现同一接口后替换，不得把本地目录称为 OBS",
+    "bindingFile": "cloud-export.binding.json",
+    "treeSha256ExcludesBinding": true
   },
   "errorCodes": {
     "EXPORT_SPEC_EXPIRED": { "status": 409, "meaning": "projectRevision 或 specDigest 已过期：本地文档在提交后被修改，需重新生成快照", "retryable": false },
@@ -182,7 +229,22 @@
     "EXPORT_STORE_BINDING_MISSING": { "status": 422, "meaning": "缺少显式门店绑定，禁止回退共享演示店", "retryable": false },
     "EXPORT_QUOTA_EXCEEDED": { "status": 429, "meaning": "限额：并发任务数或当日导出次数超限", "retryable": true },
     "EXPORT_UPSTREAM_FAILED": { "status": 502, "meaning": "上游（构建/生图/存储）失败，可重试", "retryable": true },
-    "EXPORT_JOB_NOT_FOUND": { "status": 404, "meaning": "jobId 不存在或不属于当前用户", "retryable": false }
+    "EXPORT_JOB_NOT_FOUND": { "status": 404, "meaning": "jobId 不存在或不属于当前用户", "retryable": false },
+    "EXPORT_PROJECT_NOT_FOUND": { "status": 404, "meaning": "projectId 不存在或不属于当前用户", "retryable": false },
+    "EXPORT_PROJECT_EXISTS": { "status": 409, "meaning": "同一用户已存在同名项目", "retryable": false },
+    "EXPORT_PROJECT_STORE_MISMATCH": { "status": 422, "meaning": "快照门店与项目绑定的门店不一致", "retryable": false },
+    "EXPORT_JOB_STATE_INVALID": { "status": 409, "meaning": "当前任务状态不允许该操作（例如对已成功的任务重试）", "retryable": false },
+    "EXPORT_STALE_ATTEMPT": { "status": 409, "meaning": "Worker 回写的 attempt/租约已过期或不是当前持有者", "retryable": false },
+    "EXPORT_COMPLETION_CONFLICT": { "status": 409, "meaning": "重复完成回写：该任务已有产物，或并发完成已被更早的回写收敛", "retryable": false },
+    "EXPORT_ARTIFACT_NOT_FOUND": { "status": 404, "meaning": "任务尚无可用产物，或产物已撤销", "retryable": false },
+    "EXPORT_RATE_LIMITED": { "status": 429, "meaning": "按真实用户的短时提交限流命中", "retryable": true },
+    "EXPORT_STORAGE_UNAVAILABLE": { "status": 503, "meaning": "任务/产物持久化存储不可用：明确失败，绝不退化为内存成功", "retryable": true },
+    "EXPORT_STORAGE_FAILED": { "status": 502, "meaning": "产物写盘/读取失败（本地测试存储或未来 OBS 适配）", "retryable": true },
+    "EXPORT_PROFILE_REQUIRED": { "status": 403, "meaning": "缺少 SERVER_PROFILE=cloud（或本地开发显式开关），云导出能力拒绝启动/拒绝服务", "retryable": false },
+    "EXPORT_DEV_LOGIN_DISABLED": { "status": 403, "meaning": "云 profile 下不开放开发登录", "retryable": false },
+    "EXPORT_COMPOSE_FAILED": { "status": 502, "meaning": "Composer 生产模式生成失败（含 Registry/Recipe/媒体校验失败）", "retryable": true },
+    "EXPORT_ZIP_FAILED": { "status": 502, "meaning": "安全 ZIP 打包失败（含路径/大小/条目安全规则命中）", "retryable": true },
+    "EXPORT_ARTIFACT_VERIFY_FAILED": { "status": 500, "meaning": "产物自检失败：复验的 zipSha256/treeSha256 与生成结果不一致", "retryable": true }
   },
   "forbidden": {
     "fields": [
@@ -206,6 +268,11 @@
     "Worker 只按 jobId 回写，客户端不能自造 jobId",
     "生产模式强制 runtime.environment=production 且 apiBaseUrl 必须 HTTPS 非回环",
     "导出必须显式绑定 storeId + 业务数据版本，禁止静默回退共享演示店",
-    "合同不含参考图候选，也不接受任意源码生成"
+    "合同不含参考图候选，也不接受任意源码生成",
+    "归属：userId → projectId → jobId → artifactId，每一层查询都必须由服务端校验 owner，跨用户一律 403/404，不能只靠前端隐藏",
+    "commandId 幂等范围 = (ownerId, projectId, commandId)：同 commandId 同 specDigest 复用同一 job 与产物，不同 specDigest 稳定 EXPORT_SPEC_CONFLICT",
+    "状态只能由服务端迁移：客户端只能取消自己的 queued/running 任务，不能写 running/succeeded",
+    "Worker 只能按 jobId 领取与回写，回写必须带 attempt 围栏；迟到/过期/重复回写一律拒绝",
+    "数据库不可用时提交必须失败（EXPORT_STORAGE_UNAVAILABLE），不得退化为内存任务并报成功"
   ]
 }

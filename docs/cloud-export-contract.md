@@ -170,3 +170,28 @@ model ProjectMember {                  // 归属/协作：导出权限的最小�
   它只负责本地 Composer 导出，C0-B 修的是「必须显式绑定 storeId + 业务版本，禁止回退演示店」。
 - 云端 Submit/Status/Cancel 三个端点本阶段**未实现**（`NOT_RUN`）：
   合同与校验器已就绪，实现要等 C1（Prisma 迁移 + 鉴权 + Worker 租约）。
+
+## 7. C1 落地后合同的实际形态（追加项，未删改既有键）
+
+C1 已实现 `POST /projects`、`GET /projects`、`GET /projects/:id`、`POST /jobs`、`GET /jobs/:id`、
+`POST /jobs/:id/cancel`、`POST /jobs/:id/retry`、`GET /jobs/:id/artifact`（ZIP 下载）。
+实现过程中只**追加**合同键，`node scripts/cloud-export-contract.cjs --check` 通过：
+
+- `template.compositionPlan` + `template.embeddedPlan`：Worker 需要不可变 Plan 才能执行；服务端校验
+  `compositionPlanDigest === planDigest(compositionPlan)`，然后用 `serverOverrides`
+  （`runtime.apiBaseUrl`、`store.storeId`、`storeConfigVersion`、`catalogVersion`）生成 effectivePlan。
+  Plan 已被 `specDigest` 间接覆盖，客户端改 Plan 一定换摘要。
+- `response.allowedKeys` 增加 `projectId`、`storeId`、`fileCount`、`artifactState`、`storageKind`：
+  任务响应里镜像产物只读元数据，客户端不必再猜内部接口。
+- `artifact.storageKinds=["local-dev-disk"]`、`artifact.bindingFile`、`artifact.treeSha256ExcludesBinding`：
+  ZIP 内附 `cloud-export.binding.json` 记录身份/门店/runtime/Composer 摘要，树摘要故意不含它（避免自指）。
+- 新增错误码：`EXPORT_PROJECT_NOT_FOUND`(404)、`EXPORT_PROJECT_EXISTS`(409)、
+  `EXPORT_PROJECT_STORE_MISMATCH`(422)、`EXPORT_JOB_STATE_INVALID`(409)、`EXPORT_STALE_ATTEMPT`(409)、
+  `EXPORT_COMPLETION_CONFLICT`(409)、`EXPORT_ARTIFACT_NOT_FOUND`(404)、`EXPORT_RATE_LIMITED`(429)、
+  `EXPORT_STORAGE_UNAVAILABLE`(503)、`EXPORT_STORAGE_FAILED`(502)、`EXPORT_PROFILE_REQUIRED`(403)、
+  `EXPORT_DEV_LOGIN_DISABLED`(403)、`EXPORT_COMPOSE_FAILED`(502)、`EXPORT_ZIP_FAILED`(502)、
+  `EXPORT_ARTIFACT_VERIFY_FAILED`(500)。
+- **幂等范围实现得比本文第 5 节草案更严**：唯一键是 `(project_id, command_id)`，同 commandId 换规格 →
+  409 `EXPORT_SPEC_CONFLICT`，不新建任务。理由见交接文档 12.2。
+- **仍未实现**：海报上传端点（`media.posterAssetId="none"` 表示无海报，其它值只能引用已存在且归属同项目的
+  `cloud_assets`）；产物过期清理；OBS 适配（C1 只有 `local-dev-disk`，且不得称其为 OBS）。

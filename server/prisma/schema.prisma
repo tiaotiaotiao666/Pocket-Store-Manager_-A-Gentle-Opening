@@ -253,6 +253,123 @@ model IdempotencyKey {
   @@index([expiresAt])
   @@map("idempotency_keys")
 }
+/// ---------------------------------------------------------------------------
+/// C1：云端导出（cloud-export.v1）
+///
+/// 这些模型与业务库同库同 schema，但**刻意不声明跨模型 relation**：
+/// 归属判定一律按显式 owner_id / project_id 列在查询里校验（见
+/// server/src/cloud-export/cloud-export.repository.ts），避免为了加一条关系去改
+/// 已冻结的 User/Store 模型。迁移 SQL 见
+/// prisma/migrations/20261201000000_c1_cloud_export/migration.sql。
+/// ---------------------------------------------------------------------------
+
+model CloudProject {
+  id        String   @id @db.VarChar(32)
+  ownerId   String   @map("owner_id") @db.Char(26)
+  name      String   @db.VarChar(64)
+  storeId   String   @map("store_id") @db.VarChar(128)
+  createdAt DateTime @map("created_at") @db.DateTime(3)
+  updatedAt DateTime @map("updated_at") @db.DateTime(3)
+
+  @@unique([ownerId, name])
+  @@index([ownerId, updatedAt])
+  @@map("cloud_projects")
+}
+
+model CloudExportSnapshot {
+  id               String   @id @db.VarChar(32)
+  projectId        String   @map("project_id") @db.VarChar(32)
+  ownerId          String   @map("owner_id") @db.Char(26)
+  projectRevision  Int      @map("project_revision")
+  specDigest       String   @map("spec_digest") @db.VarChar(72)
+  sourceKind       String   @map("source_kind") @db.VarChar(32)
+  storeId          String   @map("store_id") @db.VarChar(128)
+  storeEnvironment String   @map("store_environment") @db.VarChar(16)
+  payload          Json
+  createdAt        DateTime @map("created_at") @db.DateTime(3)
+
+  @@unique([projectId, specDigest])
+  @@index([projectId, createdAt])
+  @@map("cloud_export_snapshots")
+}
+
+model CloudExportJob {
+  id               String    @id @db.VarChar(32)
+  projectId        String    @map("project_id") @db.VarChar(32)
+  snapshotId       String    @map("snapshot_id") @db.VarChar(32)
+  ownerId          String    @map("owner_id") @db.Char(26)
+  commandId        String    @map("command_id") @db.VarChar(128)
+  specDigest       String    @map("spec_digest") @db.VarChar(72)
+  state            String    @db.VarChar(16)
+  progressStage    String?   @map("progress_stage") @db.VarChar(32)
+  progressPercent  Int?      @map("progress_percent")
+  errorCode        String?   @map("error_code") @db.VarChar(48)
+  errorMessage     String?   @map("error_message") @db.VarChar(255)
+  attempts         Int       @default(0)
+  leaseOwner       String?   @map("lease_owner") @db.VarChar(64)
+  leaseExpiresAt   DateTime? @map("lease_expires_at") @db.DateTime(3)
+  createdAt        DateTime  @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime  @map("updated_at") @db.DateTime(3)
+
+  @@unique([projectId, commandId])
+  @@index([state, createdAt])
+  @@index([ownerId, createdAt])
+  @@map("cloud_export_jobs")
+}
+
+model CloudExportArtifact {
+  id                 String   @id @db.VarChar(32)
+  jobId              String   @map("job_id") @db.VarChar(32)
+  projectId          String   @map("project_id") @db.VarChar(32)
+  ownerId            String   @map("owner_id") @db.Char(26)
+  specDigest         String   @map("spec_digest") @db.VarChar(72)
+  storeId            String   @map("store_id") @db.VarChar(128)
+  storeConfigVersion Int      @map("store_config_version")
+  catalogVersion     Int      @map("catalog_version")
+  treeSha256         String   @map("tree_sha256") @db.Char(64)
+  zipSha256          String   @map("zip_sha256") @db.Char(64)
+  bytes              BigInt
+  fileCount          Int      @map("file_count")
+  storageKind        String   @map("storage_kind") @db.VarChar(24)
+  storageKey         String   @map("storage_key") @db.VarChar(255)
+  state              String   @db.VarChar(16)
+  createdAt          DateTime @map("created_at") @db.DateTime(3)
+
+  @@unique([jobId])
+  @@index([ownerId, createdAt])
+  @@map("cloud_export_artifacts")
+}
+
+model CloudExportJobEvent {
+  id         BigInt   @id @default(autoincrement())
+  jobId      String   @map("job_id") @db.VarChar(32)
+  attempt    Int
+  fromState  String?  @map("from_state") @db.VarChar(16)
+  toState    String   @map("to_state") @db.VarChar(16)
+  actor      String   @db.VarChar(32)
+  actorId    String?  @map("actor_id") @db.VarChar(64)
+  errorCode  String?  @map("error_code") @db.VarChar(48)
+  createdAt  DateTime @map("created_at") @db.DateTime(3)
+
+  @@index([jobId, createdAt])
+  @@map("cloud_export_job_events")
+}
+
+model CloudAsset {
+  id         String   @id @db.VarChar(32)
+  projectId  String   @map("project_id") @db.VarChar(32)
+  ownerId    String   @map("owner_id") @db.Char(26)
+  kind       String   @db.VarChar(16)
+  sha256     String   @db.Char(64)
+  bytes      Int
+  mimeType   String   @map("mime_type") @db.VarChar(64)
+  storageKey String   @map("storage_key") @db.VarChar(255)
+  createdAt  DateTime @map("created_at") @db.DateTime(3)
+
+  @@unique([projectId, sha256])
+  @@map("cloud_assets")
+}
+
 model StoreImport {
   id                String   @id @db.Char(26)
   storeId           String   @map("store_id") @db.VarChar(64)

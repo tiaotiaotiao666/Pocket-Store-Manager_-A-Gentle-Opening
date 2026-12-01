@@ -5,6 +5,7 @@ import { AgentModule } from './agent/agent.module';
 import { AgentConcurrencyInterceptor, AgentRateLimitGuard, AgentRailsStore, readAgentRailsOptions } from './agent/agent-guard-rails';
 import { AuthModule } from './auth/auth.module';
 import { CacheModule } from './cache/cache.module';
+import { CloudExportModule } from './cloud-export/cloud-export.module';
 import { AllExceptionsFilter } from './common/http/all-exceptions.filter';
 import { RequestContextInterceptor } from './common/http/request-context.interceptor';
 import { createValidationPipe } from './common/http/validation.pipe';
@@ -38,6 +39,7 @@ import { StoresModule } from './stores/stores.module';
     ImportsModule,
     GenerationModule,
     AgentModule,
+    CloudExportModule,
   ],
   controllers: [HealthController, ReadyController],
   providers: [

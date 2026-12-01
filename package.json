@@ -48,6 +48,7 @@
     "frontend:capabilities": "node scripts/frontend-capabilities.cjs",
     "frontend:capabilities:check": "node scripts/frontend-capabilities.cjs --check",
     "cloud:export:check": "node scripts/cloud-export-contract.cjs --check",
+    "cloud:verify": "node scripts/cloud-export-verify.cjs",
     "app:capabilities": "node scripts/app-capabilities.cjs --write",
     "app:capabilities:check": "node scripts/app-capabilities.cjs --check",
     "frontend:verify": "node scripts/frontend-verify.cjs"

@@ -1,3 +1,4 @@
+const { registerCloudExport } = require('./cloud-export.cjs');
 const { app, BrowserWindow, dialog, ipcMain, shell, nativeImage, safeStorage, Menu } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs/promises');
@@ -292,6 +293,18 @@ function createWindow() {
     event.preventDefault();
   });
 }
+
+registerCloudExport(ipcMain, {
+  userDataDir,
+  senderAllowed(event) {
+    const frame = event.senderFrame;
+    if (!frame || frame !== event.sender.mainFrame || !BrowserWindow.fromWebContents(event.sender)) return false;
+    const appUrl = app.isPackaged
+      ? pathToFileURL(path.join(__dirname, '..', 'dist', 'index.html')).href
+      : 'http://127.0.0.1:5173/';
+    return frame.url === appUrl;
+  },
+});
 
 registerComposerIpc(ipcMain, {
   dialog,

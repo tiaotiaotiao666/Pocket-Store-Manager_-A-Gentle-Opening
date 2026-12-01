@@ -86,7 +86,7 @@ function normalizeEntryPath(rawPath, limits) {
   if (typeof rawPath !== 'string' || !rawPath.trim()) {
     fail('ZIP_PATH_INVALID', 'ZIP 条目路径为空', { path: String(rawPath) });
   }
-  const value = rawPath.trim();
+  const value = rawPath;
   if (value.includes('\\')) fail('ZIP_PATH_INVALID', 'ZIP 条目路径不得使用反斜杠', { path: value });
   if (/^[A-Za-z]:/.test(value)) fail('ZIP_PATH_ABSOLUTE', 'ZIP 条目路径不得是 Windows 绝对路径', { path: value });
   if (value.startsWith('/')) fail('ZIP_PATH_ABSOLUTE', 'ZIP 条目路径不得是绝对路径', { path: value });
@@ -98,6 +98,11 @@ function normalizeEntryPath(rawPath, limits) {
   }
   if (segments.some((segment) => segment === '.' )) {
     fail('ZIP_PATH_INVALID', 'ZIP 条目路径含当前目录段', { path: value });
+  }
+  // Windows aliases can redirect writes within or outside the intended file tree (ADS/device names).
+  if (segments.some((segment) => /[<>:"|?*]/.test(segment) || /[. ]$/.test(segment)
+      || /^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]) *(?:\.|$)/i.test(segment))) {
+    fail('ZIP_PATH_INVALID', 'ZIP 条目路径包含 Windows 保留名称或字符', { path: value });
   }
   if (segments.some((segment) => segment === '')) {
     fail('ZIP_PATH_INVALID', 'ZIP 条目路径含空段', { path: value });
@@ -361,9 +366,16 @@ function readZip(buffer, options) {
     }
     const localNameLength = buffer.readUInt16LE(localOffset + 26);
     const localExtraLength = buffer.readUInt16LE(localOffset + 28);
-    const dataStart = localOffset + 30 + localNameLength + localExtraLength;
+    const localNameStart = localOffset + 30;
+    const localNameEnd = localNameStart + localNameLength;
+    if (localNameEnd > centralOffset || buffer.subarray(localNameStart, localNameEnd).toString('utf8') !== descriptor.path
+        || buffer.readUInt16LE(localOffset + 6) !== descriptor.flags
+        || buffer.readUInt16LE(localOffset + 8) !== descriptor.method) {
+      fail('ZIP_CORRUPT', 'ZIP 本地文件头与中央目录不一致', { path: normalized });
+    }
+    const dataStart = localNameEnd + localExtraLength;
     const dataEnd = dataStart + descriptor.compressedBytes;
-    if (dataEnd > buffer.length) fail('ZIP_CORRUPT', 'ZIP 条目数据越界', { path: normalized });
+    if (dataEnd > centralOffset) fail('ZIP_CORRUPT', 'ZIP 条目数据越界', { path: normalized });
     const compressed = buffer.subarray(dataStart, dataEnd);
 
     let data;

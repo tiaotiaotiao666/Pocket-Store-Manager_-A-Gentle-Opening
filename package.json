@@ -86,6 +86,8 @@
       "templates/frontend-packs/**",
       "templates/recipes/**",
       "scripts/composer/**",
+      "scripts/cloud-export-contract.cjs",
+      "contracts/cloud-export.v1.json",
       "scripts/validate-miniprogram.cjs",
       "scripts/frontend-capabilities.cjs",
       "scripts/wechat-devtools-run.cjs",

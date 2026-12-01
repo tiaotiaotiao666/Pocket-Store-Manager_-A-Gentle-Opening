@@ -187,6 +187,7 @@ function verifyArtifact(options) {
   let binding = null;
   try {
     binding = JSON.parse(bindingBuffer.toString('utf8'));
+    if (!binding || typeof binding !== 'object' || Array.isArray(binding)) throw new Error('invalid binding');
   } catch {
     checks.push(check('binding-present', false, { reason: 'not-json' }));
     return result(false, 'ARTIFACT_BINDING_INVALID', '产物绑定清单不是合法 JSON', { zipSha256 });

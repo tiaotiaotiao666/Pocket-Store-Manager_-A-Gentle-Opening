@@ -115,6 +115,20 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
   },
   // @deprecated 旧入口保留一个版本，转发到 composer:export（旧 payload 会得到可读参数错误，不会写文件）
   exportProject: (payload) => ipcRenderer.invoke('composer:export', payload),
+  cloudExport: {
+    scope: (payload) => ipcRenderer.invoke('cloud-export:scope', payload),
+    status: () => ipcRenderer.invoke('cloud-export:status'),
+    login: (payload) => ipcRenderer.invoke('cloud-export:login', payload),
+    logout: (payload) => ipcRenderer.invoke('cloud-export:logout', payload),
+    projects: (payload) => ipcRenderer.invoke('cloud-export:projects', payload),
+    create: (payload) => ipcRenderer.invoke('cloud-export:create', payload),
+    select: (payload) => ipcRenderer.invoke('cloud-export:select', payload),
+    submit: (payload) => ipcRenderer.invoke('cloud-export:submit', payload),
+    job: (payload) => ipcRenderer.invoke('cloud-export:job', payload),
+    action: (payload) => ipcRenderer.invoke('cloud-export:action', payload),
+    download: (payload) => ipcRenderer.invoke('cloud-export:download', payload),
+    open: (payload) => ipcRenderer.invoke('cloud-export:open', payload),
+  },
   pickMaterials: () => ipcRenderer.invoke('generator:pick-materials'),
   openPath: (target) => ipcRenderer.invoke('generator:open-path', target),
   // W4：对话外链的唯一出口（仅 http/https，主进程再校验一次后用系统浏览器打开）。

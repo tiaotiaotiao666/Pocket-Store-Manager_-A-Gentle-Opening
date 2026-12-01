@@ -19,13 +19,14 @@ const { inspectOutput } = require('./output-consistency.cjs');
 const {
   APPID_RE,
   DEVTOOLS_CLI_CANDIDATES,
+  classifyCliFailure,
   detectComposerOutput,
   inspectDevtoolsTarget,
   resolveDevtoolsCli,
   validateProjectDir,
 } = require('./devtools-cli.cjs');
 
-const UNSAFE_SHELL_CHARS = /["&|<>^%\r\n]/;
+const UNSAFE_SHELL_CHARS = /["&|<>^%!\r\n]/;
 
 function isShellSafePath(value) {
   return typeof value === 'string'
@@ -138,6 +139,11 @@ async function openProjectInDevtools(payload, options) {
     };
   }
 
+  if (opts.awaitCli === true) {
+    if (!isShellSafePath(cli) || !path.isAbsolute(cli)) return { ok: false, code: 'DEVTOOLS_LAUNCH_FAILED' };
+    return requestCliOpen(cli, validation.path, opts);
+  }
+
   const launcher = typeof opts.launcher === 'function' ? opts.launcher : spawn;
   try {
     // cli.bat 必须经 shell 执行；路径已通过 isShellSafePath 校验，这里只做引号包裹。
@@ -185,6 +191,44 @@ async function openProjectInDevtools(payload, options) {
  * `desktop/appid-postprocess.cjs` 的事务（备份 + 全量校验 + 可回滚），
  * 本模块只读不写。
  */
+
+// This branch reports the fixed open request's exit status, never compilation success.
+function requestCliOpen(cli, projectPath, options) {
+  const launch = options.launcher || spawn;
+  const batch = (options.platform || process.platform) === 'win32' && /\.(bat|cmd)$/i.test(cli);
+  const args = ['open', '--project', projectPath];
+  const cmd = batch ? path.win32.join(process.env.SystemRoot || 'C:\Windows', 'System32', 'cmd.exe') : cli;
+  const commandArgs = batch
+    ? ['/d', '/v:off', '/s', '/c', '"' + [cli, ...args].map((arg) => '"' + arg + '"').join(' ') + '"']
+    : args;
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = launch(cmd, commandArgs, { shell: false, windowsVerbatimArguments: batch,
+        windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch {
+      resolve({ ok: false, code: 'DEVTOOLS_LAUNCH_FAILED' });
+      return;
+    }
+    let output = '';
+    const append = (chunk) => { output = (output + String(chunk)).slice(-16000); };
+    child.stdout?.on('data', append);
+    child.stderr?.on('data', append);
+    const done = (result) => { clearTimeout(timer); resolve(result); };
+    const timer = setTimeout(() => {
+      child.kill();
+      done({ ok: false, code: 'DEVTOOLS_LAUNCH_FAILED' });
+    }, 20000);
+    child.once('error', () => done({ ok: false, code: 'DEVTOOLS_LAUNCH_FAILED' }));
+    child.once('close', (exitCode) => {
+      const reason = classifyCliFailure({ stdout: output });
+      const code = reason.split('：')[0];
+      done(exitCode === 0 && !reason
+        ? { ok: true, details: { status: 'devtools-open-requested', compiled: false } }
+        : { ok: false, code: ['SERVICE_PORT_DISABLED', 'NOT_LOGGED_IN'].includes(code) ? code : 'DEVTOOLS_LAUNCH_FAILED' });
+    });
+  });
+}
 
 module.exports = {
   DEVTOOLS_CLI_CANDIDATES,

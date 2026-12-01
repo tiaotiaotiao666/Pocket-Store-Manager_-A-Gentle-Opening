@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { features as catalogFeatures } from './domain/catalog.mjs';
 import { STORE_TYPES, STYLE_PRESETS } from './domain/storeBrief.mjs';
@@ -174,6 +174,7 @@ import ProjectWorkbench from './components/workbench/ProjectWorkbench.jsx';
 import SettingsPanel from './components/settings/SettingsPanel.jsx';
 import PreflightPanel from './components/deploy/PreflightPanel.jsx';
 import ExportReviewCard from './components/deploy/ExportReviewCard.jsx';
+import CloudExportPanel from './components/deploy/CloudExportPanel.jsx';
 import HandoffWizard from './components/deploy/HandoffWizard.jsx';
 
 const FEATURE_GROUPS = [...new Set(catalogFeatures.map((feature) => feature.group))];
@@ -665,6 +666,11 @@ export default function App() {
   const posterGenSeq = useRef(0);
   // C0-B：异步副作用落地前要能读到「此刻在哪个项目」。
   // 每次渲染同步一次（纯赋值，不触发渲染），比 state 闭包可靠。
+  const cloudExportApi = typeof window === 'undefined' ? null : window.smartStore?.cloudExport;
+  const cloudLocalId = state.project.pendingOpenId ? null : state.project.activeId ?? null;
+  useLayoutEffect(() => {
+    void cloudExportApi?.scope({ localId: cloudLocalId }).catch(() => {});
+  }, [cloudExportApi, cloudLocalId]);
   const activeProjectIdRef = useRef(state.project.activeId ?? null);
   activeProjectIdRef.current = state.project.activeId ?? null;
   // C0-B：上一次因「保存失败」被拦下的切换目标。再点同一个目标 = 明确放弃。
@@ -5278,6 +5284,11 @@ case PHASES.DEPLOY: {
               staleReason={preflightStaleReason}
               onRerun={runPreflight}
             />
+            {cloudExportApi && cloudLocalId && (
+              <CloudExportPanel key={cloudLocalId} api={cloudExportApi} localId={cloudLocalId}
+                localName={state.project.list.find((project) => project.projectId === cloudLocalId)?.name || state.store.name}
+                revision={state.seq} exportPlan={exportPlanForReview} />
+            )}
             <DeployStep
               status={state.deploy.status}
               steps={DEPLOY_STEPS}

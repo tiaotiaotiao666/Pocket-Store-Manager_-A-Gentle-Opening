@@ -2093,6 +2093,7 @@ module.exports = {
   sanitizeEvidenceText,
   applyCleanupTruthfulness,
   prepareVerificationCopy,
+  alignCopyReportPath,
   COMPOSER_EXCLUDES,
   REQUIRED_INTERACTIONS,
   captureBaseline,

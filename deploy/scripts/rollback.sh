@@ -17,7 +17,7 @@ if [ -L "$STATE_DIR/current" ]; then PREVIOUS="$(basename "$(readlink -f "$STATE
 [ "$PREVIOUS" != "$SHA" ] || fail "ROLLBACK_NOOP" "current is already $SHA"
 
 log "rollback: ${PREVIOUS:-none} -> $SHA"
-bash "$SCRIPT_DIR/stop.sh" || true
+bash "$SCRIPT_DIR/stop.sh" || fail "ROLLBACK_STOP_FAILED" "old processes did not stop cleanly; aborting rollback"
 switch_current "$SHA"
 if bash "$SCRIPT_DIR/start.sh"; then
   log "rollback complete: $SHA (database not rolled back; assess migration compatibility manually)"

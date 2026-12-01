@@ -1,0 +1,27 @@
+{
+  "schemaVersion": 1,
+  "provider": "mysql",
+  "generatedAt": "2026-12-01T10:40:48.936Z",
+  "migrations": [
+    {
+      "name": "20261030165353_init",
+      "sha256": "da9298142dfcb0e107ba9e789fac58e235d78f39f08827831531089d3b52b02c"
+    },
+    {
+      "name": "20261101090000_add_imports_and_config_version",
+      "sha256": "fd5a9072431d96cc8733c2fb3e9033b274c7995a78965c4a71183deb1df3814d"
+    },
+    {
+      "name": "20261103100000_add_store_posters",
+      "sha256": "566af77d079c9d91919f75a7f84fcc7a427df94d37cf0892c3433e201d533b75"
+    },
+    {
+      "name": "20261201000000_c1_cloud_export",
+      "sha256": "3363a375078be691dafb71da32c7597b0a6788e90bac664095f65d1f17a88d6f"
+    },
+    {
+      "name": "20261202000000_c2p_cloud_runtime",
+      "sha256": "6851b914758d035319c178070e496f0a970f489941dfd2f3a9c2a89b4508fd88"
+    }
+  ]
+}

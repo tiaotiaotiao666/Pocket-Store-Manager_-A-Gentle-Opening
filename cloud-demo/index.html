@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex,nofollow" />
+    <title>云端生成演示 · Pocket Store Manager</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <h1>云端生成演示</h1>
+        <p class="subtitle">真实 API + Worker 队列 + ZIP 产物：页面只展示服务端返回的状态</p>
+      </div>
+      <div class="build">
+        <span id="profile-pill" class="pill">连接中…</span>
+        <span id="build-sha" class="mono">build: -</span>
+      </div>
+    </header>
+
+    <main>
+      <section id="login-view" class="card login-card">
+        <h2>演示登录</h2>
+        <p class="muted">
+          使用部署时配置的演示访问码。登录后是一个固定演示账号的真实会话；页面不保存任何模型/存储密钥。
+        </p>
+        <form id="login-form" autocomplete="off">
+          <label for="access-code">演示访问码</label>
+          <input id="access-code" type="password" minlength="16" required placeholder="由部署者提供" />
+          <button type="submit" id="login-button">进入演示</button>
+        </form>
+        <p id="login-error" class="error" role="alert" hidden></p>
+        <p class="notice">
+          本页生成的是<strong>固定边界模板工程</strong>的 ZIP 产物，用于验证云端任务链路；不代表已通过微信运行时验收，也不包含真实模型/生图调用。
+        </p>
+      </section>
+
+      <div id="app-view" hidden>
+        <section class="card">
+          <div class="row spread">
+            <h2>项目</h2>
+            <button type="button" id="logout-button" class="secondary small">退出演示账号</button>
+          </div>
+          <div class="row">
+            <label for="project-select">当前项目</label>
+            <select id="project-select"></select>
+            <button type="button" id="refresh-projects" class="secondary small">刷新列表</button>
+          </div>
+          <form id="create-project-form" class="row">
+            <label for="project-name">新建项目</label>
+            <input id="project-name" maxlength="40" placeholder="例如：云端演示-门店A" required />
+            <button type="submit" class="small">创建并选中</button>
+          </form>
+          <p id="project-meta" class="muted mono"></p>
+        </section>
+
+        <section class="card">
+          <h2>提交生成</h2>
+          <p class="muted">
+            提交的是服务端给出的固定导出规格（模板 <span class="mono">ordering-base@1.0.0</span> /
+            recipe <span class="mono">order-classic</span>），页面只补充项目与命令 ID。
+          </p>
+          <dl id="spec-summary" class="kv"></dl>
+          <div class="row">
+            <button type="button" id="submit-button">提交生成任务</button>
+            <button type="button" id="resubmit-button" class="secondary" hidden>用同一 commandId 再提交（幂等验证）</button>
+          </div>
+          <p id="submit-error" class="error" role="alert" hidden></p>
+        </section>
+
+        <section class="card" id="job-card" hidden>
+          <div class="row spread">
+            <h2>任务状态</h2>
+            <span id="job-state" class="pill">-</span>
+          </div>
+          <dl class="kv">
+            <dt>projectId</dt><dd id="job-project" class="mono">-</dd>
+            <dt>jobId</dt><dd id="job-id" class="mono">-</dd>
+            <dt>commandId</dt><dd id="job-command" class="mono">-</dd>
+            <dt>进度</dt><dd id="job-progress">-</dd>
+            <dt>更新时间</dt><dd id="job-updated" class="mono">-</dd>
+          </dl>
+          <div id="job-error" class="error" role="alert" hidden></div>
+          <div id="artifact-block" hidden>
+            <h3>产物元数据</h3>
+            <dl class="kv" id="artifact-meta"></dl>
+            <div class="row">
+              <button type="button" id="download-button">下载 ZIP 并校验 SHA-256</button>
+              <button type="button" id="verify-button" class="secondary">服务端独立复验</button>
+            </div>
+            <p id="download-result" class="muted" hidden></p>
+            <div id="verify-result" hidden>
+              <h3>独立复验结果</h3>
+              <p id="verify-summary"></p>
+              <ul id="verify-checks" class="checks"></ul>
+            </div>
+          </div>
+          <p id="job-hint" class="muted">提交后由真实 Worker 领取任务；页面按服务端状态轮询，不生成假进度。</p>
+        </section>
+
+        <section class="card">
+          <h2>下一步</h2>
+          <ol class="steps">
+            <li>下载 ZIP，用独立复验结果核对 <span class="mono">zipSha256</span> / <span class="mono">treeSha256</span> / 文件数。</li>
+            <li>把 ZIP 交给微信开发者工具导入预览；本页不声称微信运行时已验收。</li>
+            <li>生产部署、备份与回滚见仓库 <span class="mono">docs/码道部署执行手册.md</span>。</li>
+          </ol>
+          <p class="notice" id="generation-notice"></p>
+        </section>
+      </div>
+    </main>
+
+    <script src="/app.js" defer></script>
+  </body>
+</html>

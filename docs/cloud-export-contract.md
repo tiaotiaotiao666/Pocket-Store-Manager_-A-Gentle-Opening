@@ -195,3 +195,21 @@ C1 已实现 `POST /projects`、`GET /projects`、`GET /projects/:id`、`POST /j
   409 `EXPORT_SPEC_CONFLICT`，不新建任务。理由见交接文档 12.2。
 - **仍未实现**：海报上传端点（`media.posterAssetId="none"` 表示无海报，其它值只能引用已存在且归属同项目的
   `cloud_assets`）；产物过期清理；OBS 适配（C1 只有 `local-dev-disk`，且不得称其为 OBS）。
+
+## 8. C2-P 演示/公开端点（追加项，未删改既有键）
+
+C2-P 只追加以下合同键，服务端实现与合同源一起校验：
+
+| 端点 | 鉴权 | 说明 |
+| --- | --- | --- |
+| `GET /api/v1/cloud-export/meta` | 无 | 公开元信息：`contractVersion`、真实 `buildSha`、`profile`、`demoLoginEnabled`、`generationMode='synthetic-template'`、`storageKind='local-dev-disk'`、配额上限、固定 `demoSpec`；**不含**任何密钥/连接串/绝对路径 |
+| `POST /api/v1/cloud-export/demo/login` | 无（访问码） | 仅 `SERVER_PROFILE=cloud` + `CLOUD_DEMO_LOGIN_ENABLED=true` 时开放；恒定时间比较 `CLOUD_DEMO_ACCESS_CODE`；成功返回真实 `sessions` 行 token，失败 `EXPORT_DEMO_LOGIN_DENIED`(401)，未开启 `EXPORT_DEMO_LOGIN_DISABLED`(403) |
+| `GET /api/v1/cloud-export/jobs/:jobId/verify` | Bearer（owner） | 服务端重新读盘、重算 ZIP SHA-256 与树摘要、重新扫描 ZIP 安全边界，**不信任数据库里的摘要**；返回 `ok` 与逐项 `checks`，失败仍 HTTP 200 但 `ok=false` |
+
+- `demo/login` 是**共享演示账号**（固定 openId `cloud-demo-account`），不是生产身份体系；演示结束应关闭。
+- `meta.demoSpec` 是固定边界模板规格（固定门店/模板/摘要/`media=none`/`appid=none`），
+  浏览器只需要补 `projectId`、`commandId`、`requestId` 并按合同重算 `specDigest`；不允许用户传任意源码/上游地址。
+- 演示页复算 ZIP 的 SHA-256 与 EOCD 条目数与服务端元数据对比；服务端 `/verify` 再做独立磁盘复验，
+  两道检查都不通过时页面必须显示失败，不能显示“成功”。
+- `readyz` 的 `checks.migrations` / `checks.artifactStorage` / `checks.worker` 只在 cloud profile 作为硬闸门；
+  local profile 仍保持“数据库可用即 200”，避免影响桌面端既有 readiness 语义。

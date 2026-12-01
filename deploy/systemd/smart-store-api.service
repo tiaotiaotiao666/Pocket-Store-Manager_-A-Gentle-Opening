@@ -1,0 +1,24 @@
+[Unit]
+Description=Smart Store Cloud API (cloud-export)
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=smartstore
+Group=smartstore
+WorkingDirectory=/opt/smart-store/current/server
+EnvironmentFile=/opt/smart-store/deploy/.env
+ExecStart=/usr/bin/node dist/main.js
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGTERM
+TimeoutStopSec=20
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/var/lib/smart-store
+
+[Install]
+WantedBy=multi-user.target

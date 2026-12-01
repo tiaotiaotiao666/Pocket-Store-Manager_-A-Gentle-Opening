@@ -91,6 +91,15 @@ export class CloudExportController {
     return this.service.retryJob(user, jobId);
   }
 
+  /** 独立复验：从磁盘上的最终 ZIP 重新计算摘要，返回逐项检查结果。 */
+  @Get('jobs/:jobId/verify')
+  verifyArtifact(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('jobId') jobId: string,
+  ): Promise<Record<string, unknown>> {
+    return this.service.verifyJobArtifact(user, jobId);
+  }
+
   /** 产物下载：下载前再校验一次归属，产物元数据随响应头一并给出，便于客户端独立复验。 */
   @Get('jobs/:jobId/artifact')
   async downloadArtifact(

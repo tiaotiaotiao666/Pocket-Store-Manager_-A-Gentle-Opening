@@ -11,6 +11,7 @@
 
 import { createArtifactStorage } from '../cloud-export/artifact-storage';
 import { CloudExportRepository } from '../cloud-export/cloud-export.repository';
+import { resolveBuildInfo } from '../common/config/build-info';
 import { PrismaService } from '../database/prisma.service';
 import { runJob, runWorkerLoop } from './cloud-export.worker';
 import type { JobRunnerDeps } from './job-runner';
@@ -78,11 +79,46 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
 
+  const build = resolveBuildInfo(process.env);
+  const heartbeatEveryMs = (() => {
+    const raw = Number(process.env.CLOUD_EXPORT_HEARTBEAT_INTERVAL_MS ?? 5000);
+    return Number.isFinite(raw) && raw >= 1000 ? Math.floor(raw) : 5000;
+  })();
+  const startedAt = new Date();
+  let heartbeatTimer: NodeJS.Timeout | null = null;
+  let heartbeatFailures = 0;
+  const beat = async (status: 'running' | 'stopped'): Promise<void> => {
+    try {
+      await repository.upsertWorkerHeartbeat({
+        workerId: leaseOwner,
+        buildSha: build.sha,
+        status,
+        startedAt,
+        now: new Date(),
+      });
+      heartbeatFailures = 0;
+    } catch (error) {
+      heartbeatFailures += 1;
+      // 心跳失败不让进程直接崩：真正的任务领取/回写会走各自的重试与失败码。
+      // 但只打印首条与每 12 次一条，避免数据库长时间不可用时刷满日志。
+      if (heartbeatFailures === 1 || heartbeatFailures % 12 === 0) {
+        process.stderr.write(
+          `[cloud-export-worker] 心跳写入失败（第 ${heartbeatFailures} 次）：${String((error as Error)?.message ?? error).split('\n')[0]}\n`,
+        );
+      }
+    }
+  };
+
   try {
     await prisma.$connect();
     await repository.ping();
+    await beat('running');
+    heartbeatTimer = setInterval(() => {
+      void beat('running');
+    }, heartbeatEveryMs);
+    heartbeatTimer.unref();
     process.stdout.write(
-      `[cloud-export-worker] 启动 profile=cloud worker=${leaseOwner} workRoot=${workRoot} storage=${deps.storage.kind}\n`,
+      `[cloud-export-worker] 启动 profile=cloud worker=${leaseOwner} build=${build.sha} workRoot=${workRoot} storage=${deps.storage.kind} heartbeat=${heartbeatEveryMs}ms\n`,
     );
 
     if (args.jobId) {
@@ -110,6 +146,9 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<numb
     );
     return 1;
   } finally {
+    if (heartbeatTimer) clearInterval(heartbeatTimer);
+    // 优雅停止：先把心跳标成 stopped，健康页立刻能看出 Worker 已退出。
+    await beat('stopped');
     await prisma.$disconnect().catch(() => undefined);
   }
 }

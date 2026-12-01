@@ -14,13 +14,14 @@ import { Module } from '@nestjs/common';
 import { isCloudProfile } from '../common/config/server-profile';
 import { CloudExportController } from './cloud-export.controller';
 import { CloudExportDevController } from './cloud-export.dev.controller';
+import { CloudExportPublicController } from './cloud-export.public.controller';
 import { CloudExportRepository } from './cloud-export.repository';
 import { CloudExportService } from './cloud-export.service';
 
 const DEV_CONTROLLERS = isCloudProfile(process.env) ? [] : [CloudExportDevController];
 
 @Module({
-  controllers: [CloudExportController, ...DEV_CONTROLLERS],
+  controllers: [CloudExportPublicController, CloudExportController, ...DEV_CONTROLLERS],
   providers: [CloudExportRepository, CloudExportService],
   exports: [CloudExportRepository, CloudExportService],
 })

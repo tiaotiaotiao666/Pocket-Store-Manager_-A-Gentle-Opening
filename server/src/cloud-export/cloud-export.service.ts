@@ -10,6 +10,11 @@
 
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { AppError } from '../common/http/app-error';
 import type { AuthenticatedUser } from '../common/http/request-context';
@@ -17,12 +22,22 @@ import { isCloudProfile, resolveServerProfile } from '../common/config/server-pr
 import {
   compositionPlanDigest,
   exportError,
+  repoPath,
   validateExportRequest,
 } from './cloud-export.contract';
+import { inspectCloudRuntimeConfig } from './cloud-export.config';
 import { createArtifactStorage, type ArtifactStorage } from './artifact-storage';
+import { loadCjs } from './cjs-loader';
 import { createCloudId } from './ids';
 import { CloudExportRepository } from './cloud-export.repository';
 import type { CloudArtifactRecord, CloudJobRecord, CloudProjectRecord } from './cloud-export.types';
+
+/** 定长摘要比较：不泄漏长度差，也不把访问码本身写进日志。 */
+function safeCompare(provided: string, expected: string): boolean {
+  const left = createHash('sha256').update(provided, 'utf8').digest();
+  const right = createHash('sha256').update(expected, 'utf8').digest();
+  return timingSafeEqual(left, right);
+}
 
 export interface CloudExportQuotaOptions {
   dailyLimit: number;
@@ -227,51 +242,79 @@ export class CloudExportService {
       });
     }
 
-    await this.enforceQuota(user.id);
-
     const now = new Date();
     const store = asRecord(request.store);
-    const snapshot = await this.repository.insertSnapshot({
-      id: createCloudId('snap'),
-      projectId,
-      ownerId: user.id,
-      projectRevision: requestedRevision,
-      specDigest,
-      sourceKind: String(request.sourceKind),
-      storeId: String(store.storeId),
-      storeEnvironment: String(store.environment),
-      payload: {
-        ...request,
-        // 服务端记录实际生效的门店绑定，便于独立复验时核对身份。
-        storeBinding: {
-          storeId: String(store.storeId),
-          storeConfigVersion: Number(store.storeConfigVersion),
-          catalogVersion: Number(store.catalogVersion),
-          environment: String(store.environment),
+    const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const submitted = await this.repository.submitWithQuota({
+      snapshot: {
+        id: createCloudId('snap'),
+        projectId,
+        ownerId: user.id,
+        projectRevision: requestedRevision,
+        specDigest,
+        sourceKind: String(request.sourceKind),
+        storeId: String(store.storeId),
+        storeEnvironment: String(store.environment),
+        payload: {
+          ...request,
+          // 服务端记录实际生效的门店绑定，便于独立复验时核对身份。
+          storeBinding: {
+            storeId: String(store.storeId),
+            storeConfigVersion: Number(store.storeConfigVersion),
+            catalogVersion: Number(store.catalogVersion),
+            environment: String(store.environment),
+          },
         },
+        createdAt: now,
       },
-      createdAt: now,
+      job: {
+        id: createCloudId('job'),
+        projectId,
+        snapshotId: '',
+        ownerId: user.id,
+        commandId,
+        specDigest,
+        createdAt: now,
+      },
+      quota: {
+        dailyLimit: this.quota.dailyLimit,
+        maxActiveJobs: this.quota.maxActiveJobs,
+        submissionsPerMinute: this.quota.submissionsPerMinute,
+      },
+      dailySince: startOfDay,
+      minuteSince: new Date(now.getTime() - 60_000),
     });
 
-    const job = await this.repository.insertJob({
-      id: createCloudId('job'),
-      projectId,
-      snapshotId: snapshot.id,
-      ownerId: user.id,
-      commandId,
-      specDigest,
-      createdAt: now,
-    });
-
-    if (!job) {
+    if (submitted.outcome === 'rate_limited') {
+      throw exportError('EXPORT_RATE_LIMITED', '提交过于频繁，请稍后再试。', {
+        windowSeconds: 60,
+        limit: this.quota.submissionsPerMinute,
+        used: submitted.usage.minuteUsed,
+      });
+    }
+    if (submitted.outcome === 'daily_limit') {
+      throw exportError('EXPORT_QUOTA_EXCEEDED', '今日导出次数已达上限。', {
+        dailyLimit: this.quota.dailyLimit,
+        used: submitted.usage.dailyUsed,
+      });
+    }
+    if (submitted.outcome === 'active_limit') {
+      throw exportError('EXPORT_QUOTA_EXCEEDED', '进行中的导出任务过多，请等待完成。', {
+        maxActiveJobs: this.quota.maxActiveJobs,
+        active: submitted.usage.activeJobs,
+      });
+    }
+    if (submitted.outcome === 'duplicate') {
       // 并发同 commandId：唯一键 (project_id, command_id) 收敛，回到复用/冲突判定。
-      const raced = await this.repository.findJobByCommand(projectId, commandId);
+      const raced = submitted.job ?? (await this.repository.findJobByCommand(projectId, commandId));
       if (!raced) throw exportError('EXPORT_STORAGE_UNAVAILABLE', '任务写入失败且无法读回，请稍后重试。');
       return this.replayExisting(raced, specDigest, request);
     }
 
+    const job = submitted.job;
+    if (!job) throw exportError('EXPORT_STORAGE_UNAVAILABLE', '任务写入失败且无法读回，请稍后重试。');
     const requestId = typeof request.requestId === 'string' ? request.requestId : undefined;
-    return { reusedJob: false, response: this.toResponse(job, null, requestId, String(asRecord(request.store).storeId)) };
+    return { reusedJob: false, response: this.toResponse(job, null, requestId, String(store.storeId)) };
   }
 
   private async replayExisting(
@@ -336,33 +379,11 @@ export class CloudExportService {
     }
   }
 
-  /** 按真实用户的配额与限流（不是按 IP / token 摘要）。 */
-  private async enforceQuota(ownerId: string): Promise<void> {
-    const now = new Date();
-    const minuteAgo = new Date(now.getTime() - 60_000);
-    const recent = await this.repository.countJobsCreatedSince(ownerId, minuteAgo);
-    if (this.quota.submissionsPerMinute > 0 && recent >= this.quota.submissionsPerMinute) {
-      throw exportError('EXPORT_RATE_LIMITED', '提交过于频繁，请稍后再试。', {
-        windowSeconds: 60,
-        limit: this.quota.submissionsPerMinute,
-      });
-    }
-    const startOfDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const today = await this.repository.countJobsCreatedSince(ownerId, startOfDay);
-    if (this.quota.dailyLimit > 0 && today >= this.quota.dailyLimit) {
-      throw exportError('EXPORT_QUOTA_EXCEEDED', '今日导出次数已达上限。', {
-        dailyLimit: this.quota.dailyLimit,
-        used: today,
-      });
-    }
-    const active = await this.repository.countActiveJobs(ownerId);
-    if (this.quota.maxActiveJobs > 0 && active >= this.quota.maxActiveJobs) {
-      throw exportError('EXPORT_QUOTA_EXCEEDED', '进行中的导出任务过多，请等待完成。', {
-        maxActiveJobs: this.quota.maxActiveJobs,
-        active,
-      });
-    }
-  }
+  /**
+   * 配额与限流已下沉到 `CloudExportRepository.submitWithQuota()`：
+   * 只有「锁行 → 重新计数 → 写入」在同一个事务里，配额才是可证明的硬约束。
+   * 这里保留说明，避免后来者重新加回 check-then-write 版本。
+   */
 
   // -------------------------------------------------------------------------
   // 查询 / 取消 / 重试 / 下载
@@ -436,6 +457,82 @@ export class CloudExportService {
     return { artifact, buffer, filename: `${job.id}.zip` };
   }
 
+  /**
+   * 独立复验：不信任 Worker 写入的摘要，从最终 ZIP 字节重新计算并逐项比对。
+   *
+   * 与 Worker 自检使用同一份 `artifact-verify.cjs`，但这里是**第二次、独立进程/独立目录**
+   * 的复验；页面拿到 `ok=true` 才能说「产物可独立复验」，否则展示具体失败项。
+   */
+  async verifyJobArtifact(user: AuthenticatedUser, jobId: string): Promise<Record<string, unknown>> {
+    this.ensureEnabled();
+    const job = await this.requireOwnedJob(user, jobId);
+    if (job.state !== 'succeeded') {
+      throw exportError('EXPORT_ARTIFACT_NOT_FOUND', '任务尚未成功，暂无可复验产物。', { state: job.state });
+    }
+    const artifact = await this.repository.findArtifactByJob(job.id);
+    if (!artifact || artifact.state !== 'active') {
+      throw exportError('EXPORT_ARTIFACT_NOT_FOUND', '产物不存在或已撤销。');
+    }
+    let buffer: Buffer;
+    try {
+      buffer = await this.storage.read(artifact.storageKey);
+    } catch {
+      throw exportError('EXPORT_STORAGE_FAILED', '读取产物失败，请稍后重试。');
+    }
+
+    const verify = loadCjs<{
+      verifyArtifact(options: Record<string, unknown>): {
+        ok: boolean;
+        code: string | null;
+        message: string;
+        zipSha256: string | null;
+        treeSha256: string | null;
+        fileCount: number;
+        checks: Array<{ id: string; ok: boolean; detail: unknown }>;
+      };
+    }>(repoPath('scripts', 'composer', 'artifact-verify.cjs'));
+
+    const workRoot = await mkdtemp(join(tmpdir(), 'cloud-export-verify-'));
+    try {
+      const result = verify.verifyArtifact({
+        zipBuffer: buffer,
+        expected: {
+          jobId: job.id,
+          artifactId: artifact.id,
+          projectId: job.projectId,
+          specDigest: job.specDigest,
+          storeId: artifact.storeId,
+          storeConfigVersion: artifact.storeConfigVersion,
+          catalogVersion: artifact.catalogVersion,
+          treeSha256: artifact.treeSha256,
+          zipSha256: artifact.zipSha256,
+        },
+        workRoot,
+      });
+      const matches =
+        result.ok &&
+        result.zipSha256 === artifact.zipSha256 &&
+        result.treeSha256 === artifact.treeSha256 &&
+        result.fileCount === artifact.fileCount;
+      return {
+        ok: matches,
+        code: matches ? null : result.code ?? 'EXPORT_ARTIFACT_VERIFY_FAILED',
+        message: matches ? '独立复验通过：ZIP/文件树摘要与产物记录一致。' : result.message,
+        zipSha256: result.zipSha256,
+        expectedZipSha256: artifact.zipSha256,
+        treeSha256: result.treeSha256,
+        expectedTreeSha256: artifact.treeSha256,
+        fileCount: result.fileCount,
+        expectedFileCount: artifact.fileCount,
+        bytes: buffer.length,
+        checks: result.checks.map((check) => ({ id: check.id, ok: check.ok })),
+        verifiedAt: new Date().toISOString(),
+      };
+    } finally {
+      await rm(workRoot, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
   // -------------------------------------------------------------------------
   // 响应映射（字段严格来自合同 response.allowedKeys）
   // -------------------------------------------------------------------------
@@ -493,6 +590,95 @@ export class CloudExportService {
       throw exportError('EXPORT_DEV_LOGIN_DISABLED', '云 profile 下不开放开发登录。');
     }
     return this.repository.createDevUserSession(displayName);
+  }
+
+  // -------------------------------------------------------------------------
+  // 云演示登录（仅 cloud profile + CLOUD_DEMO_LOGIN_ENABLED=true + 访问码）
+  //
+  // 与 devLogin 的区别：这是给「公网评委」的固定演示身份，必须走配置里的访问码，
+  // 且只在云 profile 生效。访问码比较用定长摘要 + timingSafeEqual，错误一律同一个
+  // 401，不区分「没配置/码错」，避免变成配置探测接口。
+  // -------------------------------------------------------------------------
+
+  async demoLogin(accessCodeInput: unknown): Promise<Record<string, unknown>> {
+    this.ensureEnabled();
+    const gate = inspectCloudRuntimeConfig(process.env);
+    if (gate.config.profile !== 'cloud' || !gate.config.demoLoginEnabled) {
+      throw exportError('EXPORT_DEMO_LOGIN_DISABLED', '云端演示登录未开启。');
+    }
+    const expected = gate.config.demoAccessCode;
+    const provided = typeof accessCodeInput === 'string' ? accessCodeInput : '';
+    if (!expected || !safeCompare(provided, expected)) {
+      throw exportError('EXPORT_DEMO_LOGIN_DENIED', '演示访问码不正确。');
+    }
+    return this.repository.createDemoUserSession('云端演示账号');
+  }
+
+  /** 公开元信息：只包含合同版本、构建号与能力开关，不含任何密钥/路径/连接串。 */
+  getPublicMeta(): Record<string, unknown> {
+    const gate = inspectCloudRuntimeConfig(process.env);
+    return {
+      contractVersion: 'cloud-export.v1',
+      buildSha: gate.config.buildSha,
+      profile: gate.config.profile,
+      demoLoginEnabled: gate.config.demoLoginEnabled,
+      generationMode: 'synthetic-template',
+      generationNotice:
+        '演示页生成的是固定边界模板工程的 ZIP 产物，用于验证云端任务链路；不代表已通过微信运行时验收，也不包含任何真实模型/生图调用。',
+      storageKind: 'local-dev-disk',
+      limits: {
+        maxBodyBytes: 2 * 1024 * 1024,
+        maxActiveJobs: this.quota.maxActiveJobs,
+        dailyLimit: this.quota.dailyLimit,
+        submissionsPerMinute: this.quota.submissionsPerMinute,
+      },
+      demoSpec: this.buildDemoSpec(gate.config.publicBaseUrl),
+    };
+  }
+
+  /**
+   * 固定边界的演示导出规格：门店/模板/运行时的值全部由服务端给定，
+   * 页面只负责补 `projectId`/`commandId`/`requestId` 并计算 specDigest。
+   * 这样演示不会变成「任意源码/任意 baseURL 生成器」。
+   */
+  private buildDemoSpec(publicBaseUrl: string | null): Record<string, unknown> {
+    const plan = JSON.parse(
+      readFileSync(repoPath('docs', '交付', 'evidence', 'p5b-composition-plan.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    const httpsBase =
+      publicBaseUrl && /^https:\/\//i.test(publicBaseUrl) && !/\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$)/i.test(publicBaseUrl)
+        ? `${publicBaseUrl.replace(/\/+$/, '')}/api/v1`
+        : 'https://api.cloud-demo.invalid/api/v1';
+    return {
+      contractVersion: 'cloud-export.v1',
+      sourceKind: 'local-composer-plan',
+      projectRevision: 1,
+      store: {
+        storeId: 'store-hz-c2p-001',
+        storeConfigVersion: 3,
+        catalogVersion: 7,
+        environment: 'production',
+        storeName: '云端演示门店（固定边界）',
+      },
+      template: {
+        templateId: 'ordering-base',
+        templateVersion: '1.0.0',
+        recipeId: 'order-classic',
+        recipeDigest: 'sha256:' + createHash('sha256').update('recipe:order-classic').digest('hex'),
+        registryId: 'registry-default',
+        registryDigest: 'sha256:' + createHash('sha256').update('registry:default').digest('hex'),
+        compositionPlanDigest: compositionPlanDigest(plan),
+        lockDigest: 'sha256:' + createHash('sha256').update('lock:cloud-demo-v1').digest('hex'),
+        compositionPlan: plan,
+      },
+      media: { posterAssetId: 'none' },
+      appid: { postProcess: 'none' },
+      runtime: {
+        apiBaseUrl: httpsBase,
+        environment: 'production',
+        mode: 'production',
+      },
+    };
   }
 
   /** 供 Worker 使用的只读依赖（避免 Worker 复用 HTTP 层）。 */

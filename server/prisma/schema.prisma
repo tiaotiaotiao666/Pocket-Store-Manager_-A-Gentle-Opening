@@ -389,3 +389,23 @@ model StoreImport {
   @@index([storeId, createdAt])
   @@map("store_imports")
 }
+
+/// C2-P：Worker 心跳（健康检查据此判断 Worker 是否可运行/最近是否有效）。
+model CloudWorkerHeartbeat {
+  workerId   String   @id @map("worker_id") @db.VarChar(64)
+  buildSha   String   @map("build_sha") @db.VarChar(40)
+  status     String   @db.VarChar(16)
+  startedAt  DateTime @map("started_at") @db.DateTime(3)
+  lastSeenAt DateTime @map("last_seen_at") @db.DateTime(3)
+
+  @@index([lastSeenAt])
+  @@map("cloud_worker_heartbeats")
+}
+
+/// C2-P：按用户提交串行化的行锁锚点（配额原子性）。
+model CloudExportQuotaLock {
+  ownerId   String   @id @map("owner_id") @db.Char(26)
+  createdAt DateTime @map("created_at") @db.DateTime(3)
+
+  @@map("cloud_export_quota_locks")
+}

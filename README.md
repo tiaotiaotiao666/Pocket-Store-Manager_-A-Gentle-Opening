@@ -9,7 +9,7 @@
 
 **最终交付唯一入口：[`docs/R3-最终交付冻结.md`](docs/R3-最终交付冻结.md)**（启动、云栖小馆数据、导出、故障恢复、证据、录屏与答辩材料）。历史文档只保留当时验收记录，当前状态以 R3 为准。
 
-其他文档：[`docs/项目概览.md`](docs/项目概览.md)、索引 [`docs/README.md`](docs/README.md)、交接 [`docs/handoff/README.md`](docs/handoff/README.md)。
+其他文档：[`docs/项目概览.md`](docs/项目概览.md)、索引 [`docs/README.md`](docs/README.md)、交接 [`docs/handoff/README.md`](docs/handoff/README.md)。云端导出 API + 同源演示页的服务器部署见 [`docs/码道部署执行手册.md`](docs/码道部署执行手册.md) 与 [`deploy/README.md`](deploy/README.md)。
 
 ---
 

@@ -21,6 +21,13 @@ release-upload/
 .env
 .env.*
 !.env.example
+
+# C2-P 部署运行时状态（发布目录、日志、备份、pid）只存在服务器本机
+.deploy-state/
+
+# C2-P 构建产物：演示页由 cloud-demo/ 复制生成，构建信息由 build.sh 写入
+server/public/cloud-demo/
+server/build-info.json
 *.pem
 *.key
 

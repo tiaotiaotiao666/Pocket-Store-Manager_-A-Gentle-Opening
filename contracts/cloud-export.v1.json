@@ -54,10 +54,28 @@
       "ownerScoped": true,
       "serverIssuedOnly": true
     },
+    "verify": {
+      "method": "GET",
+      "path": "/api/v1/cloud-export/jobs/:jobId/verify",
+      "ownerScoped": true,
+      "note": "服务端从最终 ZIP 重新计算 zipSha256/treeSha256/fileCount 并与产物记录比对"
+    },
     "devLogin": {
       "method": "POST",
       "path": "/api/v1/cloud-export/dev/login",
       "profileRule": "仅 local profile 且显式 CLOUD_EXPORT_LOCAL_DEV=true 时开放；cloud profile 一律拒绝"
+    },
+    "demoLogin": {
+      "method": "POST",
+      "path": "/api/v1/cloud-export/demo/login",
+      "profileRule": "仅 cloud profile 且 CLOUD_DEMO_LOGIN_ENABLED=true；必须提供 CLOUD_DEMO_ACCESS_CODE",
+      "note": "固定演示账号的真实会话；不是生产身份体系，页面不持有任何模型/存储密钥"
+    },
+    "meta": {
+      "method": "GET",
+      "path": "/api/v1/cloud-export/meta",
+      "auth": "none",
+      "note": "公开元信息：合同版本/构建 SHA/能力开关；不得包含密钥、绝对路径或数据库连接串"
     }
   },
   "headers": {
@@ -242,6 +260,8 @@
     "EXPORT_STORAGE_FAILED": { "status": 502, "meaning": "产物写盘/读取失败（本地测试存储或未来 OBS 适配）", "retryable": true },
     "EXPORT_PROFILE_REQUIRED": { "status": 403, "meaning": "缺少 SERVER_PROFILE=cloud（或本地开发显式开关），云导出能力拒绝启动/拒绝服务", "retryable": false },
     "EXPORT_DEV_LOGIN_DISABLED": { "status": 403, "meaning": "云 profile 下不开放开发登录", "retryable": false },
+    "EXPORT_DEMO_LOGIN_DISABLED": { "status": 403, "meaning": "云端演示登录未开启（需 cloud profile + CLOUD_DEMO_LOGIN_ENABLED=true）", "retryable": false },
+    "EXPORT_DEMO_LOGIN_DENIED": { "status": 401, "meaning": "演示访问码不正确", "retryable": false },
     "EXPORT_COMPOSE_FAILED": { "status": 502, "meaning": "Composer 生产模式生成失败（含 Registry/Recipe/媒体校验失败）", "retryable": true },
     "EXPORT_ZIP_FAILED": { "status": 502, "meaning": "安全 ZIP 打包失败（含路径/大小/条目安全规则命中）", "retryable": true },
     "EXPORT_ARTIFACT_VERIFY_FAILED": { "status": 500, "meaning": "产物自检失败：复验的 zipSha256/treeSha256 与生成结果不一致", "retryable": true }

@@ -1,0 +1,12 @@
+{
+  "kind": "c2p-backup-restore-rehearsal.v1",
+  "executedAt": "2026-12-01T18:59:28.9287380+08:00",
+  "database": "smart_store_test",
+  "databaseBackupBytes": 37297,
+  "artifactsBackupBytes": 153,
+  "mutationObserved": "after",
+  "restoredValue": "before",
+  "artifactRestored": "artifact-before",
+  "ok": true,
+  "note": "Windows PowerShell equivalent of deploy/scripts/backup.sh + restore.sh (mysqldump/mysql/tar); bash scripts were syntax-checked, not executed on Linux."
+}

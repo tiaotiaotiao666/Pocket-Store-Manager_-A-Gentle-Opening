@@ -1,0 +1,47 @@
+{
+  "kind": "c2p-demo-vertical-slice.v1",
+  "executedAt": "2026-12-01T19:04:00+08:00",
+  "environment": {
+    "profile": "cloud",
+    "nodeEnv": "production",
+    "database": "smart_store_test",
+    "server": "server/dist/main.js",
+    "worker": "server/dist/worker/main.js"
+  },
+  "health": { "http": 200, "status": "ok" },
+  "ready": {
+    "http": 200,
+    "status": "ok",
+    "database": "ok",
+    "migrations": "ok",
+    "artifactStorage": "ok",
+    "worker": "ok",
+    "workerBuildMatches": true
+  },
+  "demo": {
+    "projectId": "p_08jmobd2jvw0cqlu",
+    "jobId": "job_0fucpz8zoxwdtypmnr13",
+    "commandId": "cmd-smoke-1796123249161",
+    "state": "succeeded",
+    "artifactId": "art_ij0eur0j7swmytccq754",
+    "fileCount": 141,
+    "bytes": 145797,
+    "zipSha256": "39312ffdf5f917006f5ffc107b00e5ff7f83b62de69983244f7bb68cdfd94e58",
+    "treeSha256": "215c3870cfb6f5321890e296f0556da2d4810919fa1f82486cbd034bae241afc",
+    "storageKind": "local-dev-disk",
+    "downloadedBytes": 145797,
+    "zipEntries": 142,
+    "verifyOk": true,
+    "verifyChecks": 9,
+    "replaySameJob": true,
+    "replayReusedJob": true,
+    "artifactVerifier": {
+      "checked": 1,
+      "problems": [],
+      "ok": true
+    }
+  },
+  "healthcheckExit": 0,
+  "ok": true,
+  "note": "真实 API + 真实 Worker + 真实 MySQL + 真实磁盘 ZIP；固定边界 synthetic-template，不等于微信运行时验收。"
+}

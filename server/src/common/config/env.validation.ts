@@ -46,6 +46,14 @@ class EnvironmentVariables {
   @IsString()
   WECHAT_APP_SECRET?: string;
 
+  /**
+   * 只部署云导出 API + Demo 的受限形态：不启用微信登录/小程序业务，
+   * 因此不强制要求微信 AppID/Secret。默认关闭，常规生产仍强制要求。
+   */
+  @IsOptional()
+  @IsString()
+  CLOUD_EXPORT_ONLY?: string;
+
   @IsOptional()
   @IsString()
   DESKTOP_ORIGIN?: string;
@@ -315,7 +323,9 @@ export function validateEnv(config: Record<string, unknown>): Record<string, unk
       throw new Error('生产环境禁止开启 ALLOW_DEMO_LOGIN / ALLOW_DEMO_PAYMENT');
     }
     if (!instance.WECHAT_APP_ID || !instance.WECHAT_APP_SECRET) {
-      throw new Error('生产环境必须配置 WECHAT_APP_ID / WECHAT_APP_SECRET');
+      if (instance.CLOUD_EXPORT_ONLY !== 'true') {
+        throw new Error('生产环境必须配置 WECHAT_APP_ID / WECHAT_APP_SECRET（或显式 CLOUD_EXPORT_ONLY=true）');
+      }
     }
     // 未认证联调开关只属于本地开发；生产必须显式开启鉴权。
     if (instance.AGENT_REQUIRE_AUTH !== 'true') {

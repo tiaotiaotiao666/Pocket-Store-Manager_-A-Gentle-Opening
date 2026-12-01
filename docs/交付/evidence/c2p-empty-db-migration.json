@@ -1,0 +1,55 @@
+{
+  "kind": "c2p-empty-db-migration-verification.v1",
+  "database": "smart_store_test",
+  "startedAt": "2026-12-01T10:54:47.457Z",
+  "firstRun": {
+    "exitCode": 0,
+    "signal": null,
+    "stdout": "- 20261030165353_init (25 statements)\n- 20261101090000_add_imports_and_config_version (2 statements)\n- 20261103100000_add_store_posters (1 statements)\n- 20261201000000_c1_cloud_export (6 statements)\n- 20261202000000_c2p_cloud_runtime (2 statements)",
+    "stderr": ""
+  },
+  "secondRun": {
+    "exitCode": 0,
+    "signal": null,
+    "stdout": "迁移完成：本次执行 0 条，当前 5/5",
+    "stderr": ""
+  },
+  "status": {
+    "exitCode": 0,
+    "json": {
+      "status": "ok",
+      "expectedCount": 5,
+      "appliedCount": 5,
+      "pending": [],
+      "checksumMismatch": [],
+      "unknownApplied": []
+    }
+  },
+  "migrationCount": 5,
+  "requiredTables": {
+    "users": true,
+    "sessions": true,
+    "cloud_projects": true,
+    "cloud_export_snapshots": true,
+    "cloud_export_jobs": true,
+    "cloud_export_artifacts": true,
+    "cloud_export_job_events": true,
+    "cloud_worker_heartbeats": true,
+    "cloud_export_quota_locks": true
+  },
+  "ok": true,
+  "kept": false,
+  "created": false,
+  "reset": true,
+  "droppedTables": 22,
+  "migrations": [
+    "20261202000000_c2p_cloud_runtime",
+    "20261030165353_init",
+    "20261201000000_c1_cloud_export",
+    "20261101090000_add_imports_and_config_version",
+    "20261103100000_add_store_posters"
+  ],
+  "expectedCount": 5,
+  "finishedAt": "2026-12-01T10:54:48.871Z",
+  "durationMs": 1414
+}

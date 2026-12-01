@@ -37,6 +37,20 @@ import type {
 
 type Row = Record<string, unknown>;
 
+export interface QuotaUsage {
+  minuteUsed: number;
+  dailyUsed: number;
+  activeJobs: number;
+}
+
+export type SubmitQuotaOutcome = 'created' | 'duplicate' | 'rate_limited' | 'daily_limit' | 'active_limit';
+
+export interface SubmitWithQuotaResult {
+  outcome: SubmitQuotaOutcome;
+  job: CloudJobRecord | null;
+  usage: QuotaUsage;
+}
+
 /** MySQL DATETIME(3) 统一按 UTC 字符串写入，避免时区漂移。 */
 export function toSqlDate(value: Date): string {
   return value.toISOString().slice(0, 23).replace('T', ' ');
@@ -601,6 +615,186 @@ export class CloudExportRepository {
   }
 
   // -------------------------------------------------------------------------
+  // C2-P：配额原子性
+  //
+  // C1 的 `enforceQuota()` 是「先 COUNT 再 INSERT」，两个并发提交都能通过检查，
+  // 配额上限只是表面约束。这里把「锁行 → 重新计数 → 写快照 → 写任务 → 写事件」
+  // 收进同一个 ReadCommitted 事务，并以 `cloud_export_quota_locks` 的主键行锁
+  // 按 owner 串行化。多 API 实例共享同一行锁，不依赖进程内计数。
+  // -------------------------------------------------------------------------
+
+  async submitWithQuota(input: {
+    snapshot: CreateSnapshotInput;
+    job: CreateJobInput;
+    quota: { dailyLimit: number; maxActiveJobs: number; submissionsPerMinute: number };
+    dailySince: Date;
+    minuteSince: Date;
+  }): Promise<SubmitWithQuotaResult> {
+    const ownerId = input.job.ownerId;
+    const nowSql = toSqlDate(input.job.createdAt);
+    return this.transaction(async (tx) => {
+      await tx.$executeRawUnsafe(
+        'INSERT INTO cloud_export_quota_locks (owner_id, created_at) VALUES (?, ?) ON DUPLICATE KEY UPDATE owner_id = owner_id',
+        ownerId,
+        nowSql,
+      );
+      const lock = await tx.$queryRawUnsafe<Row[]>(
+        'SELECT owner_id FROM cloud_export_quota_locks WHERE owner_id = ? FOR UPDATE',
+        ownerId,
+      );
+      if (!Array.isArray(lock) || lock.length !== 1) {
+        throw exportError('EXPORT_STORAGE_UNAVAILABLE', '配额锁行不可用，本次提交未成功。');
+      }
+
+      const minuteRows = await tx.$queryRawUnsafe<Row[]>(
+        'SELECT COUNT(*) AS total FROM cloud_export_jobs WHERE owner_id = ? AND created_at >= ?',
+        ownerId,
+        toSqlDate(input.minuteSince),
+      );
+      const dailyRows = await tx.$queryRawUnsafe<Row[]>(
+        'SELECT COUNT(*) AS total FROM cloud_export_jobs WHERE owner_id = ? AND created_at >= ?',
+        ownerId,
+        toSqlDate(input.dailySince),
+      );
+      const activeRows = await tx.$queryRawUnsafe<Row[]>(
+        `SELECT COUNT(*) AS total FROM cloud_export_jobs
+          WHERE owner_id = ? AND state IN ('queued', 'running', 'reconciling')`,
+        ownerId,
+      );
+      const usage: QuotaUsage = {
+        minuteUsed: minuteRows.length > 0 ? asNumber(minuteRows[0].total) : 0,
+        dailyUsed: dailyRows.length > 0 ? asNumber(dailyRows[0].total) : 0,
+        activeJobs: activeRows.length > 0 ? asNumber(activeRows[0].total) : 0,
+      };
+
+      if (input.quota.submissionsPerMinute > 0 && usage.minuteUsed >= input.quota.submissionsPerMinute) {
+        return { outcome: 'rate_limited', job: null, usage };
+      }
+      if (input.quota.dailyLimit > 0 && usage.dailyUsed >= input.quota.dailyLimit) {
+        return { outcome: 'daily_limit', job: null, usage };
+      }
+      if (input.quota.maxActiveJobs > 0 && usage.activeJobs >= input.quota.maxActiveJobs) {
+        return { outcome: 'active_limit', job: null, usage };
+      }
+
+      await tx.$executeRawUnsafe(
+        `INSERT INTO cloud_export_snapshots
+          (id, project_id, owner_id, project_revision, spec_digest, source_kind, store_id, store_environment, payload, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, CAST(? AS JSON), ?)
+         ON DUPLICATE KEY UPDATE id = id`,
+        input.snapshot.id,
+        input.snapshot.projectId,
+        input.snapshot.ownerId,
+        input.snapshot.projectRevision,
+        input.snapshot.specDigest,
+        input.snapshot.sourceKind,
+        input.snapshot.storeId,
+        input.snapshot.storeEnvironment,
+        JSON.stringify(input.snapshot.payload),
+        toSqlDate(input.snapshot.createdAt),
+      );
+      const snapshots = await tx.$queryRawUnsafe<Row[]>(
+        'SELECT id FROM cloud_export_snapshots WHERE project_id = ? AND spec_digest = ? LIMIT 1',
+        input.snapshot.projectId,
+        input.snapshot.specDigest,
+      );
+      if (snapshots.length !== 1) {
+        throw exportError('EXPORT_STORAGE_UNAVAILABLE', '导出快照写入后无法读回，视为持久化失败。');
+      }
+
+      try {
+        await tx.$executeRawUnsafe(
+          `INSERT INTO cloud_export_jobs
+            (id, project_id, snapshot_id, owner_id, command_id, spec_digest, state, progress_stage, progress_percent, attempts, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 'queued', 'queued', 0, 0, ?, ?)`,
+          input.job.id,
+          input.job.projectId,
+          String(snapshots[0].id),
+          input.job.ownerId,
+          input.job.commandId,
+          input.job.specDigest,
+          nowSql,
+          nowSql,
+        );
+      } catch (error) {
+        if (isUniqueViolationError(error)) {
+          const existing = await tx.$queryRawUnsafe<Row[]>(
+            `SELECT ${JOB_COLUMNS} FROM cloud_export_jobs WHERE project_id = ? AND command_id = ? LIMIT 1`,
+            input.job.projectId,
+            input.job.commandId,
+          );
+          return {
+            outcome: 'duplicate',
+            job: existing.length > 0 ? this.mapJob(existing[0]) : null,
+            usage,
+          };
+        }
+        throw error;
+      }
+
+      await tx.$executeRawUnsafe(
+        `INSERT INTO cloud_export_job_events (job_id, attempt, from_state, to_state, actor, actor_id, error_code, created_at)
+         VALUES (?, 0, NULL, 'queued', 'api', ?, NULL, ?)`,
+        input.job.id,
+        ownerId,
+        nowSql,
+      );
+      const created = await tx.$queryRawUnsafe<Row[]>(
+        `SELECT ${JOB_COLUMNS} FROM cloud_export_jobs WHERE id = ? LIMIT 1`,
+        input.job.id,
+      );
+      if (created.length !== 1) {
+        throw exportError('EXPORT_STORAGE_UNAVAILABLE', '任务写入后无法读回，视为持久化失败。');
+      }
+      return { outcome: 'created', job: this.mapJob(created[0]), usage };
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // C2-P：Worker 心跳
+  // -------------------------------------------------------------------------
+
+  async upsertWorkerHeartbeat(input: {
+    workerId: string;
+    buildSha: string;
+    status: 'running' | 'stopped';
+    startedAt: Date;
+    now: Date;
+  }): Promise<void> {
+    await this.execute(
+      `INSERT INTO cloud_worker_heartbeats (worker_id, build_sha, status, started_at, last_seen_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON DUPLICATE KEY UPDATE build_sha = VALUES(build_sha), status = VALUES(status), last_seen_at = VALUES(last_seen_at)`,
+      input.workerId,
+      input.buildSha,
+      input.status,
+      toSqlDate(input.startedAt),
+      toSqlDate(input.now),
+    );
+  }
+
+  async findLatestWorkerHeartbeat(): Promise<{
+    workerId: string;
+    buildSha: string;
+    status: string;
+    startedAt: Date;
+    lastSeenAt: Date;
+  } | null> {
+    const rows = await this.query(
+      'SELECT worker_id, build_sha, status, started_at, last_seen_at FROM cloud_worker_heartbeats ORDER BY last_seen_at DESC LIMIT 1',
+    );
+    if (rows.length === 0) return null;
+    return {
+      workerId: String(rows[0].worker_id),
+      buildSha: String(rows[0].build_sha),
+      status: String(rows[0].status),
+      startedAt: asDate(rows[0].started_at),
+      lastSeenAt: asDate(rows[0].last_seen_at),
+    };
+  }
+
+
+  // -------------------------------------------------------------------------
   // 产物
   // -------------------------------------------------------------------------
 
@@ -755,6 +949,50 @@ export class CloudExportRepository {
     const value = rows[0].revision;
     if (value === null || value === undefined) return null;
     return asNumber(value);
+  }
+
+  // -------------------------------------------------------------------------
+  // 云演示账号登录（仅 cloud profile + CLOUD_DEMO_LOGIN_ENABLED=true）
+  //
+  // 它是**一个固定的真实 users 行**（open_id = cloud-demo-account）+ 真实 sessions 行，
+  // 不是匿名身份，也不是「任意 displayName 换会话」。访问码由服务端配置，
+  // 页面不保存任何模型密钥；所有项目/任务仍然按该用户归属校验。
+  // -------------------------------------------------------------------------
+
+  async createDemoUserSession(displayName?: string): Promise<Record<string, unknown>> {
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 12 * 60 * 60 * 1000);
+    const name =
+      typeof displayName === 'string' && displayName.trim() ? displayName.trim().slice(0, 64) : '云端演示账号';
+    const token = randomBytes(32).toString('base64url');
+    const openId = 'cloud-demo-account';
+    try {
+      const user = await this.prisma.user.upsert({
+        where: { openId },
+        update: { displayName: name, updatedAt: now },
+        create: { id: createId('usr'), openId, displayName: name, createdAt: now, updatedAt: now },
+      });
+      // 清理同一演示账号的过期会话，避免长期运行后 sessions 无界增长。
+      await this.prisma.session.deleteMany({ where: { userId: user.id, expiresAt: { lt: now } } });
+      await this.prisma.session.create({
+        data: {
+          id: createId('ses'),
+          userId: user.id,
+          tokenHash: hashSessionToken(token),
+          expiresAt,
+          createdAt: now,
+        },
+      });
+      return {
+        user: { id: user.id, displayName: user.displayName },
+        token,
+        expiresAt: expiresAt.toISOString(),
+        note: '云端演示账号（cloud profile + CLOUD_DEMO_LOGIN_ENABLED=true）；仅用于评委演示，不是生产身份体系。',
+      };
+    } catch (error) {
+      this.rethrowStorage(error);
+      throw error;
+    }
   }
 
   // -------------------------------------------------------------------------

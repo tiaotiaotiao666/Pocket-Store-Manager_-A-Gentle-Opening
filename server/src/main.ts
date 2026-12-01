@@ -2,10 +2,17 @@ import { NestFactory } from '@nestjs/core';
 import type { INestApplication } from '@nestjs/common';
 import express, { json, urlencoded } from 'express';
 import type { NextFunction, Request, Response } from 'express';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { AppModule } from './app.module';
 import { resolveRequestId } from './common/request-id';
 import { resolveMediaStorageDirectory } from './media/media-storage';
+import { normalizeServerProfile } from './common/config/server-profile';
+import {
+  assertCloudRuntimeConfig,
+  CloudConfigError,
+  type CloudRuntimeConfig,
+} from './cloud-export/cloud-export.config';
 
 /**
  * Agent 路由前缀：v2 图片请求（base64）需要比 express 默认 100kb 更大的 JSON 上限。
@@ -48,7 +55,8 @@ export function resolveListenHost(env: NodeJS.ProcessEnv = process.env): string 
 
 /**
  * 允许的浏览器来源。`DESKTOP_ORIGIN`（单值，兼容旧配置）与
- * `CORS_ALLOWED_ORIGINS`（逗号分隔）合并，未配置时用本地开发默认值。
+ * `CORS_ALLOWED_ORIGINS`（逗号分隔）合并；云部署追加受控的
+ * `CLOUD_PUBLIC_BASE_URL` 同源地址，且**不再回落到 localhost 默认值**。
  */
 export function resolveAllowedOrigins(env: NodeJS.ProcessEnv = process.env): string[] {
   const list: string[] = [];
@@ -62,7 +70,15 @@ export function resolveAllowedOrigins(env: NodeJS.ProcessEnv = process.env): str
   if (typeof env.CORS_ALLOWED_ORIGINS === 'string') {
     env.CORS_ALLOWED_ORIGINS.split(',').forEach(push);
   }
-  if (list.length === 0) DEFAULT_ALLOWED_ORIGINS.forEach(push);
+  if (typeof env.CLOUD_PUBLIC_BASE_URL === 'string' && env.CLOUD_PUBLIC_BASE_URL.trim()) {
+    try {
+      push(new URL(env.CLOUD_PUBLIC_BASE_URL.trim()).origin);
+    } catch {
+      // 非法 URL 由启动期配置校验给出稳定错误码，这里不重复报错。
+    }
+  }
+  const profile = normalizeServerProfile(env.SERVER_PROFILE, env.PLATFORM_PROFILE);
+  if (list.length === 0 && profile !== 'cloud') DEFAULT_ALLOWED_ORIGINS.forEach(push);
   return list;
 }
 
@@ -189,9 +205,71 @@ export function configureBodyParsers(
   app.use(createBodyLimitErrorHandler());
 }
 
+/**
+ * 同源托管轻量云 Demo（生产构建产物）。
+ *
+ * 只接管「非 /api、非 /uploads 的 GET/HEAD 且接受 HTML」的请求：
+ * - 静态资源直接来自 `CLOUD_DEMO_DIST_DIR`；
+ * - 其余路径回落到 index.html（SPA 路由）；
+ * - index.html 带 CSP 与 no-store，避免演示页被缓存成旧构建。
+ *
+ * 这不是第二套后端：页面只调用同源的 `/api/v1/cloud-export/*`。
+ */
+export function installDemoStatic(app: INestApplication, distDir: string): void {
+  const indexFile = join(resolve(distDir), 'index.html');
+  if (!existsSync(indexFile)) {
+    throw new Error('CLOUD_DEMO_DIST_MISSING：CLOUD_DEMO_DIST_DIR 下缺少 index.html');
+  }
+  const server = app.getHttpAdapter().getInstance();
+  server.use(
+    express.static(resolve(distDir), {
+      index: false,
+      maxAge: '1h',
+      setHeaders: (response: Response, filePath: string) => {
+        response.setHeader('X-Content-Type-Options', 'nosniff');
+        if (filePath.endsWith('index.html')) {
+          response.setHeader('Cache-Control', 'no-store');
+          response.setHeader(
+            'Content-Security-Policy',
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+          );
+          response.setHeader('Referrer-Policy', 'no-referrer');
+        }
+      },
+    }),
+  );
+  server.use((request: Request, response: Response, next: NextFunction) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return next();
+    if (request.path.startsWith('/api/') || request.path.startsWith('/uploads/')) return next();
+    // 点号路径（/.env、/../server/.env 归一化后的 /server/.env 等）不落入 SPA，避免误把 index 当作配置。
+    if (request.path.split('/').some((segment) => segment.startsWith('.'))) return next();
+    if (!request.accepts('html')) return next();
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+    );
+    response.sendFile(indexFile);
+  });
+}
+
 export async function bootstrap(): Promise<void> {
+  let runtime: CloudRuntimeConfig;
+  try {
+    runtime = assertCloudRuntimeConfig(process.env);
+  } catch (error) {
+    if (error instanceof CloudConfigError) {
+      process.stderr.write(`[server] 配置校验失败，拒绝启动：${error.issues.map((issue) => issue.code).join(', ')}\n`);
+      process.exit(1);
+    }
+    throw error;
+  }
+
   // 关闭 Nest 内置 body parser，改为按路由前缀配置，避免 agent 图片请求被 100kb 限制拦成 413。
   const app = await NestFactory.create(AppModule, { bodyParser: false });
+  const expressApp = app.getHttpAdapter().getInstance();
+  // 只有显式配置了可信代理层数才读取 X-Forwarded-*；默认不信任任何转发头。
+  if (runtime.trustProxyHops > 0) expressApp.set('trust proxy', runtime.trustProxyHops);
   app.setGlobalPrefix('api/v1');
   const uploadDirectory = resolveMediaStorageDirectory();
   mkdirSync(uploadDirectory, { recursive: true });
@@ -218,7 +296,33 @@ export async function bootstrap(): Promise<void> {
   });
   app.use(createOriginGuard(allowedOrigins));
   configureBodyParsers(app);
-  app.enableShutdownHooks();
+  if (runtime.demoDistDir) installDemoStatic(app, runtime.demoDistDir);
+
+  // 优雅停止：先停止接收新请求，再等待 Nest 关闭（Prisma 断开、连接释放）。
+  // 15s 内没关完按失败退出；关闭本身抛错也以非 0 退出，交给 systemd 记录。
+  let closing = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (closing) return;
+    closing = true;
+    process.stdout.write(`[server] 收到 ${signal}，开始优雅停止\n`);
+    const force = setTimeout(() => {
+      process.stderr.write('[server] 优雅停止超时（15s），强制退出\n');
+      process.exit(1);
+    }, 15_000);
+    force.unref();
+    try {
+      await app.close();
+      clearTimeout(force);
+      process.stdout.write('[server] 已停止\n');
+      process.exit(0);
+    } catch (error) {
+      clearTimeout(force);
+      process.stderr.write(`[server] 停止失败：${String((error as Error)?.message ?? error).split('\n')[0]}\n`);
+      process.exit(1);
+    }
+  };
+  process.once('SIGTERM', () => void shutdown('SIGTERM'));
+  process.once('SIGINT', () => void shutdown('SIGINT'));
 
   const port = Number(process.env.PORT ?? 3000);
   await app.listen(port, resolveListenHost());

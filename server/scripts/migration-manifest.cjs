@@ -16,14 +16,14 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const crypto = require('node:crypto');
+const { sha256MigrationSql } = require('./migration-sql.cjs');
 
 const SERVER_DIR = path.join(__dirname, '..');
 const MIGRATIONS_DIR = path.join(SERVER_DIR, 'prisma', 'migrations');
 const MANIFEST_FILE = path.join(SERVER_DIR, 'prisma', 'expected-migrations.json');
 
 function sha256File(file) {
-  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  return sha256MigrationSql(fs.readFileSync(file));
 }
 
 function listMigrations() {

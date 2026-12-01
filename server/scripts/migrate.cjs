@@ -27,6 +27,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { normalizeMigrationSql, sha256MigrationSql } = require('./migration-sql.cjs');
 
 const SERVER_DIR = path.join(__dirname, '..');
 const MIGRATIONS_DIR = path.join(SERVER_DIR, 'prisma', 'migrations');
@@ -45,7 +46,7 @@ function loadDotEnv() {
 }
 
 function sha256(text) {
-  return crypto.createHash('sha256').update(text).digest('hex');
+  return sha256MigrationSql(text);
 }
 
 /**
@@ -132,7 +133,7 @@ function listMigrations() {
     .sort()
     .map((name) => {
       const file = path.join(MIGRATIONS_DIR, name, 'migration.sql');
-      const sql = fs.readFileSync(file, 'utf8');
+      const sql = normalizeMigrationSql(fs.readFileSync(file, 'utf8'));
       return { name, file, sql, checksum: sha256(sql) };
     });
 }

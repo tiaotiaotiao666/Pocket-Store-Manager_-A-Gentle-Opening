@@ -1,0 +1,32 @@
+{
+  "kind": "c2p-migration-eol-proof.v1",
+  "baseline": "5ddd2cf03496b1b08442f6560321fe7aaf5a74e9",
+  "rule": "normalize CRLF and lone CR to LF before sha256; gitattributes forces migration SQL to eol=lf",
+  "files": [
+    {
+      "name": "20261101090000_add_imports_and_config_version",
+      "worktreeBytes": 1441,
+      "crlfCount": 28,
+      "loneCrCount": 0,
+      "rawSha256": "fd5a9072431d96cc8733c2fb3e9033b274c7995a78965c4a71183deb1df3814d",
+      "lfSha256": "da08069d9a242acaca203aae814bc9e126404ec47e3d5ba71c18c785ccda2de5",
+      "gitBlobSha256": "da08069d9a242acaca203aae814bc9e126404ec47e3d5ba71c18c785ccda2de5",
+      "normalizedEqualsGitBlob": true,
+      "rawEqualsPreviousManifest": true,
+      "lfEqualsCurrentManifest": true
+    },
+    {
+      "name": "20261103100000_add_store_posters",
+      "worktreeBytes": 877,
+      "crlfCount": 16,
+      "loneCrCount": 0,
+      "rawSha256": "566af77d079c9d91919f75a7f84fcc7a427df94d37cf0892c3433e201d533b75",
+      "lfSha256": "b60cf5d750202735ddad0922ceb80c986a6bf82f9a3ecba05c1d9f863375c987",
+      "gitBlobSha256": "b60cf5d750202735ddad0922ceb80c986a6bf82f9a3ecba05c1d9f863375c987",
+      "normalizedEqualsGitBlob": true,
+      "rawEqualsPreviousManifest": true,
+      "lfEqualsCurrentManifest": true
+    }
+  ],
+  "ok": true
+}

@@ -359,6 +359,10 @@ function main(argv) {
   }
 
   line('');
+  if (!frontend.visible) {
+    line('FAIL 参考图重构工作区未达到可见性与控件断言；基础闭环通过不能覆盖该项。');
+    return 1;
+  }
   line('PASS 无障碍调试闭环通过：snapshot → click → snapshot 验证 → 返回');
   line('提示：设置页曾显示「返回项目」按钮，说明该页由真实的 React 状态切换产生，不是静态占位。');
   return 0;

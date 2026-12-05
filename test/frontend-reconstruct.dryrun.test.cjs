@@ -376,6 +376,60 @@ test('关键动作可点：只读微信报告（PASS/FAIL/未跑三态），不�
   assert.match(densityCheck.message, /不做像素测量/);
 });
 
+test('新视觉 DSL 的卡片内容、grid/stack 与样式规则可被对照并定位篡改', async (t) => {
+  const base = tempDir(t, 'visual-observable');
+  const draft = buildDraft((value) => {
+    value.pages[0].nodes = [{
+      type: 'container',
+      sourceRegionIds: ['r-hero'],
+      style: {
+        display: 'stack',
+        minHeight: 480,
+        gradientFrom: '#102A43',
+        gradientTo: '#17634A',
+        gradientDirection: 180,
+      },
+      children: [
+        { type: 'text', text: '扫码点餐', style: { fontSizeRpx: 48, color: '#FFFFFF' } },
+        {
+          type: 'container',
+          style: { display: 'grid', columns: 3, gapRpx: 16 },
+          children: [{
+            type: 'button',
+            label: '开始点餐',
+            description: '浏览菜单并下单',
+            action: 'home.goMenu',
+            style: { variant: 'card', minHeight: 144 },
+          }],
+        },
+      ],
+    }];
+  });
+  const materialized = materialize(base, draft);
+  assert.strictEqual(materialized.ok, true, JSON.stringify(materialized));
+  const result = await dryRun({ materialized, draft });
+  assert.strictEqual(result.ok, true, JSON.stringify(result.issues));
+  assert.strictEqual(result.checks.find((item) => item.id === 'visual-style:home').status, 'pass');
+
+  const outputDir = result.artifacts.outputDir;
+  const wxmlFile = path.join(outputDir, 'pages', 'home', 'index.wxml');
+  const originalWxml = fs.readFileSync(wxmlFile, 'utf8');
+  fs.writeFileSync(wxmlFile, originalWxml.replace('浏览菜单并下单', '内容被移除'), 'utf8');
+  const contentFailure = compareObservable({ draft, outputDir });
+  assert.strictEqual(contentFailure.ok, false);
+  assert.ok(contentFailure.issues.some((item) => item.code === 'OBS_CONTENT_MISSING'
+    && item.path === '$.pages[0].nodes[0].children[1].children[0]'));
+  fs.writeFileSync(wxmlFile, originalWxml, 'utf8');
+
+  const wxssFile = path.join(outputDir, 'pages', 'home', 'index.wxss');
+  const originalWxss = fs.readFileSync(wxssFile, 'utf8');
+  fs.writeFileSync(wxssFile, originalWxss.replace('grid-template-columns: repeat(3, minmax(0, 1fr));', 'grid-template-columns: repeat(2, minmax(0, 1fr));'), 'utf8');
+  const styleFailure = compareObservable({ draft, outputDir });
+  assert.strictEqual(styleFailure.ok, false);
+  assert.ok(styleFailure.issues.some((item) => item.code === 'OBS_STYLE_MISSING'
+    && item.path === '$.pages[0].nodes[0].children[1].style'));
+});
+
 test('取消：开始前取消返回 DRY_RUN_CANCELLED 且不写任何目录', async (t) => {
   const base = tempDir(t, 'cancel');
   const result = await dryRun({

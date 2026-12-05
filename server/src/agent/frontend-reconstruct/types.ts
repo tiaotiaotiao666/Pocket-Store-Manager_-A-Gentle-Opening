@@ -23,6 +23,9 @@ import {
   FRONTEND_FACTS_VERSION,
   FRONTEND_LAYOUT_KINDS,
   FRONTEND_LAYOUT_WRAP_MODES,
+  FRONTEND_LAYOUT_DISPLAY_MODES,
+  FRONTEND_BUTTON_VARIANTS,
+  FRONTEND_GRADIENT_DIRECTIONS,
   FRONTEND_PACK_DRAFT_SCHEMA_VERSION,
   FRONTEND_RECONSTRUCT_CONTRACT_VERSION,
   FRONTEND_REGION_TYPES,
@@ -50,6 +53,9 @@ export {
   FRONTEND_FACTS_VERSION,
   FRONTEND_LAYOUT_KINDS,
   FRONTEND_LAYOUT_WRAP_MODES,
+  FRONTEND_LAYOUT_DISPLAY_MODES,
+  FRONTEND_BUTTON_VARIANTS,
+  FRONTEND_GRADIENT_DIRECTIONS,
   FRONTEND_LIMITS,
   FRONTEND_PACK_DRAFT_SCHEMA_VERSION,
   FRONTEND_RECONSTRUCT_CONTRACT_VERSION,
@@ -342,16 +348,19 @@ export interface DraftLiteralProp {
 
 export type DraftPropBinding = DraftDataProp | DraftLiteralProp;
 
-/** 组件节点：props 必须命中部件的 prop 白名单，events 的值必须是真实控制器动作。 */
-export interface DraftComponentNode {
+export interface DraftVisualNodeMetadata {
+  sourceRegionIds?: string[];
+  baseRefs?: string[];
+}
+
+export interface DraftComponentNode extends DraftVisualNodeMetadata {
   type: 'component';
   componentId: string;
   props: Record<string, DraftPropBinding>;
   events: Record<string, string>;
 }
 
-/** 插槽节点：renderer 负责补完整 fallback 锚点，DSL 不携带 WXML。 */
-export interface DraftSlotNode {
+export interface DraftSlotNode extends DraftVisualNodeMetadata {
   type: 'slot';
   slotId: string;
 }
@@ -363,7 +372,6 @@ export interface DraftContainerStyle {
   gap?: 'none' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   padding?: 'none' | 'xs' | 'sm' | 'md' | 'lg' | 'xl';
   radius?: 'none' | 'sm' | 'md' | 'lg' | 'full';
-  /** 只允许 auto / full / 有界整数，不接受任意 CSS。 */
   width?: 'auto' | 'full' | number;
   minHeight?: number;
   backgroundColorToken?: FrontendThemeTokenKey;
@@ -373,6 +381,16 @@ export interface DraftContainerStyle {
   borderWidth?: (typeof FRONTEND_BORDER_WIDTHS)[number];
   alignSelf?: (typeof FRONTEND_ALIGN_SELF_VALUES)[number];
   overflow?: (typeof FRONTEND_OVERFLOW_VALUES)[number];
+  display?: (typeof FRONTEND_LAYOUT_DISPLAY_MODES)[number];
+  columns?: number;
+  gapRpx?: number;
+  paddingRpx?: number;
+  radiusRpx?: number;
+  backgroundColor?: string;
+  borderColor?: string;
+  gradientFrom?: string;
+  gradientTo?: string;
+  gradientDirection?: (typeof FRONTEND_GRADIENT_DIRECTIONS)[number];
 }
 
 export interface DraftTextStyle {
@@ -382,25 +400,31 @@ export interface DraftTextStyle {
   align?: (typeof FRONTEND_TEXT_ALIGN_VALUES)[number];
   lineHeight?: (typeof FRONTEND_LINE_HEIGHT_STEPS)[number];
   letterSpacing?: (typeof FRONTEND_LETTER_SPACING_STEPS)[number];
+  fontSizeRpx?: number;
+  color?: string;
+  backgroundColor?: string;
+  variant?: (typeof FRONTEND_BUTTON_VARIANTS)[number];
+  minHeight?: number;
+  fullWidth?: boolean;
 }
 
-export interface DraftContainerNode {
+export interface DraftContainerNode extends DraftVisualNodeMetadata {
   type: 'container';
   style?: DraftContainerStyle;
   children: FrontendDraftNode[];
 }
 
-export interface DraftTextNode {
+export interface DraftTextNode extends DraftVisualNodeMetadata {
   type: 'text';
-  /** 只能绑定真实 dataPath，不接受任意 WXML 表达式或字面量。 */
-  textToken: string;
+  textToken?: string;
+  text?: string;
   style?: DraftTextStyle;
 }
 
-export interface DraftButtonNode {
+export interface DraftButtonNode extends DraftVisualNodeMetadata {
   type: 'button';
   label: string;
-  /** 只能绑定真实控制器动作。 */
+  description?: string;
   action: string;
   style?: DraftTextStyle;
 }

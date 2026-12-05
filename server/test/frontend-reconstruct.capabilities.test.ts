@@ -433,7 +433,7 @@ describe('frontend-reconstruct 权威能力覆盖结论', () => {
     expect(validateCapabilityCoverageReport(coverage, FACTS).status).toBe('rejected');
   });
 
-  it('B4 mustKeep 从 Base 目标页补全页面与关键动作；事实漂移时 fail closed', () => {
+  it('B4 mustKeep 只补全页面与核心动作；可选入口不强制显示，核心事实漂移时 fail closed', () => {
     const requirement = validateUiRequirement(
       baseRequirement({
         mustKeep: [{ kind: 'page', ref: 'page:home' }],
@@ -443,24 +443,13 @@ describe('frontend-reconstruct 权威能力覆盖结论', () => {
     );
     const completed = completeRequirementMustKeep(requirement, FACTS, ['home']);
     const refs = completed.mustKeep.map((item) => item.ref);
-    expect(refs).toContain('page:home');
-    for (const action of PAGE_KEY_ACTIONS.home) {
-      expect(refs).toContain('action:' + action);
-    }
-    expect(refs).toEqual(
-      expect.arrayContaining([
-        'action:home.goMenu',
-        'action:home.goOrders',
-        'action:home.goMine',
-        'action:home.goMerchant',
-        'action:home.onPickTable',
-      ]),
-    );
+    expect(refs).toEqual(expect.arrayContaining(['page:home', 'action:home.goMenu']));
+    expect(refs).not.toContain('action:home.goMine');
+    expect(refs).not.toContain('action:home.goMerchant');
 
-    // 事实漂移：Base 少了任一关键动作时补全必须 fail closed（不是静默漏掉）。
     const drifted = {
       ...FACTS,
-      actions: FACTS.actions.filter((action) => action !== 'home.goOrders'),
+      actions: FACTS.actions.filter((action) => action !== 'home.goMenu'),
     } as FrontendFacts;
     expectCode(() => completeRequirementMustKeep(requirement, drifted, ['home']), 'FRONTEND_FACTS_INVALID');
   });
@@ -487,6 +476,22 @@ describe('frontend-reconstruct 权威能力覆盖结论', () => {
       'state-view',
       'store-header',
     ]);
+  });
+
+  it('B5b 同源蓝图包含真实区块/默认主题，核心动作投影与契约一致', () => {
+    const projection = projectFrontendCapabilities(FACTS, PAGE_FACTS, ['home']);
+    expect(projection.requiredActions).toEqual([{ pageId: 'home', action: 'home.goMenu' }]);
+    expect(projection.pageBlueprints.home.sections.some((section) => (
+      section.baseRef === 'home.store-header' && section.component === 'store-header'
+    ))).toBe(true);
+    expect(projection.pageBlueprints.home.defaultTheme['--store-primary-color']).toBe('#B34A0F');
+    expect(projection.pageBlueprints.home).toEqual({
+      ...FRONTEND_CAPABILITIES_SNAPSHOT.pageBlueprints.home,
+      sections: FRONTEND_CAPABILITIES_SNAPSHOT.pageBlueprints.home.sections
+        .filter((section) => section.role !== 'action' || section.required),
+    });
+    expect(projection.pageBlueprints.home.sections.filter((section) => section.role === 'action')
+      .every((section) => section.required)).toBe(true);
   });
 
   it('B6 投影拒绝契约外的 pageId，且 required 数量不超过契约上限', () => {
@@ -763,7 +768,7 @@ describe('R-F1/R-F2/R-F3/R-F6/R-F7 修复证据', () => {
     expect(P2_SCHEMA.validateDraft(homeDraft(), FACTS, PAGE_FACTS).ok).toBe(true);
   });
 
-  it('F3 删除任一动态关键动作（goOrders/goMine/goMerchant/onPickTable）都会被 C1 拒绝', () => {
+  it('F3 可选入口可以按用户要求省略，但核心 goMenu 仍被 C1 强制保留', () => {
     const requirement = validateUiRequirement(
       baseRequirement({ mustKeep: [{ kind: 'page', ref: 'page:home' }] }),
       FACTS,
@@ -773,13 +778,14 @@ describe('R-F1/R-F2/R-F3/R-F6/R-F7 修复证据', () => {
     const coverage = buildCapabilityCoverage(completed, FACTS);
     for (const action of ['home.goOrders', 'home.goMine', 'home.goMerchant', 'home.onPickTable']) {
       const draft = validateFrontendPackDraft(homeDraft({ omitAction: action }), FACTS, PAGE_FACTS);
-      expectCode(
-        () => assertFrontendPlannedConsistency(completed, coverage, draft),
-        'FRONTEND_RESPONSE_INVALID',
-      );
+      expect(() => assertFrontendPlannedConsistency(completed, coverage, draft)).not.toThrow();
     }
 
-    // 完整草稿通过，证明上面的失败确实来自被删除的动作。
+    const missingCore = validateFrontendPackDraft(homeDraft({ omitAction: 'home.goMenu' }), FACTS, PAGE_FACTS);
+    expectCode(
+      () => assertFrontendPlannedConsistency(completed, coverage, missingCore),
+      'FRONTEND_RESPONSE_INVALID',
+    );
     const fullDraft = validateFrontendPackDraft(homeDraft(), FACTS, PAGE_FACTS);
     expect(() => assertFrontendPlannedConsistency(completed, coverage, fullDraft)).not.toThrow();
   });
@@ -831,6 +837,32 @@ describe('R-F1/R-F2/R-F3/R-F6/R-F7 修复证据', () => {
         context,
       ),
     ).rejects.toMatchObject({ code: 'FRONTEND_REPAIR_ISSUES_INVALID' });
+  });
+
+  it('F4b 连续 repair 保留已接受补丁，后续门禁从最新 pendingDraft 继续', async () => {
+    const { session, tools, context } = createTools();
+    await checkRequirement(tools, context, baseRequirement());
+    const invalid = homeDraft() as any;
+    invalid.displayName = 'x'.repeat(41);
+    invalid.pages[0].nodes[5].style.radiusRpx = 100;
+    await expect(propose(tools, context, invalid)).rejects.toMatchObject({
+      code: 'FRONTEND_DRAFT_INVALID',
+      details: { issues: [{ path: '$.displayName', code: 'DRAFT_SCHEMA_INVALID' }] },
+    });
+    await expect(tools[3].execute({
+      issues: [{ path: '$.displayName', code: 'DRAFT_SCHEMA_INVALID' }],
+      patch: { '$.displayName': '候选一' },
+    }, context)).rejects.toMatchObject({
+      code: 'FRONTEND_DRAFT_INVALID',
+      details: { path: '$.pages[0].nodes[5].style.radiusRpx' },
+    });
+    expect(session.pendingDraft).toMatchObject({ displayName: '候选一' });
+    const repaired = await tools[3].execute({
+      issues: [{ path: '$.pages[0].nodes[5].style.radiusRpx', code: 'DRAFT_STYLE_INVALID' }],
+      patch: { '$.pages[0].nodes[5].style.radiusRpx': 64 },
+    }, context);
+    expect(repaired).toMatchObject({ ok: true, code: 'FRONTEND_DRAFT_REPAIRED' });
+    expect(session.draft?.displayName).toBe('候选一');
   });
 
   it('F5 propose 后修改 requirement 再 checkCoverage：显式失败退出但不破坏旧一致状态（不卡死/不 502）', async () => {

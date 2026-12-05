@@ -2,7 +2,7 @@
  * 由 `scripts/frontend-contract.cjs` 从 `contracts/frontend-reconstruct.v1.json` 生成，**不要手改**。
  * 使用者：server/src/agent/frontend-reconstruct（NestJS 契约与校验）
  * 契约版本：frontend-reconstruct.v1 / draft：frontend-pack-draft.v1
- * 契约摘要：sha256:52fea8b237c40b2e501a26c843db98f9cf838e23a2a3e48c60c8f1717eb669de
+ * 契约摘要：sha256:35bb63b716a26b972428030e5c2f064055ecc0bce709a6a81773142f279fd11b
  * 重新生成：node scripts/frontend-contract.cjs --write
  */
 
@@ -10,6 +10,7 @@ export const FRONTEND_RECONSTRUCT_CONTRACT_VERSION = "frontend-reconstruct.v1";
 export const FRONTEND_PACK_DRAFT_SCHEMA_VERSION = "frontend-pack-draft.v1";
 export const FRONTEND_FACTS_VERSION = "frontend-facts.v1";
 export const FRONTEND_PAGE_FACTS_VERSION = "frontend-page-facts.v1";
+export const FRONTEND_REQUIRED_ACTIONS_BY_PAGE = Object.freeze({"home":["home.goMenu"],"menu":["menu.onCheckout"]});
 
 export const FRONTEND_TARGET_PAGES = ["home", "menu"] as const;
 export const FRONTEND_CLIENT_SURFACES = ["desktop"] as const;
@@ -25,6 +26,9 @@ export const FRONTEND_OVERFLOW_VALUES = ["visible", "hidden"] as const;
 export const FRONTEND_TEXT_ALIGN_VALUES = ["left", "center", "right"] as const;
 export const FRONTEND_LINE_HEIGHT_STEPS = ["tight", "normal", "loose"] as const;
 export const FRONTEND_LETTER_SPACING_STEPS = ["none", "tight", "wide"] as const;
+export const FRONTEND_LAYOUT_DISPLAY_MODES = ["flex", "grid", "stack"] as const;
+export const FRONTEND_BUTTON_VARIANTS = ["solid", "outline", "ghost", "pill", "card"] as const;
+export const FRONTEND_GRADIENT_DIRECTIONS = [0, 90, 180, 270] as const;
 export const FRONTEND_REGION_TYPES = ["header", "hero", "nav", "list", "grid", "card", "form", "banner", "footer", "other"] as const;
 export const FRONTEND_LAYOUT_KINDS = ["single-column", "two-column", "grid", "list", "poster"] as const;
 export const FRONTEND_DRAFT_NODE_TYPES = ["component", "slot", "container", "text", "button"] as const;
@@ -84,6 +88,14 @@ export const FRONTEND_LIMITS = Object.freeze({
   maxRequiredCapabilities: 32,
   maxCoverageRisks: 16,
   maxFactsEntries: 128,
+  maxVisualRefs: 8,
+  maxButtonDescriptionChars: 60,
+  minFontSizeRpx: 20,
+  maxFontSizeRpx: 96,
+  maxGapRpx: 96,
+  maxPaddingRpx: 128,
+  maxRadiusRpx: 64,
+  maxGridColumns: 4,
 } as const);
 
 /** 标识符/文本正则；全部来自契约 patterns。 */
@@ -126,15 +138,15 @@ export const FORBIDDEN_TEXT_PATTERNS: ReadonlyArray<RegExp> = Object.freeze([
 /** 严格对象键白名单（未知键一律拒绝）。 */
 export const FRONTEND_DRAFT_KEYS = ["schemaVersion", "displayName", "pages"] as const;
 export const FRONTEND_DRAFT_PAGE_KEYS = ["pageId", "nodes", "styles", "pageJson"] as const;
-export const FRONTEND_COMPONENT_KEYS = ["type", "componentId", "props", "events"] as const;
-export const FRONTEND_SLOT_KEYS = ["type", "slotId"] as const;
-export const FRONTEND_CONTAINER_KEYS = ["type", "style", "children"] as const;
-export const FRONTEND_TEXT_KEYS = ["type", "textToken", "style"] as const;
-export const FRONTEND_BUTTON_KEYS = ["type", "label", "action", "style"] as const;
+export const FRONTEND_COMPONENT_KEYS = ["type", "componentId", "props", "events", "sourceRegionIds", "baseRefs"] as const;
+export const FRONTEND_SLOT_KEYS = ["type", "slotId", "sourceRegionIds", "baseRefs"] as const;
+export const FRONTEND_CONTAINER_KEYS = ["type", "style", "children", "sourceRegionIds", "baseRefs"] as const;
+export const FRONTEND_TEXT_KEYS = ["type", "textToken", "text", "style", "sourceRegionIds", "baseRefs"] as const;
+export const FRONTEND_BUTTON_KEYS = ["type", "label", "description", "action", "style", "sourceRegionIds", "baseRefs"] as const;
 export const FRONTEND_DATA_PROP_KEYS = ["kind", "dataPath"] as const;
 export const FRONTEND_LITERAL_PROP_KEYS = ["kind", "value"] as const;
-export const FRONTEND_LAYOUT_STYLE_KEYS = ["direction", "align", "justify", "gap", "padding", "radius", "width", "minHeight", "backgroundColorToken", "borderColorToken", "wrap", "shadow", "borderWidth", "alignSelf", "overflow"] as const;
-export const FRONTEND_TEXT_STYLE_KEYS = ["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing"] as const;
+export const FRONTEND_LAYOUT_STYLE_KEYS = ["direction", "align", "justify", "gap", "padding", "radius", "width", "minHeight", "backgroundColorToken", "borderColorToken", "wrap", "shadow", "borderWidth", "alignSelf", "overflow", "display", "columns", "gapRpx", "paddingRpx", "radiusRpx", "backgroundColor", "borderColor", "gradientFrom", "gradientTo", "gradientDirection"] as const;
+export const FRONTEND_TEXT_STYLE_KEYS = ["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing", "fontSizeRpx", "color", "backgroundColor", "variant", "minHeight", "fullWidth"] as const;
 export const FRONTEND_DRAFT_PAGE_JSON_KEYS = ["navigationBarTitleText", "navigationBarBackgroundColor", "navigationBarTextStyle", "backgroundColor", "enablePullDownRefresh"] as const;
 export const FRONTEND_PACK_PAGE_JSON_KEYS = ["navigationBarTitleText", "enablePullDownRefresh", "disableScroll", "backgroundColor", "backgroundTextStyle", "usingComponents"] as const;
 export const FRONTEND_PACK_PAGE_JSON_EMIT_KEYS = ["navigationBarTitleText", "enablePullDownRefresh", "backgroundColor"] as const;

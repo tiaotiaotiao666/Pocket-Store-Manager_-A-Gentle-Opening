@@ -63,6 +63,7 @@
 | `面向AI的桌面端构建文档.md` | 当前桌面架构、状态流和扩展方式 |
 | `M5-M7-本地Composer与模板资产扩展-构建说明.md` | M5–M7 模块、契约、命令、真实结果与恢复步骤（**新会话先读**） |
 | `evidence/README.md` | 证据索引与 L1–L4/W/R 等级说明 |
+| `evidence/frontend-reconstruct/2026-12-05-final-acceptance.md` | 单张参考图 → home 候选的真实模型、Electron UI、微信运行、重开恢复与采用最终验收报告（2026-12-05，PASS，含边界） |
 | `windows-deployment.md` | Windows 开发、打包和验收 |
 | `wechat-export-and-publish.md` | 微信开发者工具导入和发布边界 |
 | `image-model-adapter.md` | 图像/视觉模型适配和华为云验证边界 |

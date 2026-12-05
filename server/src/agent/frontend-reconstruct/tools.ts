@@ -616,6 +616,7 @@ export function createFrontendReconstructTools(session: FrontendReconstructSessi
               targetDraft as unknown as FrontendPackDraft,
               patch,
             );
+            session.pendingDraft = JSON.parse(JSON.stringify(repaired)) as Record<string, unknown>;
             const draft = validateFrontendPackDraftForP1(repaired, session.facts, session.pageFacts);
             assertDraftPageSet(session.requirement, draft);
             if (session.coverage.status === 'rejected') {
@@ -624,10 +625,7 @@ export function createFrontendReconstructTools(session: FrontendReconstructSessi
             assertFrontendPlannedConsistency(session.requirement, session.coverage, draft);
             session.draft = draft;
           } catch (error) {
-            // 保留已打补丁的 pending draft（若可序列化），并绑定新的门禁 issues。
-            if (isPlainObject(targetDraft)) {
-              session.pendingDraft = JSON.parse(JSON.stringify(targetDraft)) as Record<string, unknown>;
-            }
+            // 校验前已将 repaired 写入 pendingDraft；失败时保留这份最新进度并绑定新 issues。
             session.lastGateIssues = gateIssuesFromError(error);
             toToolError(error, context, session.lastGateIssues);
           }

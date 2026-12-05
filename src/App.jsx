@@ -1651,7 +1651,8 @@ export default function App() {
     if (hydrationToken !== frontendHydrationSeq.current) return;
 
     // 未采用候选必须由主进程只读复核：身份、overlay、dry-run、运行时证据都对得上才恢复。
-    const savedReconstruct = hydrated.frontendReconstruct;
+    const savedReconstruct = result.doc?.frontendReconstruct
+      ?? result.doc?.unmappedFields?.frontendReconstruct;
     let candidateCheck;
     if (savedReconstruct?.candidate
       && savedReconstruct.status !== 'adopted'
@@ -1679,6 +1680,9 @@ export default function App() {
       ...(candidateCheck ? { candidateCheck } : {}),
     });
     frontendDispatch({ type: 'FRONTEND_HYDRATE', state: restoredFrontend });
+    if (restoredFrontend?.runId && restoredFrontend.status !== 'adopted') {
+      frontendScope.current = restoredFrontend.runId;
+    }
     if (restoredFrontend.notice) {
       setNotice((current) => current || restoredFrontend.notice);
     }
@@ -5381,6 +5385,10 @@ export default function App() {
               dishes={dishesSection}
               style={styleSection}
               environment={environmentSection}
+              onOpenReferenceReconstruct={() => dispatch({
+                type: 'PHASE_GOTO',
+                phase: PHASES.FRONTEND_RECONSTRUCT,
+              })}
             />
             {confirmed ? (
               <div className="store-step-foot">

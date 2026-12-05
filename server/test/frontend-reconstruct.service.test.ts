@@ -442,11 +442,11 @@ describe('POST /api/v1/agent/frontend-reconstruct 入口与边界', () => {
     expect(response.body.requirement.mustKeep.map((item: { ref: string }) => item.ref)).toEqual(
       expect.arrayContaining(['page:home', 'action:home.goMenu']),
     );
-    // 动态关键动作全部进入 mustKeep（R-F2）。
-    for (const action of KEY_ACTIONS.home) {
-      expect(response.body.requirement.mustKeep.map((item: { ref: string }) => item.ref)).toContain(
-        'action:' + action,
-      );
+    // 服务端只补全核心动作；其它 Base 入口由截图、用户要求和草稿按需选择。
+    const mustKeep = response.body.requirement.mustKeep.map((item: { ref: string }) => item.ref);
+    expect(mustKeep).toEqual(expect.arrayContaining(['page:home', 'action:home.goMenu']));
+    for (const action of KEY_ACTIONS.home.filter((action) => action !== 'home.goMenu')) {
+      expect(mustKeep).not.toContain('action:' + action);
     }
     // R-F1 端到端（t20 复核重点）：P2 loadPackagedFacts 直接读取同一 snapshot，
     // 用其 facts/pageFacts 校验 P1 planned 草稿，必须接受；不再有“P1 合法、P2 拒绝”。
@@ -628,19 +628,21 @@ describe('frontend-reconstruct 规划结果与交叉校验', () => {
     }).status).toBe('planned');
   });
 
-  it('S5b R-F2：删除 goOrders/goMine/goMerchant/onPickTable 任一动态关键动作都不能 planned', async () => {
+  it('S5b 可选入口可以按参考图省略，核心 goMenu 仍必须保留', async () => {
     for (const action of ['home.goOrders', 'home.goMine', 'home.goMerchant', 'home.onPickTable']) {
       const model = scriptedModel([
         toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
         toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
         toolCall('propose_frontend_draft', { draft: draft({ omitAction: action }) }, `call_${action}`),
-        textResult('已尽量按图生成。'),
+        textResult('已按参考图保留核心点餐入口。'),
       ]);
       const { app } = await createApp({ model });
       const response = await post(app, validRequest());
       expect(response.status, action).toBe(200);
-      expect(response.body.status, action).not.toBe('planned');
-      expect(response.body.draft, action).toBeNull();
+      expect(response.body.status, action).toBe('planned');
+      expect(response.body.draft, action).not.toBeNull();
+      expect(response.body.requirement.mustKeep.map((item: { ref: string }) => item.ref)).toContain('action:home.goMenu');
+      expect(response.body.requirement.mustKeep.map((item: { ref: string }) => item.ref)).not.toContain('action:' + action);
     }
   });
 

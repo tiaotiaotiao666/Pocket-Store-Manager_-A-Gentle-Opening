@@ -2,7 +2,7 @@
  * 由 `scripts/frontend-contract.cjs` 从 `contracts/frontend-reconstruct.v1.json` 生成，**不要手改**。
  * 使用者：desktop/frontend-reconstruct（Electron 主进程）与 scripts（Composer/能力快照）
  * 契约版本：frontend-reconstruct.v1 / draft：frontend-pack-draft.v1
- * 契约摘要：sha256:52fea8b237c40b2e501a26c843db98f9cf838e23a2a3e48c60c8f1717eb669de
+ * 契约摘要：sha256:35bb63b716a26b972428030e5c2f064055ecc0bce709a6a81773142f279fd11b
  * 重新生成：node scripts/frontend-contract.cjs --write
  */
 'use strict';
@@ -11,6 +11,7 @@ const CONTRACT_VERSION = "frontend-reconstruct.v1";
 const DRAFT_SCHEMA_VERSION = "frontend-pack-draft.v1";
 const FACTS_VERSION = "frontend-facts.v1";
 const PAGE_FACTS_VERSION = "frontend-page-facts.v1";
+const REQUIRED_ACTIONS_BY_PAGE = Object.freeze({"home":["home.goMenu"],"menu":["menu.onCheckout"]});
 
 const TARGET_PAGES = Object.freeze(["home", "menu"]);
 const DRAFT_NODE_TYPES = Object.freeze(["component", "slot", "container", "text", "button"]);
@@ -25,6 +26,9 @@ const OVERFLOW_VALUES = Object.freeze(["visible", "hidden"]);
 const TEXT_ALIGN_VALUES = Object.freeze(["left", "center", "right"]);
 const LINE_HEIGHT_STEPS = Object.freeze(["tight", "normal", "loose"]);
 const LETTER_SPACING_STEPS = Object.freeze(["none", "tight", "wide"]);
+const LAYOUT_DISPLAY_MODES = Object.freeze(["flex", "grid", "stack"]);
+const BUTTON_VARIANTS = Object.freeze(["solid", "outline", "ghost", "pill", "card"]);
+const GRADIENT_DIRECTIONS = Object.freeze([0, 90, 180, 270]);
 const REPAIR_ISSUE_CODES = Object.freeze(["DRAFT_SCHEMA_INVALID", "DRAFT_UNKNOWN_COMPONENT", "DRAFT_UNKNOWN_EVENT", "DRAFT_UNKNOWN_DATA_PATH", "DRAFT_STYLE_INVALID", "DRAFT_PAGE_JSON_INVALID", "SLOT_ANCHOR_MISSING", "DRY_RUN_FAILED", "MINI_CHECK_FAILED", "CONSISTENCY_FAILED"]);
 
 const LIMITS = Object.freeze({
@@ -66,6 +70,14 @@ const LIMITS = Object.freeze({
   maxRequiredCapabilities: 32,
   maxCoverageRisks: 16,
   maxFactsEntries: 128,
+  maxVisualRefs: 8,
+  maxButtonDescriptionChars: 60,
+  minFontSizeRpx: 20,
+  maxFontSizeRpx: 96,
+  maxGapRpx: 96,
+  maxPaddingRpx: 128,
+  maxRadiusRpx: 64,
+  maxGridColumns: 4,
 });
 
 const DRAFT_ERROR_CODES = Object.freeze({
@@ -113,15 +125,15 @@ const FORBIDDEN_TEXT_PATTERNS = Object.freeze([
 
 const DRAFT_KEYS = Object.freeze(["schemaVersion", "displayName", "pages"]);
 const DRAFT_PAGE_KEYS = Object.freeze(["pageId", "nodes", "styles", "pageJson"]);
-const COMPONENT_KEYS = Object.freeze(["type", "componentId", "props", "events"]);
-const SLOT_KEYS = Object.freeze(["type", "slotId"]);
-const CONTAINER_KEYS = Object.freeze(["type", "style", "children"]);
-const TEXT_KEYS = Object.freeze(["type", "textToken", "style"]);
-const BUTTON_KEYS = Object.freeze(["type", "label", "action", "style"]);
+const COMPONENT_KEYS = Object.freeze(["type", "componentId", "props", "events", "sourceRegionIds", "baseRefs"]);
+const SLOT_KEYS = Object.freeze(["type", "slotId", "sourceRegionIds", "baseRefs"]);
+const CONTAINER_KEYS = Object.freeze(["type", "style", "children", "sourceRegionIds", "baseRefs"]);
+const TEXT_KEYS = Object.freeze(["type", "textToken", "text", "style", "sourceRegionIds", "baseRefs"]);
+const BUTTON_KEYS = Object.freeze(["type", "label", "description", "action", "style", "sourceRegionIds", "baseRefs"]);
 const DATA_PROP_KEYS = Object.freeze(["kind", "dataPath"]);
 const LITERAL_PROP_KEYS = Object.freeze(["kind", "value"]);
-const LAYOUT_STYLE_KEYS = Object.freeze(["direction", "align", "justify", "gap", "padding", "radius", "width", "minHeight", "backgroundColorToken", "borderColorToken", "wrap", "shadow", "borderWidth", "alignSelf", "overflow"]);
-const TEXT_STYLE_KEYS = Object.freeze(["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing"]);
+const LAYOUT_STYLE_KEYS = Object.freeze(["direction", "align", "justify", "gap", "padding", "radius", "width", "minHeight", "backgroundColorToken", "borderColorToken", "wrap", "shadow", "borderWidth", "alignSelf", "overflow", "display", "columns", "gapRpx", "paddingRpx", "radiusRpx", "backgroundColor", "borderColor", "gradientFrom", "gradientTo", "gradientDirection"]);
+const TEXT_STYLE_KEYS = Object.freeze(["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing", "fontSizeRpx", "color", "backgroundColor", "variant", "minHeight", "fullWidth"]);
 const PAGE_JSON_KEYS = Object.freeze(["navigationBarTitleText", "navigationBarBackgroundColor", "navigationBarTextStyle", "backgroundColor", "enablePullDownRefresh"]);
 const PACK_PAGE_JSON_KEYS = Object.freeze(["navigationBarTitleText", "enablePullDownRefresh", "disableScroll", "backgroundColor", "backgroundTextStyle", "usingComponents"]);
 const PACK_PAGE_JSON_EMIT_KEYS = Object.freeze(["navigationBarTitleText", "enablePullDownRefresh", "backgroundColor"]);
@@ -131,6 +143,7 @@ module.exports = {
   DRAFT_SCHEMA_VERSION,
   FACTS_VERSION,
   PAGE_FACTS_VERSION,
+  REQUIRED_ACTIONS_BY_PAGE,
   TARGET_PAGES,
   DRAFT_NODE_TYPES,
   THEME_TOKEN_KEYS,
@@ -144,6 +157,9 @@ module.exports = {
   TEXT_ALIGN_VALUES,
   LINE_HEIGHT_STEPS,
   LETTER_SPACING_STEPS,
+  LAYOUT_DISPLAY_MODES,
+  BUTTON_VARIANTS,
+  GRADIENT_DIRECTIONS,
   REPAIR_ISSUE_CODES,
   LIMITS,
   DRAFT_ERROR_CODES,
@@ -181,5 +197,5 @@ module.exports = {
   PAGE_JSON_KEYS,
   PACK_PAGE_JSON_KEYS,
   PACK_PAGE_JSON_EMIT_KEYS,
-  CONTRACT_HASH: "sha256:52fea8b237c40b2e501a26c843db98f9cf838e23a2a3e48c60c8f1717eb669de",
+  CONTRACT_HASH: "sha256:35bb63b716a26b972428030e5c2f064055ecc0bce709a6a81773142f279fd11b",
 };

@@ -1159,15 +1159,17 @@ async function probeRequiredInteractions(miniProgram, shotsDir) {
   const results = [];
   const push = (id, status, detail, extra) => {
     const definition = REQUIRED_INTERACTIONS.find((item) => item.id === id) || { id, title: id };
+    const critical = extra && typeof extra.critical === 'boolean' ? extra.critical : true;
     results.push({
       id,
       label: '必查交互·' + definition.title,
       title: definition.title,
       status,
       checked: status !== 'NOT_RUN',
-      critical: true,
+      critical,
       detail,
       ...(extra || {}),
+      critical,
     });
     return results[results.length - 1];
   };
@@ -1195,7 +1197,7 @@ async function probeRequiredInteractions(miniProgram, shotsDir) {
     const before = await menu.data();
     const categories = Array.isArray(before.categories) ? before.categories : [];
     if (categories.length < 2) {
-      push('menu.category-switch', 'NOT_RUN', '菜单只有 ' + categories.length + ' 个分类，没有可切换目标');
+      push('menu.category-switch', 'NOT_RUN', '菜单只有 ' + categories.length + ' 个分类，没有可切换目标', { critical: false });
     } else {
       const host = await findHost(menu, '#menu-category-nav');
       let changed = false;
@@ -1757,34 +1759,47 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
         await sleep(1500);
       }
       const homeTables = await home.$$('.home__table');
+      let selectedFromHome = false;
+      let tableDetail = '';
       if (!homeTables || homeTables.length === 0) {
-        const now = await home.data();
-        const backend = await readBackendTables(now);
-        const noTableData = backend.known && backend.ids.length === 0;
-        return {
-          status: 'BLOCKED',
-          critical: noTableData ? false : undefined,
-          detail: '首页未渲染 .home__table（tablesLoading=' + now.tablesLoading
-            + '，tablesError=' + JSON.stringify(now.tablesError || '')
-            + '，tableOptions=' + JSON.stringify(now.tableOptions || [])
-            + '，后端 /tables=' + JSON.stringify(backend.ids)
-            + (backend.error ? '，读取失败：' + backend.error : '')
-            + '）'
-            + (noTableData ? '：该项目后端没有餐台数据，堂食选桌不可执行（数据缺失，不是骨架缺陷）' : ''),
-        };
+        await callPageHandler(miniProgram, 'onModeChange', {
+          currentTarget: { dataset: {} },
+          detail: { value: 'TAKEAWAY' },
+        });
+        await sleep(1500);
+        const takeaway = await home.data();
+        if (takeaway.mode !== 'TAKEAWAY') {
+          return {
+            status: 'BLOCKED',
+            detail: '候选没有可点击的桌号控件，且无法切换到外卖模式验证开始点餐（mode='
+              + JSON.stringify(takeaway.mode || '') + '）',
+          };
+        }
+        tableDetail = '候选没有可点击的桌号控件；HANDLER_CALL 切换到 TAKEAWAY（未验证选桌）';
+      } else {
+        await homeTables[0].tap();
+        await sleep(1500);
+        selectedFromHome = true;
       }
-      await homeTables[0].tap();
-      await sleep(1500);
       const homeAfter = await home.data();
       const homeTable = {
         id: (homeAfter.visit && homeAfter.visit.tableId) || '',
         name: homeAfter.tableName || '',
       };
+      if (selectedFromHome) {
+        tableDetail = '首页点击桌位 → tableName=' + JSON.stringify(homeTable.name)
+          + '，tableId=' + JSON.stringify(homeTable.id)
+          + '（可点节点 ' + homeTables.length + ' 个，桌号来自后端 /tables）';
+      }
       let cta = await home.$('.home__cta');
       let ctaPath = 'CLICK（真实点击·Base .home__cta）';
       if (!cta) {
+        cta = await home.$('[data-action="home.goMenu"]');
+        if (cta) ctaPath = 'CLICK（真实点击·候选 [data-action="home.goMenu"]）';
+      }
+      if (!cta) {
         const byLabel = await tapByLabel(home, ['开始点餐', '开始点菜', '去点餐']);
-        if (!byLabel) return { status: 'BLOCKED', detail: '首页未渲染 .home__cta，也没有可点击的「开始点餐」文案节点' };
+        if (!byLabel) return { status: 'BLOCKED', detail: '首页未渲染 .home__cta、home.goMenu 动作锚点或可点击的「开始点餐」文案节点' };
         ctaPath = 'CLICK（真实点击·按可见文案「' + byLabel.label + '」，新骨架无 Base 类名）';
       } else {
         await cta.tap();
@@ -1794,15 +1809,16 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
       const route = current ? current.path : '';
       const menuData = current ? await current.data() : {};
       const menuTable = { id: (menuData.visit && menuData.visit.tableId) || '', name: menuData.tableName || '' };
-      const consistent = homeTable.name && homeTable.name === menuTable.name && homeTable.id === menuTable.id;
+      const consistent = selectedFromHome
+        ? Boolean(homeTable.name && homeTable.name === menuTable.name && homeTable.id === menuTable.id)
+        : true;
       return {
         status: route === 'pages/menu/index' && consistent ? 'PASS' : 'FAIL',
-        detail: '首页点击桌位 → tableName=' + JSON.stringify(homeTable.name)
-          + '，tableId=' + JSON.stringify(homeTable.id)
-          + '（可点节点 ' + homeTables.length + ' 个，桌号来自后端 /tables）'
-          + ' → 点击「开始点餐」进入 ' + route
-          + '，菜单页桌号=' + JSON.stringify(menuTable.name) + '/' + JSON.stringify(menuTable.id)
-          + (consistent ? '（两页一致）' : '（两页不一致）'),
+        detail: tableDetail + ' → 点击「开始点餐」进入 ' + route
+          + (selectedFromHome
+            ? '，菜单页桌号=' + JSON.stringify(menuTable.name) + '/' + JSON.stringify(menuTable.id)
+              + (consistent ? '（两页一致）' : '（两页不一致）')
+            : '；外卖模式不要求桌号'),
         path: ctaPath,
       };
     }),

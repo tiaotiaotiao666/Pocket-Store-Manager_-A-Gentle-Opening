@@ -19,7 +19,7 @@ const ZONES = [
   },
 ];
 
-export default function StoreInfoSections({ basic, dishes, style, environment }) {
+export default function StoreInfoSections({ basic, dishes, style, environment, onOpenReferenceReconstruct }) {
   const content = { basic, dishes, style, environment };
   return (
     <div className="store-info-sections" aria-label="门店资料两分区">
@@ -46,6 +46,24 @@ export default function StoreInfoSections({ basic, dishes, style, environment })
           </div>
         </section>
       ))}
+      {typeof onOpenReferenceReconstruct === 'function' ? (
+        <section className="store-info-zone store-info-reference-entry" aria-label="参考图重构入口">
+          <div className="store-info-zone-head">
+            <div>
+              <h3>已有页面参考截图？</h3>
+              <p>这里只提供跳转；上传、识别和候选构建统一在「页面骨架 → 参考图重构」完成。</p>
+            </div>
+            <button
+              type="button"
+              id="store-reference-reconstruct-entry"
+              className="btn btn-ghost"
+              onClick={onOpenReferenceReconstruct}
+            >
+              按参考图重构
+            </button>
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }

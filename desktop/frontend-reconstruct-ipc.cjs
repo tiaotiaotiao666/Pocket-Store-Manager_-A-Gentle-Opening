@@ -186,6 +186,40 @@ function bounded(value, limit) {
   return compact.length > limit ? compact.slice(0, limit) : compact;
 }
 
+function normalizeScreenshots(value) {
+  return (Array.isArray(value) ? value : [])
+    .slice(0, MAX_SCREENSHOTS)
+    .map((shot) => {
+      const direct = bounded(shot && shot.name, 120) || bounded(shot && shot.path, 120);
+      const name = (direct || path.basename(bounded(shot && shot.file, 240))).replace(/\\/g, '/');
+      return {
+        name,
+        bytes: Number.isFinite(shot && shot.bytes) && shot.bytes >= 0 ? shot.bytes : 0,
+      };
+    })
+    .filter((shot) => shot.name
+      && !path.isAbsolute(shot.name)
+      && !/^[A-Za-z]:/.test(shot.name)
+      && !shot.name.split('/').includes('..'));
+}
+
+function normalizeRuntimePages(value) {
+  return (Array.isArray(value) ? value : []).slice(0, 24).map((page) => ({
+    route: bounded(page && page.route, 80),
+    label: bounded(page && page.label, 40),
+    status: bounded(page && page.status, 12),
+  }));
+}
+
+function normalizeRuntimeInteractions(value) {
+  return (Array.isArray(value) ? value : []).slice(0, 32).map((item) => ({
+    label: bounded(item && item.label, 60),
+    status: bounded(item && item.status, 12),
+    critical: !(item && item.critical === false),
+    detail: bounded(item && item.detail, MAX_MESSAGE_CHARS),
+  }));
+}
+
 function boundedDetail(error) {
   if (!error) return 'UNKNOWN';
   const code = error.code && /^[A-Z0-9_]+$/.test(String(error.code)) ? String(error.code) : 'ERROR';
@@ -518,6 +552,32 @@ function repairFieldsOf(evidence) {
     ? repair.status
     : 'not_available';
   return { repairs, repairStatus: status };
+}
+
+function restorePreviewIdentity(state, projectId, runId, resolved) {
+  const file = path.join(resolved.attemptDir, 'preview-identity.json');
+  if (!fs.existsSync(file)) return { ok: true };
+  const read = readJsonBounded(file, 4096);
+  const identity = read.ok && isPlainObject(read.value) ? read.value : null;
+  if (!identity
+    || identity.runId !== runId
+    || identity.attempt !== resolved.attempt
+    || identity.candidateId !== resolved.meta.candidate.id
+    || typeof identity.requestId !== 'string'
+    || identity.requestId.length === 0
+    || identity.requestId.length > 120
+    || !Number.isSafeInteger(identity.revision)
+    || identity.revision < 0) {
+    return fail(CODES.WORKSPACE_INVALID, '候选预览身份记录不可用或与当前候选不一致');
+  }
+  state.latestCandidate.set(projectId, {
+    runId: identity.runId,
+    requestId: identity.requestId,
+    revision: identity.revision,
+    attempt: identity.attempt,
+    candidateId: identity.candidateId,
+  });
+  return { ok: true };
 }
 
 // ---------------------------------------------------------------------------
@@ -1231,6 +1291,8 @@ function createFrontendReconstructIpc(options) {
     if (!bounds.ok) return bounds;
     const staticGates = staticGateOf(evidence);
     const repair = repairFieldsOf(evidence);
+    const identityRestored = restorePreviewIdentity(state, checked.projectId, checked.runId, resolved);
+    if (identityRestored.ok !== true) return identityRestored;
     const runtimeRecord = latestRuntimeEvidence(resolved.attemptDir);
     let runtime = null;
     if (runtimeRecord && isPlainObject(runtimeRecord.evidence)) {
@@ -1250,15 +1312,9 @@ function createFrontendReconstructIpc(options) {
         summary: sameCandidate
           ? bounded(recorded.summary, MAX_MESSAGE_CHARS)
           : '运行时证据不属于当前候选，不能恢复为 PASS；需要重新验证。',
-        screenshots: (Array.isArray(recorded.screenshots) ? recorded.screenshots : [])
-          .slice(0, MAX_SCREENSHOTS)
-          .map((shot) => ({
-            name: bounded(shot && shot.name, 120),
-            bytes: Number.isFinite(shot && shot.bytes) ? shot.bytes : 0,
-          }))
-          .filter((shot) => shot.name),
-        pages: [],
-        interactions: [],
+        screenshots: normalizeScreenshots(recorded.screenshots),
+        pages: normalizeRuntimePages(recorded.pages),
+        interactions: normalizeRuntimeInteractions(recorded.interactions),
         at: bounded(recorded.generatedAt, 40) || null,
       };
     }
@@ -1342,13 +1398,7 @@ function createFrontendReconstructIpc(options) {
         return fail(CODES.CANCELLED, '微信验证已取消');
       }
       const artifacts = isPlainObject(result.artifacts) ? result.artifacts : {};
-      const screenshots = (Array.isArray(artifacts.screenshots) ? artifacts.screenshots : [])
-        .slice(0, MAX_SCREENSHOTS)
-        .map((shot) => ({
-          name: bounded(shot && shot.name, 120),
-          bytes: Number.isFinite(shot && shot.bytes) ? shot.bytes : 0,
-        }))
-        .filter((shot) => shot.name);
+      const screenshots = normalizeScreenshots(artifacts.screenshots);
       emitProgress(state, session, 'done', resolved.attempt);
       return ok({
         status,
@@ -1358,17 +1408,8 @@ function createFrontendReconstructIpc(options) {
           : '微信验证没有拿到 PASS',
         summary: bounded(result.summary, MAX_MESSAGE_CHARS),
         screenshots,
-        pages: (Array.isArray(result.pages) ? result.pages : []).slice(0, 24).map((page) => ({
-          route: bounded(page && page.route, 80),
-          label: bounded(page && page.label, 40),
-          status: bounded(page && page.status, 12),
-        })),
-        interactions: (Array.isArray(result.interactions) ? result.interactions : []).slice(0, 32).map((item) => ({
-          label: bounded(item && item.label, 60),
-          status: bounded(item && item.status, 12),
-          critical: !(item && item.critical === false),
-          detail: bounded(item && item.detail, MAX_MESSAGE_CHARS),
-        })),
+        pages: normalizeRuntimePages(result.pages),
+        interactions: normalizeRuntimeInteractions(result.interactions),
       });
     } finally {
       releaseSlot(state, session);

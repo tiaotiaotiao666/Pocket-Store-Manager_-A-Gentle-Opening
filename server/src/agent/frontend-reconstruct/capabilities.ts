@@ -8,8 +8,8 @@
  * 设计要点：
  * - `loadFrontendFacts()` 对快照做一次 fail-closed 校验并缓存；快照非法一律
  *   `FRONTEND_FACTS_INVALID`（500），绝不降级成“空能力目录”继续生成；
- * - `completeRequirementMustKeep()` 从 Base 目标页补全“页面 + 关键动作”，
- *   避免模型因为截图没画按钮就静默删掉 Base 既有功能；
+ * - `completeRequirementMustKeep()` 从 Base 目标页补全“页面 + 核心动作”，
+ *   避免核心点餐流程被删掉，同时允许按参考图取舍可选入口；
  * - `buildCapabilityCoverage()` 是覆盖结论的唯一来源：模型只能提出需求，
  *   不能把 missing 写成 covered。
  */
@@ -92,29 +92,43 @@ export function getFrontendKeyActions(facts: FrontendFacts, pageId: FrontendTarg
   return [...declared];
 }
 
+export function getFrontendRequiredActions(facts: FrontendFacts, pageId: FrontendTargetPageId): string[] {
+  const snapshot = FRONTEND_CAPABILITIES_SNAPSHOT as unknown as { requiredActions?: Record<string, string[]> };
+  const declared = snapshot.requiredActions?.[pageId];
+  if (!Array.isArray(declared) || declared.length === 0) throw frontendError('FRONTEND_FACTS_INVALID');
+  for (const action of declared) {
+    if (!facts.actions.includes(action)) throw frontendError('FRONTEND_FACTS_INVALID');
+  }
+  return [...declared];
+}
+
 /**
  * 模型可见的最小能力投影：请求页相关的插槽/动作/数据路径 + 页面级组件白名单，
  * 组件只暴露仓库真源里声明的 props/events。绝不返回源码、文件路径或注册表内容。
  */
 export interface FrontendPageBlueprintSection {
   order: number;
+  baseRef: string;
   role: string;
   required: boolean;
   component?: string;
   slot?: string;
   action?: string;
   hint: string;
+  condition?: string;
 }
 
 export interface FrontendPageBlueprint {
   archetype: string;
   sections: FrontendPageBlueprintSection[];
   visualRules: string[];
+  defaultTheme: Record<string, string>;
 }
 
 export interface FrontendCapabilityProjection {
   pageIds: string[];
   keyActions: Array<{ pageId: string; action: string }>;
+  requiredActions: Array<{ pageId: string; action: string }>;
   components: Record<string, { props: string[]; events: string[] }>;
   pageFacts: Record<string, { components: string[]; slots: string[]; dataPaths: string[] }>;
   slots: string[];
@@ -125,69 +139,37 @@ export interface FrontendCapabilityProjection {
   pageBlueprints: Record<string, FrontendPageBlueprint>;
 }
 
-/**
- * Base 页面蓝图：只描述“视觉主体/分区顺序/可用的真实能力”，不新增组件或动作。
- * 具体节点仍由模型在 DSL 内组合，服务端只负责把不存在的引用过滤掉，避免蓝图漂移。
- */
-const PAGE_BLUEPRINTS: Record<FrontendTargetPageId, Omit<FrontendPageBlueprint, 'sections'> & {
-  sections: Array<Omit<FrontendPageBlueprintSection, 'order'>>;
-}> = {
-  home: {
-    archetype: '门店身份 → 主视觉 → 履约方式 → 开始点餐 → 次级入口',
-    visualRules: [
-      '门店头与主视觉是首屏视觉主体，不要先铺一整屏文字',
-      '「开始点餐」是最高优先级 CTA，用 lg 字号、主色或强调色和明显圆角',
-      '次级入口用 sm/md 字号，放在卡片或低对比容器里，不要与主 CTA 同级',
-    ],
-    sections: [
-      { role: 'identity', required: true, component: 'store-header', hint: '门店名/营业时间，建立第一眼识别' },
-      { role: 'hero', required: false, slot: 'home-hero', hint: '参考图的主视觉/海报位' },
-      { role: 'fulfillment', required: true, component: 'fulfillment-switch', hint: '堂食/自取切换' },
-      { role: 'primary-cta', required: true, action: 'home.goMenu', hint: '开始点餐，首屏最强按钮' },
-      { role: 'orders', required: false, component: 'order-card', hint: '进行中订单卡片' },
-      { role: 'secondary-cta', required: true, action: 'home.goOrders', hint: '全部订单，次级入口' },
-      { role: 'secondary-cta', required: true, action: 'home.goMine', hint: '我的，次级入口' },
-      { role: 'secondary-cta', required: true, action: 'home.goMerchant', hint: '店主订单台，次级入口' },
-      { role: 'secondary-cta', required: true, action: 'home.onPickTable', hint: '选择桌号，次级入口' },
-    ],
-  },
-  menu: {
-    archetype: '门店身份 → 分类导航 → 菜单主视觉 → 商品列表 → 购物车/结算',
-    visualRules: [
-      '分类导航与商品列表要在同一屏形成清晰层级，不要把商品压成纯文字行',
-      '商品卡片用 shadow/radius 形成可点区域，价格与加购是视觉重点',
-      '购物车结算条固定在列表之后，金额与数量必须可读',
-    ],
-    sections: [
-      { role: 'identity', required: false, component: 'store-header', hint: '门店身份，保持与首页一致' },
-      { role: 'category-nav', required: true, component: 'category-nav', hint: '分类切换，横向或侧栏' },
-      { role: 'hero', required: false, slot: 'menu-hero', hint: '菜单页主视觉/活动位' },
-      { role: 'product-list', required: true, component: 'product-card', hint: '商品卡片/列表主体' },
-      { role: 'cart', required: true, component: 'cart-bar', hint: '购物车汇总与结算入口' },
-      { role: 'checkout', required: true, action: 'menu.onCheckout', hint: '结算动作，必须保留' },
-      { role: 'cart-expand', required: false, action: 'menu.onExpandCart', hint: '展开购物车面板' },
-    ],
-  },
-};
-
 function buildPageBlueprint(
   facts: FrontendFacts,
   pageFacts: FrontendPageFactsMap,
   pageId: FrontendTargetPageId,
 ): FrontendPageBlueprint {
   const entry = pageFacts[pageId];
-  const source = PAGE_BLUEPRINTS[pageId];
-  const keyActions = getFrontendKeyActions(facts, pageId);
-  const sections: FrontendPageBlueprintSection[] = [];
-  for (const section of source.sections) {
-    if (section.component !== undefined) {
-      if (!entry.components.includes(section.component) || facts.components[section.component] === undefined) continue;
-    }
-    if (section.slot !== undefined && !entry.slots.includes(section.slot)) continue;
-    if (section.action !== undefined && !keyActions.includes(section.action)) continue;
-    sections.push({ ...section, order: sections.length + 1 });
+  const snapshot = FRONTEND_CAPABILITIES_SNAPSHOT as unknown as {
+    pageBlueprints?: Record<string, FrontendPageBlueprint>;
+  };
+  const source = snapshot.pageBlueprints?.[pageId];
+  if (!source || !Array.isArray(source.sections) || source.sections.length === 0) {
+    throw frontendError('FRONTEND_FACTS_INVALID');
   }
-  return { archetype: source.archetype, sections, visualRules: [...source.visualRules] };
+  const keyActions = getFrontendKeyActions(facts, pageId);
+  for (const section of source.sections) {
+    if (!section.baseRef || !section.hint || !Number.isInteger(section.order)) throw frontendError('FRONTEND_FACTS_INVALID');
+    if (section.component !== undefined
+      && (!entry.components.includes(section.component) || facts.components[section.component] === undefined)) {
+      throw frontendError('FRONTEND_FACTS_INVALID');
+    }
+    if (section.slot !== undefined && !entry.slots.includes(section.slot)) throw frontendError('FRONTEND_FACTS_INVALID');
+    if (section.action !== undefined && !keyActions.includes(section.action)) throw frontendError('FRONTEND_FACTS_INVALID');
+  }
+  return {
+    archetype: source.archetype,
+    sections: source.sections
+      .filter((section) => section.role !== 'action' || section.required)
+      .map((section) => ({ ...section })),
+    visualRules: [...source.visualRules],
+    defaultTheme: { ...source.defaultTheme },
+  };
 }
 
 export function projectFrontendCapabilities(
@@ -227,9 +209,13 @@ export function projectFrontendCapabilities(
   const dataPaths = facts.dataPaths.filter((dataPath) => pageIds.some((pageId) => pageFacts[pageId].dataPaths.includes(dataPath)));
 
   const keyActions: Array<{ pageId: string; action: string }> = [];
+  const requiredActions: Array<{ pageId: string; action: string }> = [];
   for (const pageId of pageIds) {
     for (const action of getFrontendKeyActions(facts, pageId)) {
       keyActions.push({ pageId, action });
+    }
+    for (const action of getFrontendRequiredActions(facts, pageId)) {
+      requiredActions.push({ pageId, action });
     }
   }
 
@@ -241,6 +227,7 @@ export function projectFrontendCapabilities(
   return {
     pageIds,
     keyActions,
+    requiredActions,
     components,
     pageFacts: pageFactsProjection,
     slots,
@@ -268,7 +255,7 @@ export function completeRequirementMustKeep(
   for (const pageId of targetPages) {
     const refs = [
       `page:${pageId}`,
-      ...getFrontendKeyActions(facts, pageId).map((action) => `action:${action}`),
+      ...getFrontendRequiredActions(facts, pageId).map((action) => `action:${action}`),
     ];
     for (const ref of refs) {
       if (existing.has(ref)) continue;

@@ -41,6 +41,19 @@
   重放静态门禁、读取最新 dry-run/运行时证据并返回脱敏摘要，不写 run/attempt，不触发构建/验证。
 - 恢复是 fail closed：在途状态转成明确的 interrupted/partial/failed，不自动续跑；候选缺失或身份漂移
   只清候选并保留识别结果/草稿；运行时证据不属于当前候选时降级为 `BLOCKED`，绝不沿用旧 PASS。
+- 重开后若项目阶段被保存为 `home`，但存在未采用的 `frontend-reconstruct-session.v1`，恢复到
+  `frontend-reconstruct` 阶段；同时恢复 `frontendScope.current`，保证恢复后的候选仍能执行采用/验证动作。
+
+## 视觉表达与微信兼容（2026-12-05）
+
+- renderer 支持受控 `display=grid|stack`、静态 `text.text`、卡片按钮 `description`、
+  `sourceRegionIds`/`baseRefs` 和纯色/渐变/rpx 档位；所有值仍由白名单与上限约束。
+- `stack` 的直接子节点统一放进 `.fp-cand__box-*__content` 纵向内容层，再由内容层与容器背景叠层；
+  不再生成 `.fp-cand__box-* > *` 通用子选择器。该选择器会导致微信运行时不加载页面（页面 4/4、交互
+  18/18 只有替换掉它后才 PASS）。
+- 微信验证中“分类切换”若后端菜单只有 1 个分类，属于数据前提缺失：如实 `NOT_RUN` 并降为参考项；
+  其他分类切换失败仍按关键项处理。
+- 可观察项对照读取同名 class 的全部规则并使用 renderer 同一份样式映射，避免只读第一条规则造成误报。
 
 ## 用法（P4 接线前的直接入口）
 

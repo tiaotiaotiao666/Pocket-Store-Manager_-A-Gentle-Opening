@@ -3,6 +3,7 @@ import {
   FRONTEND_DRAFT_NODE_TYPES, FRONTEND_LAYOUT_KINDS, FRONTEND_LIMITS as L, FRONTEND_REGION_TYPES,
   FRONTEND_TARGET_PAGES, FRONTEND_THEME_TOKEN_KEYS, FRONTEND_SIZE_KEYS, FRONTEND_SIZE_STEPS,
   FRONTEND_PACK_DRAFT_SCHEMA_VERSION, REGION_ID_PATTERN, HEX_COLOR_PATTERN,
+
 } from './contract.generated';
 
 // Shapes sent on the wire. Cross-field, page ownership, total-node and capability
@@ -40,12 +41,15 @@ export const requirementParameters = obj({
   degradations: arr(obj({ regionId: id(), ...note(), severity: choice(['info','warn']) }, ['label','reason','severity']), L.maxDegradations),
 });
 
+
 const draftNode = (depth: number): JsonSchema => obj({
   type: choice(FRONTEND_DRAFT_NODE_TYPES), componentId: text(64), slotId: text(64),
   props: { type: 'object', additionalProperties: obj({ kind: choice(['literal','data']), value: {type:['string','boolean','number','null']}, dataPath: text(120) }, ['kind']) },
   events: { type: 'object', additionalProperties: text(64) }, style: { type: 'object' },
   children: depth >= 1 ? arr({ type: 'object', description: 'Same five node variants; validated recursively.' }, L.maxContainerChildren) : arr(draftNode(depth + 1), L.maxContainerChildren),
-  textToken: text(120), label: text(L.maxButtonLabelChars), action: text(64),
+  textToken: text(120), text: text(L.maxDraftStringChars), label: text(L.maxButtonLabelChars),
+  description: text(L.maxButtonDescriptionChars), action: text(64),
+  sourceRegionIds: arr(id(), L.maxVisualRefs, 1), baseRefs: arr(text(120), L.maxVisualRefs, 1),
 }, ['type']);
 export const draftParameters = obj({
   schemaVersion: {type:'string', const: FRONTEND_PACK_DRAFT_SCHEMA_VERSION}, displayName: { type: 'string', description: `1–${L.maxDisplayNameChars} 字符，由草稿门禁定位可修复的错误。` },

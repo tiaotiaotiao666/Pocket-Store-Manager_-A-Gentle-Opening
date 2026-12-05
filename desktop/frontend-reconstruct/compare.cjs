@@ -27,7 +27,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { toWxmlDataExpression, THEME_CSS_VARS } = require('./render.cjs');
+const {
+  toWxmlDataExpression,
+  THEME_CSS_VARS,
+  containerDeclarations,
+  textDeclarations,
+  stackItemClass,
+} = require('./render.cjs');
 
 const CHECK = Object.freeze({
   PASS: 'pass',
@@ -45,6 +51,8 @@ const CODES = Object.freeze({
   ACTION_MISSING: 'OBS_ACTION_MISSING',
   SLOT_ANCHOR_MISSING: 'SLOT_ANCHOR_MISSING',
   THEME_VAR_MISSING: 'OBS_THEME_VAR_MISSING',
+  STYLE_MISSING: 'OBS_STYLE_MISSING',
+  CONTENT_MISSING: 'OBS_CONTENT_MISSING',
   BLANK_PAGE: 'OBS_BLANK_PAGE',
   DENSITY_NOT_MEASURED: 'OBS_DENSITY_NOT_MEASURED',
   OVERFLOW_NOT_MEASURED: 'OBS_OVERFLOW_NOT_MEASURED',
@@ -87,40 +95,47 @@ function check(id, status, message, extra) {
   };
 }
 
-/** 递归摊平 Draft 节点（container 内的子节点沿用父路径 + `.children[k]`）。 */
 function flattenNodes(pages) {
   const out = [];
   pages.forEach((page, pageIndex) => {
     const pagePath = '$.pages[' + pageIndex + ']';
-    const walk = (nodes, basePath) => {
+    const walk = (nodes, basePath, parentRenderPath) => {
       (Array.isArray(nodes) ? nodes : []).forEach((node, index) => {
-        const nodePath = basePath + '.nodes[' + index + ']';
-        out.push({ pageIndex, pageId: page.pageId, node, path: nodePath });
+        const nodePath = basePath + '[' + index + ']';
+        const renderPath = parentRenderPath.concat(String(index)).join('-');
+        out.push({ pageIndex, pageId: page.pageId, node, path: nodePath, renderPath });
         if (node && node.type === 'container' && Array.isArray(node.children)) {
-          walk(node.children, nodePath);
+          walk(node.children, nodePath + '.children', parentRenderPath.concat(String(index)));
         }
       });
     };
-    walk(page.nodes, pagePath);
+    walk(page.nodes, pagePath + '.nodes', []);
   });
   return out;
 }
 
-/** 单节点在 WXML 里的“可观察签名”（用真实渲染结果里的稳定片段，不依赖 class 名）。 */
 function nodeSignature(entry) {
-  const { node, pageId, path: nodePath } = entry;
+  const { node, pageId, path: nodePath, renderPath } = entry;
   if (!node || typeof node !== 'object') return null;
   try {
     if (node.type === 'component') return { kind: CODES.COMPONENT_MISSING, value: '<' + node.componentId + ' ' };
     if (node.type === 'slot') return { kind: CODES.SLOT_ANCHOR_MISSING, value: '@slot:' + node.slotId };
+    if (node.type === 'container') {
+      return { kind: CODES.SECTION_MISSING, value: '<view class="fp-cand__box-' + renderPath + '">' };
+    }
     if (node.type === 'button') {
       const handler = String(node.action || '').split('.')[1] || '';
+      const open = 'data-action="' + escapeWxml(node.action) + '" bind:tap="' + escapeWxml(handler) + '">';
+      const isCard = node.style && node.style.variant === 'card';
       return {
         kind: CODES.ACTION_MISSING,
-        value: 'bind:tap="' + escapeWxml(handler) + '">' + escapeWxml(node.label) + '</button>',
+        value: open + (isCard ? '' : escapeWxml(node.label) + '</button>'),
       };
     }
     if (node.type === 'text') {
+      if (node.textToken === undefined) {
+        return { kind: CODES.CONTENT_MISSING, value: '>' + escapeWxml(node.text) + '</text>' };
+      }
       const expression = toWxmlDataExpression(node.textToken, pageId, nodePath + '.textToken');
       return { kind: CODES.SECTION_MISSING, value: '>{{' + escapeWxml(expression) + '}}</text>' };
     }
@@ -128,6 +143,50 @@ function nodeSignature(entry) {
     return { kind: CODES.SECTION_MISSING, value: '', error: truncate(error.message, MAX_CHECK_DETAIL) };
   }
   return null;
+}
+
+function nodeContentSignatures(entry) {
+  const { node, renderPath } = entry;
+  if (!node || node.type !== 'button' || !node.style || node.style.variant !== 'card') return [];
+  const className = 'fp-cand__button-' + renderPath;
+  const values = ['<text class="' + className + '__label">' + escapeWxml(node.label) + '</text>'];
+  if (node.description !== undefined) {
+    values.push('<text class="' + className + '__description">' + escapeWxml(node.description) + '</text>');
+  }
+  return values;
+}
+
+function visualExpectation(entry) {
+  const { node, renderPath } = entry;
+  if (!node || !['container', 'text', 'button'].includes(node.type)) return null;
+  if (node.type !== 'container' && !node.style) return null;
+  const classPrefix = node.type === 'container'
+    ? '.fp-cand__box-'
+    : node.type === 'text'
+      ? '.fp-cand__text-'
+      : '.fp-cand__button-';
+  return {
+    selector: classPrefix + renderPath,
+    declarations: node.type === 'container'
+      ? containerDeclarations(node.style)
+      : textDeclarations(node.style),
+  };
+}
+
+function cssRuleBody(wxss, selector) {
+  if (typeof wxss !== 'string') return null;
+  const bodies = [];
+  let cursor = 0;
+  while (cursor < wxss.length) {
+    const start = wxss.indexOf(selector + ' {\n', cursor);
+    if (start < 0) break;
+    const bodyStart = start + selector.length + 3;
+    const end = wxss.indexOf('\n}', bodyStart);
+    if (end < 0) break;
+    bodies.push(wxss.slice(bodyStart, end));
+    cursor = end + 2;
+  }
+  return bodies.length > 0 ? bodies.join('\n') : null;
 }
 
 function themeTokensOf(entry) {
@@ -285,6 +344,73 @@ function compareObservable(options) {
       });
     } else {
       checks.push(check('sections:' + pageId, CHECK.PASS, entries.length + ' 个节点按 Draft 顺序渲染', { path: pagePath }));
+    }
+
+    const contentFailures = [];
+    const styleFailures = [];
+    let visualExpectationCount = 0;
+    for (const entry of entries) {
+      for (const value of nodeContentSignatures(entry)) {
+        if (!wxml.includes(value)) contentFailures.push(entry);
+      }
+      if (entry.node && entry.node.type === 'button' && entry.node.style && entry.node.style.variant === 'card') {
+        const handler = String(entry.node.action || '').split('.')[1] || '';
+        const classPrefix = '<button class="fp-cand__button fp-cand__button--card fp-cand-action-'
+          + handler + ' fp-cand__button-' + entry.renderPath + '"';
+        if (!wxml.includes(classPrefix)) contentFailures.push(entry);
+      }
+      const expectation = visualExpectation(entry);
+      if (!expectation) continue;
+      visualExpectationCount += 1;
+      const body = cssRuleBody(wxss, expectation.selector);
+      const missingDeclarations = body === null
+        ? expectation.declarations
+        : expectation.declarations.filter(([property, value]) => !body.includes(property + ': ' + value + ';'));
+      if (body === null || missingDeclarations.length > 0) {
+        styleFailures.push({ entry, expectation, missingDeclarations });
+      }
+      if (entry.node.type === 'container' && entry.node.style && entry.node.style.display === 'stack') {
+        const stacked = cssRuleBody(wxss, expectation.selector + '__content');
+        if (stacked === null || !stacked.includes('grid-area: 1 / 1;') || !stacked.includes('flex-direction: column;')) {
+          styleFailures.push({ entry, expectation, missingDeclarations: [['grid-area', '1 / 1']] });
+        }
+      }
+    }
+    if (contentFailures.length > 0) {
+      const entry = contentFailures[0];
+      checks.push(check('content:' + pageId, CHECK.FAIL, '卡片标题、说明或按钮变体未落到产物', {
+        code: CODES.CONTENT_MISSING,
+        path: entry.path,
+        file: 'pages/' + pageId + '/index.wxml',
+      }));
+      issues.push({
+        code: CODES.CONTENT_MISSING,
+        path: entry.path,
+        field: null,
+        file: 'pages/' + pageId + '/index.wxml',
+        message: '卡片标题、说明或按钮变体未落到产物',
+        severity: 'error',
+        source: 'observable',
+      });
+    }
+    if (styleFailures.length > 0) {
+      const failure = styleFailures[0];
+      checks.push(check('visual-style:' + pageId, CHECK.FAIL, '节点样式未落到对应 WXSS 规则', {
+        code: CODES.STYLE_MISSING,
+        path: failure.entry.path + '.style',
+        file: 'pages/' + pageId + '/index.wxss',
+      }));
+      issues.push({
+        code: CODES.STYLE_MISSING,
+        path: failure.entry.path + '.style',
+        field: 'style',
+        file: 'pages/' + pageId + '/index.wxss',
+        message: '节点样式未落到对应 WXSS 规则',
+        severity: 'error',
+        source: 'observable',
+      });
+    } else if (visualExpectationCount > 0) {
+      checks.push(check('visual-style:' + pageId, CHECK.PASS, visualExpectationCount + ' 个节点的确定性样式已落到对应 WXSS 规则', { path: pagePath }));
     }
 
     // 空白页：有节点但一个签名都没渲染出来。

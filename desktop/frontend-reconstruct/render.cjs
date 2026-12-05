@@ -152,16 +152,23 @@ function cssRule(selector, declarations) {
 }
 
 function containerDeclarations(style) {
+  const displayMode = style && style.display ? style.display : 'flex';
+  const display = displayMode === 'stack' ? 'grid' : displayMode;
   const declarations = [
-    ['display', 'flex'],
+    ['display', display],
     ['flex-direction', style && style.direction ? style.direction : 'column'],
     ['box-sizing', 'border-box'],
   ];
-  declarations.push(['gap', (style && style.gap ? SPACE_SCALE[style.gap] : SPACE_SCALE.md) + 'rpx']);
+  if (display === 'grid') {
+    declarations.push(['grid-template-columns', 'repeat(' + (style.columns || 2) + ', minmax(0, 1fr))']);
+  }
+  declarations.push(['gap', (style && style.gapRpx !== undefined ? style.gapRpx : (style && style.gap ? SPACE_SCALE[style.gap] : SPACE_SCALE.md)) + 'rpx']);
   if (style && style.align) declarations.push(['align-items', ALIGN_VALUES[style.align]]);
   if (style && style.justify) declarations.push(['justify-content', JUSTIFY_VALUES[style.justify]]);
-  if (style && style.padding !== undefined) declarations.push(['padding', SPACE_SCALE[style.padding] + 'rpx']);
-  if (style && style.radius !== undefined) declarations.push(['border-radius', RADIUS_SCALE[style.radius] + 'rpx']);
+  if (style && style.paddingRpx !== undefined) declarations.push(['padding', style.paddingRpx + 'rpx']);
+  else if (style && style.padding !== undefined) declarations.push(['padding', SPACE_SCALE[style.padding] + 'rpx']);
+  if (style && style.radiusRpx !== undefined) declarations.push(['border-radius', style.radiusRpx + 'rpx']);
+  else if (style && style.radius !== undefined) declarations.push(['border-radius', RADIUS_SCALE[style.radius] + 'rpx']);
   if (style && style.width !== undefined) {
     if (style.width === 'auto') declarations.push(['width', 'auto']);
     else if (style.width === 'full') declarations.push(['width', '100%']);
@@ -169,14 +176,19 @@ function containerDeclarations(style) {
   }
   if (style && style.minHeight !== undefined) declarations.push(['min-height', style.minHeight + 'rpx']);
   if (style && style.backgroundColorToken) declarations.push(['background', tokenVar(style.backgroundColorToken)]);
+  else if (style && style.backgroundColor) declarations.push(['background', style.backgroundColor]);
+  if (style && style.gradientFrom && style.gradientTo) {
+    declarations.push(['background', 'linear-gradient(' + (style.gradientDirection ?? 180) + 'deg, ' + style.gradientFrom + ', ' + style.gradientTo + ')']);
+  }
   if (style && style.shadow && style.shadow !== 'none') declarations.push(['box-shadow', SHADOW_CSS[style.shadow]]);
   if (style && style.borderWidth !== undefined) {
     if (style.borderWidth !== 'none') {
-      const color = style.borderColorToken ? tokenVar(style.borderColorToken) : 'var(--color-border, #E6DED2)';
+      const color = style.borderColor
+        || (style.borderColorToken ? tokenVar(style.borderColorToken) : 'var(--color-border, #E6DED2)');
       declarations.push(['border', BORDER_WIDTH_CSS[style.borderWidth] + ' solid ' + color]);
     }
-  } else if (style && style.borderColorToken) {
-    declarations.push(['border', '1rpx solid ' + tokenVar(style.borderColorToken)]);
+  } else if (style && (style.borderColorToken || style.borderColor)) {
+    declarations.push(['border', '1rpx solid ' + (style.borderColor || tokenVar(style.borderColorToken))]);
   }
   if (style && style.wrap) declarations.push(['flex-wrap', style.wrap === 'wrap' ? 'wrap' : 'nowrap']);
   if (style && style.alignSelf && style.alignSelf !== 'auto') {
@@ -194,6 +206,11 @@ function textDeclarations(style, base) {
   if (style && style.align) declarations.push(['text-align', TEXT_ALIGN_CSS[style.align]]);
   if (style && style.lineHeight) declarations.push(['line-height', LINE_HEIGHT_CSS[style.lineHeight]]);
   if (style && style.letterSpacing) declarations.push(['letter-spacing', LETTER_SPACING_CSS[style.letterSpacing]]);
+  if (style && style.fontSizeRpx !== undefined) declarations.push(['font-size', style.fontSizeRpx + 'rpx']);
+  if (style && style.color) declarations.push(['color', style.color]);
+  if (style && style.backgroundColor) declarations.push(['background', style.backgroundColor]);
+  if (style && style.minHeight !== undefined) declarations.push(['min-height', style.minHeight + 'rpx']);
+  if (style && style.fullWidth === true) declarations.push(['width', '100%']);
   return declarations;
 }
 
@@ -247,6 +264,15 @@ function actionHandler(action) {
   return action.split('.')[1];
 }
 
+function stackItemClass(node, nodePath) {
+  if (node.type === 'component') return 'fp-cand__component-' + nodePath;
+  if (node.type === 'container') return 'fp-cand__box-' + nodePath;
+  if (node.type === 'text') return 'fp-cand__text-' + nodePath;
+  if (node.type === 'button') return 'fp-cand__button-' + nodePath;
+  if (node.type === 'slot') return 'fp-cand__slot-' + nodePath;
+  return '';
+}
+
 /** 还原节点的 DSL path（用于错误定位）：`$.pages[i].nodes[j].children[k]...`。 */
 function nodeDslPath(context) {
   const [first, ...rest] = context.path;
@@ -294,47 +320,112 @@ function renderNode(node, context) {
       throw new RenderError('RENDER_SLOT_UNSUPPORTED', '$.slotId', '不支持的插槽：' + node.slotId);
     }
     slots.push(node.slotId);
-    lines.push(indent + '<!-- @slot:' + node.slotId + ' -->');
-    lines.push(indent + '<!-- @slot-fallback:' + node.slotId + ' -->');
-    lines.push(indent + '<!-- @slot-fallback:' + node.slotId + ':end -->');
-    lines.push(indent + '<!-- @slot:' + node.slotId + ':end -->');
+    const wrapped = context.stackItem === true;
+    const slotIndent = wrapped ? indent + '  ' : indent;
+    if (wrapped) lines.push(indent + '<view class="fp-cand__slot-' + nodePath + '">');
+    lines.push(slotIndent + '<!-- @slot:' + node.slotId + ' -->');
+    lines.push(slotIndent + '<!-- @slot-fallback:' + node.slotId + ' -->');
+    lines.push(slotIndent + '<!-- @slot-fallback:' + node.slotId + ':end -->');
+    lines.push(slotIndent + '<!-- @slot:' + node.slotId + ':end -->');
+    if (wrapped) lines.push(indent + '</view>');
     return;
   }
 
   if (node.type === 'container') {
     const className = 'fp-cand__box-' + nodePath;
+    const stacked = node.style && node.style.display === 'stack';
+    const contentClass = className + '__content';
     lines.push(indent + '<view class="' + className + '">');
+    if (stacked) lines.push(indent + '  <view class="' + contentClass + '">');
     for (let index = 0; index < node.children.length; index += 1) {
       renderNode(node.children[index], {
         ...context,
-        depth: depth + 1,
+        depth: depth + (stacked ? 2 : 1),
         path: path.concat(String(index)),
+        stackItem: false,
       });
     }
+    if (stacked) lines.push(indent + '  </view>');
     lines.push(indent + '</view>');
     wxss.push(cssRule('.' + className, containerDeclarations(node.style)));
+    if (stacked) {
+      const gap = node.style && node.style.gapRpx !== undefined
+        ? node.style.gapRpx
+        : SPACE_SCALE[node.style && node.style.gap ? node.style.gap : 'md'];
+      wxss.push(cssRule('.' + contentClass, [
+        ['grid-area', '1 / 1'],
+        ['display', 'flex'],
+        ['flex-direction', 'column'],
+        ['box-sizing', 'border-box'],
+        ['gap', gap + 'rpx'],
+        ['width', '100%'],
+      ]));
+    }
     return;
   }
 
   if (node.type === 'text') {
     const className = 'fp-cand__text-' + nodePath;
-    const expression = toWxmlDataExpression(
-      node.textToken,
-      pageId,
-      nodeDslPath(context) + '.textToken',
-    );
-    lines.push(indent + '<text class="' + className + '">{{' + expression + '}}</text>');
+    const content = node.textToken !== undefined
+      ? '{{' + toWxmlDataExpression(node.textToken, pageId, nodeDslPath(context) + '.textToken') + '}}'
+      : escapeWxmlAttribute(node.text);
+    lines.push(indent + '<text class="' + className + '">' + content + '</text>');
     if (node.style) wxss.push(cssRule('.' + className, textDeclarations(node.style)));
     return;
   }
 
   if (node.type === 'button') {
     const className = 'fp-cand__button-' + nodePath;
+    const variant = node.style && node.style.variant ? node.style.variant : 'solid';
+    const isCard = variant === 'card';
+    const base = [];
+    if (isCard) {
+      base.push(
+        ['flex-direction', 'column'],
+        ['align-items', 'flex-start'],
+        ['justify-content', 'center'],
+        ['min-height', '128rpx'],
+        ['padding', '24rpx'],
+        ['border-radius', '16rpx'],
+        ['background', '#FFFFFF'],
+        ['color', 'var(--store-text-color)'],
+        ['border', '1rpx solid var(--color-border, #E6DED2)'],
+        ['text-align', 'left'],
+      );
+    } else if (variant === 'outline' || variant === 'ghost') {
+      base.push(['background', 'transparent'], ['color', 'var(--store-primary-color)']);
+      if (variant === 'outline') base.push(['border', '1rpx solid var(--store-primary-color)']);
+    }
+    const actionClass = 'fp-cand-action-' + actionHandler(node.action);
+    const content = isCard
+      ? '<text class="' + className + '__label">' + escapeWxmlAttribute(node.label) + '</text>'
+        + (node.description !== undefined
+          ? '<text class="' + className + '__description">' + escapeWxmlAttribute(node.description) + '</text>'
+          : '')
+      : escapeWxmlAttribute(node.label);
     lines.push(
-      indent + '<button class="fp-cand__button ' + className + '" bind:tap="' + actionHandler(node.action) + '">'
-      + escapeWxmlAttribute(node.label) + '</button>',
+      indent + '<button class="fp-cand__button fp-cand__button--' + variant + ' ' + actionClass + ' ' + className
+      + '" data-action="' + escapeWxmlAttribute(node.action) + '" bind:tap="' + actionHandler(node.action) + '">'
+      + content + '</button>',
     );
-    if (node.style) wxss.push(cssRule('.' + className, textDeclarations(node.style)));
+    const declarations = textDeclarations(node.style, base);
+    if (declarations.length > 0) wxss.push(cssRule('.' + className, declarations));
+    if (isCard) {
+      wxss.push(cssRule('.' + className + '::after', [['border', '0']]));
+      wxss.push(cssRule('.' + className + '__label', [
+        ['font-size', 'inherit'],
+        ['font-weight', 'inherit'],
+        ['line-height', '1.4'],
+      ]));
+      wxss.push(cssRule('.' + className + '__description', [
+        ['display', 'block'],
+        ['margin-top', '8rpx'],
+        ['color', 'var(--color-muted, #8A8178)'],
+        ['font-size', '22rpx'],
+        ['font-weight', '400'],
+        ['line-height', '1.4'],
+      ]));
+    }
     return;
   }
 
@@ -614,5 +705,8 @@ module.exports = {
   draftDigest,
   treeDigestOfFiles,
   toWxmlDataExpression,
+  containerDeclarations,
+  textDeclarations,
+  stackItemClass,
   renderFrontendPack,
 };

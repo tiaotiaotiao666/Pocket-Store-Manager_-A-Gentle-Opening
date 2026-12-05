@@ -278,6 +278,102 @@ function collectActions(pageCatalog, wxml) {
   return actions;
 }
 
+function buildPageBlueprints(pageIds) {
+  const themeText = readText(path.join(BASE_SRC, 'theme.generated.wxss'));
+  const defaultTheme = {};
+  const variablePattern = /(--[a-z0-9-]+)\s*:\s*([^;{}]+);/gi;
+  let variable;
+  while ((variable = variablePattern.exec(themeText)) !== null) {
+    const value = variable[2].trim();
+    if (!value || value.length > 120 || /[<>]/.test(value)) fail('Base 默认主题变量非法');
+    defaultTheme[variable[1]] = value;
+    if (Object.keys(defaultTheme).length > 40) fail('Base 默认主题变量超过蓝图上限');
+  }
+  if (Object.keys(defaultTheme).length === 0) fail('Base 默认主题为空');
+
+  const blueprints = {};
+  for (const pageId of pageIds) {
+    const catalog = readPageCatalog(pageId);
+    const wxml = readBasePageWxml(pageId);
+    const requiredActions = contract.REQUIRED_ACTIONS_BY_PAGE[pageId];
+    if (!Array.isArray(requiredActions)) fail('缺少页面核心动作策略：' + pageId);
+    const candidates = [];
+
+    for (const component of catalog.components) {
+      if (component.mode === 'declared-only') continue;
+      candidates.push({
+        baseRef: pageId + '.' + component.componentId,
+        sourceLine: Number(component.sourceLine) || 0,
+        role: 'component',
+        component: component.componentId,
+        required: false,
+        hint: component.componentId,
+      });
+    }
+    for (const slot of catalog.slots || []) {
+      candidates.push({
+        baseRef: pageId + '.' + slot.slotId,
+        sourceLine: Number(slot.sourceLine) || 0,
+        role: 'slot',
+        slot: slot.slotId,
+        required: false,
+        hint: slot.slotId + ' 插槽',
+      });
+    }
+
+    const lines = wxml.split(/\r?\n/);
+    for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
+      const line = lines[lineIndex];
+      HANDLER_ATTRIBUTE_PATTERN.lastIndex = 0;
+      let match;
+      while ((match = HANDLER_ATTRIBUTE_PATTERN.exec(line)) !== null) {
+        const handler = match[1].trim();
+        const action = pageId + '.' + handler;
+        if (!catalog.controller.methods.includes(handler)) fail('蓝图动作不在控制器中：' + action);
+        const classMatch = line.match(/\bclass\s*=\s*"([^"]+)"/);
+        const className = classMatch ? classMatch[1].trim().split(/\s+/)[0] : handler;
+        const text = line
+          .replace(/<[^>]*>/g, ' ')
+          .replace(/\{\{[^{}]*\}\}/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim();
+        const conditionMatch = line.match(/\bwx:(?:if|elif)\s*=\s*"([^"]+)"/);
+        candidates.push({
+          baseRef: pageId + '.' + className + '.' + handler,
+          sourceLine: lineIndex + 1,
+          role: 'action',
+          action,
+          required: requiredActions.includes(action),
+          hint: (text || className || handler).slice(0, 80),
+          ...(conditionMatch ? { condition: conditionMatch[1].slice(0, 120) } : {}),
+        });
+      }
+    }
+
+    candidates.sort((a, b) => a.sourceLine - b.sourceLine || a.baseRef.localeCompare(b.baseRef));
+    const used = new Set();
+    const sections = [];
+    for (const candidate of candidates) {
+      if (used.has(candidate.baseRef)) continue;
+      used.add(candidate.baseRef);
+      const { sourceLine, ...section } = candidate;
+      sections.push({ ...section, order: sections.length + 1 });
+      if (sections.length >= 40) break;
+    }
+    if (sections.length === 0) fail('页面蓝图没有真实区块：' + pageId);
+    blueprints[pageId] = {
+      archetype: 'Base WXML/Catalog 同源页面骨架',
+      sections,
+      visualRules: [
+        'sections 按 Base 真实源码顺序排列，不要求候选照抄旧顺序',
+        'defaultTheme 来自 Base theme.generated.wxss 的实际 CSS 变量值',
+      ],
+      defaultTheme: { ...defaultTheme },
+    };
+  }
+  return blueprints;
+}
+
 /** 页面级事实：usingComponents / 插槽 / 本页规范化数据路径（P1/P2 共用的唯一来源）。 */
 function buildPageFacts(manifest, pageIds) {
   const pages = {};
@@ -363,7 +459,16 @@ function buildSnapshot() {
       .sort();
     if (keyActions[pageId].length === 0) fail('页面缺少关键动作：' + pageId);
   }
-  const canonical = { ...snapshot, pageFacts: pageFacts.pages, keyActions };
+  const canonical = {
+    ...snapshot,
+    pageFacts: pageFacts.pages,
+    keyActions,
+    requiredActions: Object.fromEntries(pageIds.map((pageId) => [
+      pageId,
+      [...contract.REQUIRED_ACTIONS_BY_PAGE[pageId]],
+    ])),
+    pageBlueprints: buildPageBlueprints(pageIds),
+  };
   validateCanonicalShape(canonical);
   return canonical;
 }
@@ -390,6 +495,18 @@ function validateCanonicalShape(canonical) {
     for (const action of declared) {
       assertPattern(action, ACTION_PATTERN, 'key action');
       if (!page.components) fail('pageFacts 缺少 components：' + pageId);
+    }
+    const required = canonical.requiredActions && canonical.requiredActions[pageId];
+    if (!Array.isArray(required) || required.length === 0) fail('snapshot.requiredActions 缺少页面：' + pageId);
+    for (const action of required) {
+      if (!declared.includes(action)) fail('核心动作不在真实动作集合：' + action);
+    }
+    const blueprint = canonical.pageBlueprints && canonical.pageBlueprints[pageId];
+    if (!blueprint || !Array.isArray(blueprint.sections) || blueprint.sections.length === 0) {
+      fail('snapshot.pageBlueprints 缺少页面：' + pageId);
+    }
+    if (!blueprint.defaultTheme || typeof blueprint.defaultTheme !== 'object') {
+      fail('页面蓝图缺默认主题：' + pageId);
     }
   }
 }

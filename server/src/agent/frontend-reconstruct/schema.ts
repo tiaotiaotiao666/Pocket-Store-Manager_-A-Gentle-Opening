@@ -113,6 +113,9 @@ import {
   FRONTEND_SLOT_KEYS as SLOT_KEYS,
   FRONTEND_TEXT_KEYS as TEXT_KEYS,
   FRONTEND_TEXT_STYLE_KEYS as TEXT_STYLE_KEYS,
+  FRONTEND_LAYOUT_DISPLAY_MODES,
+  FRONTEND_BUTTON_VARIANTS,
+  FRONTEND_GRADIENT_DIRECTIONS,
   HEX_COLOR_PATTERN,
   INFERRED_FORBIDDEN_TOKENS,
   LOWERCASE_ID_PATTERN,
@@ -1388,6 +1391,25 @@ function parseLayoutStyle(
   if (style.overflow !== undefined) {
     out.overflow = assertEnum(style.overflow, FRONTEND_OVERFLOW_VALUES, `${path}.overflow`, code);
   }
+  if (style.display !== undefined) out.display = assertEnum(style.display, FRONTEND_LAYOUT_DISPLAY_MODES, `${path}.display`, code);
+  if (style.columns !== undefined) out.columns = assertInteger(style.columns, `${path}.columns`, code, 1, FRONTEND_LIMITS.maxGridColumns);
+  if (style.gapRpx !== undefined) out.gapRpx = assertInteger(style.gapRpx, `${path}.gapRpx`, code, 0, FRONTEND_LIMITS.maxGapRpx);
+  if (style.paddingRpx !== undefined) out.paddingRpx = assertInteger(style.paddingRpx, `${path}.paddingRpx`, code, 0, FRONTEND_LIMITS.maxPaddingRpx);
+  if (style.radiusRpx !== undefined) out.radiusRpx = assertInteger(style.radiusRpx, `${path}.radiusRpx`, code, 0, FRONTEND_LIMITS.maxRadiusRpx);
+  if (style.backgroundColor !== undefined) out.backgroundColor = normalizeHexColor(style.backgroundColor, `${path}.backgroundColor`, code);
+  if (style.borderColor !== undefined) out.borderColor = normalizeHexColor(style.borderColor, `${path}.borderColor`, code);
+  if (style.gradientFrom !== undefined) out.gradientFrom = normalizeHexColor(style.gradientFrom, `${path}.gradientFrom`, code);
+  if (style.gradientTo !== undefined) out.gradientTo = normalizeHexColor(style.gradientTo, `${path}.gradientTo`, code);
+  if (style.gradientDirection !== undefined) {
+    const direction = assertInteger(style.gradientDirection, `${path}.gradientDirection`, code, 0, 270);
+    if (!(FRONTEND_GRADIENT_DIRECTIONS as readonly number[]).includes(direction)) fail(code, `${path}.gradientDirection`);
+    out.gradientDirection = direction as DraftContainerStyle['gradientDirection'];
+  }
+  if (out.columns !== undefined && out.display !== 'grid') fail(code, `${path}.columns`);
+  if ((out.gradientFrom === undefined) !== (out.gradientTo === undefined)) fail(code, `${path}.gradientFrom`);
+  if (out.gradientDirection !== undefined && out.gradientFrom === undefined) fail(code, `${path}.gradientDirection`);
+  if (out.backgroundColor !== undefined && out.backgroundColorToken !== undefined) fail(code, `${path}.backgroundColor`);
+  if (out.borderColor !== undefined && out.borderColorToken !== undefined) fail(code, `${path}.borderColor`);
   return out;
 }
 
@@ -1428,10 +1450,49 @@ function parseTextStyle(
   if (style.letterSpacing !== undefined) {
     out.letterSpacing = assertEnum(style.letterSpacing, FRONTEND_LETTER_SPACING_STEPS, `${path}.letterSpacing`, code);
   }
+  if (style.fontSizeRpx !== undefined) out.fontSizeRpx = assertInteger(style.fontSizeRpx, `${path}.fontSizeRpx`, code, FRONTEND_LIMITS.minFontSizeRpx, FRONTEND_LIMITS.maxFontSizeRpx);
+  if (style.color !== undefined) out.color = normalizeHexColor(style.color, `${path}.color`, code);
+  if (style.backgroundColor !== undefined) out.backgroundColor = normalizeHexColor(style.backgroundColor, `${path}.backgroundColor`, code);
+  if (style.variant !== undefined) out.variant = assertEnum(style.variant, FRONTEND_BUTTON_VARIANTS, `${path}.variant`, code);
+  if (style.minHeight !== undefined) out.minHeight = assertInteger(style.minHeight, `${path}.minHeight`, code, 0, 2000);
+  if (style.fullWidth !== undefined) out.fullWidth = assertBoolean(style.fullWidth, `${path}.fullWidth`, code);
+  if (out.color !== undefined && out.colorToken !== undefined) fail(code, `${path}.color`);
   return out;
 }
 
 function parseDraftNode(
+  raw: unknown,
+  path: string,
+  depth: number,
+  context: DraftParseContext,
+): FrontendDraftNode {
+  const parsed = parseDraftNodeBase(raw, path, depth, context);
+  const node = assertObject(raw, path, context.code);
+  const visual: { sourceRegionIds?: string[]; baseRefs?: string[] } = {};
+  if (node.sourceRegionIds !== undefined) {
+    visual.sourceRegionIds = uniqueStrings(
+      node.sourceRegionIds,
+      `${path}.sourceRegionIds`,
+      context.code,
+      REGION_ID_PATTERN,
+      1,
+      FRONTEND_LIMITS.maxVisualRefs,
+    );
+  }
+  if (node.baseRefs !== undefined) {
+    const refs = assertArray(node.baseRefs, `${path}.baseRefs`, context.code, 1, FRONTEND_LIMITS.maxVisualRefs);
+    const out: string[] = [];
+    for (let index = 0; index < refs.length; index += 1) {
+      const ref = assertPlainText(refs[index], `${path}.baseRefs[${index}]`, context.code, { max: 120 });
+      if (out.includes(ref)) fail(context.code, `${path}.baseRefs[${index}]`);
+      out.push(ref);
+    }
+    visual.baseRefs = out;
+  }
+  return { ...parsed, ...visual } as FrontendDraftNode;
+}
+
+function parseDraftNodeBase(
   raw: unknown,
   path: string,
   depth: number,
@@ -1516,12 +1577,19 @@ function parseDraftNode(
     }
     case 'text': {
       assertExactKeys(node, TEXT_KEYS, path, code);
-      const textToken = assertPattern(node.textToken, DATA_PATH_PATTERN, `${path}.textToken`, code);
-      if (!facts.dataPaths.includes(textToken)) fail(code, `${path}.textToken`);
-      assertPageDataPath(textToken, `${path}.textToken`, context.pageFacts, code);
+      const hasToken = node.textToken !== undefined;
+      const hasLiteral = node.text !== undefined;
+      if (hasToken === hasLiteral) fail(code, `${path}.text`);
       const style = node.style === undefined
         ? undefined
         : parseTextStyle(node.style, `${path}.style`, facts, code);
+      if (hasLiteral) {
+        const literal = assertPlainText(node.text, `${path}.text`, code, { max: FRONTEND_LIMITS.maxDraftStringChars });
+        return { type, text: literal, style } satisfies DraftTextNode;
+      }
+      const textToken = assertPattern(node.textToken, DATA_PATH_PATTERN, `${path}.textToken`, code);
+      if (!facts.dataPaths.includes(textToken)) fail(code, `${path}.textToken`);
+      assertPageDataPath(textToken, `${path}.textToken`, context.pageFacts, code);
       return { type, textToken, style } satisfies DraftTextNode;
     }
     case 'button': {
@@ -1535,7 +1603,10 @@ function parseDraftNode(
       const style = node.style === undefined
         ? undefined
         : parseTextStyle(node.style, `${path}.style`, facts, code);
-      return { type, label, action, style } satisfies DraftButtonNode;
+      const description = node.description === undefined
+        ? undefined
+        : assertPlainText(node.description, `${path}.description`, code, { max: FRONTEND_LIMITS.maxButtonDescriptionChars });
+      return { type, label, action, style, ...(description !== undefined ? { description } : {}) } satisfies DraftButtonNode;
     }
     default:
       fail(code, `${path}.type`);
@@ -1769,7 +1840,7 @@ export function collectFrontendDraftCapabilities(draft: FrontendPackDraft): Set<
           break;
         }
         case 'text': {
-          used.add(`data:${node.textToken}`);
+          if (node.textToken !== undefined) used.add(`data:${node.textToken}`);
           break;
         }
         case 'button': {
@@ -1786,6 +1857,75 @@ export function collectFrontendDraftCapabilities(draft: FrontendPackDraft): Set<
     walk(page.nodes);
   }
   return used;
+}
+
+function assertFrontendVisualCoverage(requirement: UiRequirement, draft: FrontendPackDraft): void {
+  const walk = (nodes: readonly FrontendDraftNode[], out: FrontendDraftNode[]): void => {
+    for (const node of nodes) {
+      out.push(node);
+      if (node.type === 'container') walk(node.children, out);
+    }
+  };
+
+  for (const requirementPage of requirement.pages) {
+    const draftPage = draft.pages.find((page) => page.pageId === requirementPage.pageId);
+    if (!draftPage) fail('FRONTEND_RESPONSE_INVALID', '$.draft.pages');
+    const nodes: FrontendDraftNode[] = [];
+    walk(draftPage.nodes, nodes);
+    const knownRegionIds = new Set<string>();
+    const regionTypes = new Map<string, RegionNode['type']>();
+    const allRegions: RegionNode[] = [...requirementPage.regions];
+    while (allRegions.length > 0) {
+      const region = allRegions.pop() as RegionNode;
+      knownRegionIds.add(region.id);
+      regionTypes.set(region.id, region.type);
+      allRegions.push(...region.children);
+    }
+    for (const node of nodes) {
+      for (const regionId of node.sourceRegionIds || []) {
+        if (!knownRegionIds.has(regionId)) {
+          fail('FRONTEND_RESPONSE_INVALID', `$.draft.pages.${requirementPage.pageId}.nodes`);
+        }
+      }
+    }
+    const hasMappings = nodes.some((node) => Array.isArray(node.sourceRegionIds) && node.sourceRegionIds.length > 0);
+    if (requirementPage.layout === 'grid' || requirementPage.layout === 'two-column') {
+      const hasGrid = nodes.some((node) => node.type === 'container'
+        && node.style?.display === 'grid'
+        && Number(node.style.columns || 2) >= 2);
+      if (!hasGrid || !hasMappings) fail('FRONTEND_RESPONSE_INVALID', `$.draft.pages.${requirementPage.pageId}.nodes`);
+    }
+    if (requirementPage.layout === 'poster') {
+      const hasStack = nodes.some((node) => node.type === 'container'
+        && node.style?.display === 'stack'
+        && Number(node.style.minHeight || 0) > 0);
+      if (!hasStack || !hasMappings) fail('FRONTEND_RESPONSE_INVALID', `$.draft.pages.${requirementPage.pageId}.nodes`);
+    }
+    for (const node of nodes) {
+      if (node.type !== 'container' || node.style?.display !== 'stack') continue;
+      const isHero = requirementPage.layout === 'poster' || (node.sourceRegionIds || [])
+        .some((regionId) => regionTypes.get(regionId) === 'hero' || regionTypes.get(regionId) === 'banner');
+      const hasVisibleContent = node.children.some((child) => child.type === 'text' || child.type === 'button');
+      if (!isHero || !hasVisibleContent) {
+        fail('FRONTEND_RESPONSE_INVALID', `$.draft.pages.${requirementPage.pageId}.nodes`);
+      }
+    }
+
+    if (!hasMappings) continue;
+    const mapped = new Set(nodes.flatMap((node) => node.sourceRegionIds || []));
+    const skipped = new Set<string>();
+    for (const item of requirement.lowConfidence) skipped.add(item.regionId);
+    for (const item of requirement.unknownRegions) if (item.regionId) skipped.add(item.regionId);
+    for (const item of requirement.degradations) if (item.regionId) skipped.add(item.regionId);
+    const pending: RegionNode[] = [...requirementPage.regions];
+    while (pending.length > 0) {
+      const region = pending.pop() as RegionNode;
+      if (region.confidence >= 0.6 && !skipped.has(region.id) && !mapped.has(region.id)) {
+        fail('FRONTEND_RESPONSE_INVALID', `$.draft.pages.${requirementPage.pageId}.nodes`);
+      }
+      pending.push(...region.children);
+    }
+  }
 }
 
 /**
@@ -1831,6 +1971,7 @@ export function assertFrontendPlannedConsistency(
   for (const capability of coverage.requiredCapabilities) {
     if (!used.has(capability)) fail(code, '$.draft');
   }
+  assertFrontendVisualCoverage(requirement, draft);
 }
 
 /**

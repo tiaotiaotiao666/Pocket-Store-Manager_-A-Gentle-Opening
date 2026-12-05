@@ -37,6 +37,7 @@ const REQUIRED_TOP_KEYS = [
   'forbiddenTextPatterns',
   'inferredForbiddenTokens',
   'keys',
+  'policies',
 ];
 
 const REQUIRED_ENUMS = [
@@ -54,6 +55,9 @@ const REQUIRED_ENUMS = [
   'textAlignValues',
   'lineHeightSteps',
   'letterSpacingSteps',
+  'layoutDisplayModes',
+  'buttonVariants',
+  'gradientDirections',
   'regionTypes',
   'layoutKinds',
   'draftNodeTypes',
@@ -162,6 +166,21 @@ function loadContract(filePath) {
   const missingLimit = ['maxDraftPages', 'maxDraftNodesPerPage', 'maxDraftDepth', 'maxFactsEntries']
     .filter((key) => typeof contract.limits[key] !== 'number');
   if (missingLimit.length > 0) fail(`limits 缺少必需数值：${missingLimit.join(', ')}`);
+  const requiredByPage = contract.policies.requiredActionsByPage;
+  if (!requiredByPage || typeof requiredByPage !== 'object' || Array.isArray(requiredByPage)) {
+    fail('policies.requiredActionsByPage 必须是对象');
+  }
+  for (const pageId of contract.enums.targetPages) {
+    const actions = requiredByPage[pageId];
+    if (!Array.isArray(actions) || actions.length === 0 || new Set(actions).size !== actions.length) {
+      fail(`policies.requiredActionsByPage.${pageId} 必须是非空且不重复的数组`);
+    }
+    for (const action of actions) {
+      if (typeof action !== 'string' || !new RegExp(contract.patterns.action).test(action) || !action.startsWith(pageId + '.')) {
+        fail(`policies.requiredActionsByPage.${pageId} 含非法动作`);
+      }
+    }
+  }
   return { contract, text };
 }
 
@@ -232,6 +251,7 @@ function renderServerModule(contract, hash) {
   lines.push(`export const FRONTEND_PACK_DRAFT_SCHEMA_VERSION = ${JSON.stringify(contract.draftSchemaVersion)};`);
   lines.push(`export const FRONTEND_FACTS_VERSION = ${JSON.stringify(contract.factsVersion)};`);
   lines.push(`export const FRONTEND_PAGE_FACTS_VERSION = ${JSON.stringify(contract.pageFactsVersion)};`);
+  lines.push(`export const FRONTEND_REQUIRED_ACTIONS_BY_PAGE = Object.freeze(${JSON.stringify(contract.policies.requiredActionsByPage)});`);
   lines.push('');
   const enumNames = {
     targetPages: 'FRONTEND_TARGET_PAGES',
@@ -248,6 +268,9 @@ function renderServerModule(contract, hash) {
     textAlignValues: 'FRONTEND_TEXT_ALIGN_VALUES',
     lineHeightSteps: 'FRONTEND_LINE_HEIGHT_STEPS',
     letterSpacingSteps: 'FRONTEND_LETTER_SPACING_STEPS',
+    layoutDisplayModes: 'FRONTEND_LAYOUT_DISPLAY_MODES',
+    buttonVariants: 'FRONTEND_BUTTON_VARIANTS',
+    gradientDirections: 'FRONTEND_GRADIENT_DIRECTIONS',
     regionTypes: 'FRONTEND_REGION_TYPES',
     layoutKinds: 'FRONTEND_LAYOUT_KINDS',
     draftNodeTypes: 'FRONTEND_DRAFT_NODE_TYPES',
@@ -322,6 +345,7 @@ function renderDesktopModule(contract, hash) {
   lines.push(`const DRAFT_SCHEMA_VERSION = ${JSON.stringify(contract.draftSchemaVersion)};`);
   lines.push(`const FACTS_VERSION = ${JSON.stringify(contract.factsVersion)};`);
   lines.push(`const PAGE_FACTS_VERSION = ${JSON.stringify(contract.pageFactsVersion)};`);
+  lines.push(`const REQUIRED_ACTIONS_BY_PAGE = Object.freeze(${JSON.stringify(contract.policies.requiredActionsByPage)});`);
   lines.push('');
   lines.push(`const TARGET_PAGES = Object.freeze(${listLiteral(contract.enums.targetPages)});`);
   lines.push(`const DRAFT_NODE_TYPES = Object.freeze(${listLiteral(contract.enums.draftNodeTypes)});`);
@@ -336,6 +360,9 @@ function renderDesktopModule(contract, hash) {
   lines.push(`const TEXT_ALIGN_VALUES = Object.freeze(${listLiteral(contract.enums.textAlignValues)});`);
   lines.push(`const LINE_HEIGHT_STEPS = Object.freeze(${listLiteral(contract.enums.lineHeightSteps)});`);
   lines.push(`const LETTER_SPACING_STEPS = Object.freeze(${listLiteral(contract.enums.letterSpacingSteps)});`);
+  lines.push(`const LAYOUT_DISPLAY_MODES = Object.freeze(${listLiteral(contract.enums.layoutDisplayModes)});`);
+  lines.push(`const BUTTON_VARIANTS = Object.freeze(${listLiteral(contract.enums.buttonVariants)});`);
+  lines.push(`const GRADIENT_DIRECTIONS = Object.freeze(${listLiteral(contract.enums.gradientDirections)});`);
   lines.push(`const REPAIR_ISSUE_CODES = Object.freeze(${listLiteral(contract.enums.repairIssueCodes)});`);
   lines.push('');
   lines.push('const LIMITS = Object.freeze({');
@@ -388,6 +415,7 @@ function renderDesktopModule(contract, hash) {
   lines.push('  DRAFT_SCHEMA_VERSION,');
   lines.push('  FACTS_VERSION,');
   lines.push('  PAGE_FACTS_VERSION,');
+  lines.push('  REQUIRED_ACTIONS_BY_PAGE,');
   lines.push('  TARGET_PAGES,');
   lines.push('  DRAFT_NODE_TYPES,');
   lines.push('  THEME_TOKEN_KEYS,');
@@ -401,6 +429,9 @@ function renderDesktopModule(contract, hash) {
   lines.push('  TEXT_ALIGN_VALUES,');
   lines.push('  LINE_HEIGHT_STEPS,');
   lines.push('  LETTER_SPACING_STEPS,');
+  lines.push('  LAYOUT_DISPLAY_MODES,');
+  lines.push('  BUTTON_VARIANTS,');
+  lines.push('  GRADIENT_DIRECTIONS,');
   lines.push('  REPAIR_ISSUE_CODES,');
   lines.push('  LIMITS,');
   lines.push('  DRAFT_ERROR_CODES,');

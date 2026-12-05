@@ -19,6 +19,7 @@ import { validatePresentationPatch } from './presentationPatch.mjs';
 import { resolveRecipe } from './recipeCatalog.mjs';
 import { buildScreenRefView } from './screenReference.mjs';
 import {
+  FRONTEND_RECONSTRUCT_SESSION_VERSION,
   pickFrontendReconstructSession,
   restoreFrontendReconstructSession,
 } from './frontendReconstructSession.mjs';
@@ -1077,8 +1078,9 @@ export function collectUnknown(doc) {
   return unknown;
 }
 
-function resolvePhase(phase, candidates, visual) {
+function resolvePhase(phase, candidates, visual, hasRecoverableFrontend = false) {
   if (!PHASE_VALUES.has(phase)) return PHASES.ONBOARDING;
+  if (phase === PHASES.HOME && hasRecoverableFrontend) return PHASES.FRONTEND_RECONSTRUCT;
   if (phase === PHASES.BUILDING) return PHASES.FEATURES;
   if (phase === PHASES.TEMPLATE_PICK && candidates.length === 0) return PHASES.FEATURES;
   if (phase === PHASES.PROMPT_STUDIO && !visual.prompt) return PHASES.STORE_INFO;
@@ -1135,7 +1137,15 @@ export function fromDocument(doc, options = {}) {
   const features = pickFeatures(source.features);
   const buildSource = pickBuild(source.build);
   const visual = pickVisual(source.visual);
-  const phase = resolvePhase(source.phase, buildSource.candidates, visual);
+  const savedFrontendSource = isPlainObject(source.frontendReconstruct)
+    ? source.frontendReconstruct
+    : (isPlainObject(source.unmappedFields) ? source.unmappedFields.frontendReconstruct : null);
+  const savedFrontend = isPlainObject(savedFrontendSource) ? savedFrontendSource : null;
+  const hasRecoverableFrontend = Boolean(savedFrontend
+    && savedFrontend.schemaVersion === FRONTEND_RECONSTRUCT_SESSION_VERSION
+    && savedFrontend.status !== 'idle'
+    && savedFrontend.status !== 'adopted');
+  const phase = resolvePhase(source.phase, buildSource.candidates, visual, hasRecoverableFrontend);
   const restoredPresentation = restorePresentationSlice(source.presentation, buildSource.selectedId, draft.dishes);
 
   const sessions = pickSessions(source.sessions);

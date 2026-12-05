@@ -820,6 +820,7 @@ test('P4 App.jsx 只做组合根：参考图重构在独立相位，frontendPane
   assert.match(source, /<FrontendReconstructStage[\s\S]*?renderReferenceReconstructPanel\(\)/);
   assert.match(source, /<StoreInfoSections[\s\S]*?environment=\{environmentSection\}/);
   assert.doesNotMatch(source, /reference=\{referenceSection\}/, '参考图不得继续挂在门店资料阶段');
+  assert.match(source, /const savedReconstruct = result\.doc\?\.frontendReconstruct/, 'App 必须从原始文档恢复，不能二次恢复 hydrated 状态');
   // 业务判断不能在 App 里另起一套：采用门槛只能来自 view。
   assert.match(source, /frontendView\.canAdopt/);
   assert.match(source, /frontendView\.adoptNeedsPartialConfirm/);
@@ -1081,6 +1082,7 @@ test('P5 接线 App：project:load 传 candidateCheck，自动保存带候选，
   assert.match(source, /frontendSessionSaveKey,\s*\n\s*state\.settings\.config\?\.autoSaveEnabled/);
   assert.match(source, /frontendReconstruct: frontendState/);
   assert.match(source, /type: 'FRONTEND_HYDRATE'/);
+  assert.match(source, /frontendScope\.current = restoredFrontend\.runId/);
   // 重开：只读复核未采用候选；已采用记录仍是唯一事实源；图片元数据可再次按资产回读。
   assert.match(source, /frontendService\.restoreCandidate\(\{/);
   assert.match(source, /savedReconstruct\.status !== 'adopted'/);

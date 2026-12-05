@@ -598,6 +598,57 @@ test('build：真实 materialize + dry-run 全链路通过，返回体无绝对�
   assert.strictEqual(stale.verification.runtime.code, 'FRONTEND_RUNTIME_EVIDENCE_STALE');
 });
 
+test('新 IPC 实例恢复候选后可以采用：preview identity 与运行时明细随只读恢复', async (t) => {
+  const userDataDir = tempUserData(t, 'reopen-adopt');
+  const first = createFrontendReconstructIpc({ userDataDir });
+  const event = trustedEvent();
+  const built = await first.handlers['frontend:build-candidate'](event, {
+    projectId: 'p_reopen1',
+    runId: 'frun-reopen-adopt',
+    draft: draftFixture(),
+  });
+  assert.strictEqual(built.ok, true, JSON.stringify(built));
+
+  const attemptDir = path.join(userDataDir, 'projects', 'p_reopen1', 'frontend-runs', 'frun-reopen-adopt', 'attempts', 'attempt-1');
+  const attemptMeta = JSON.parse(fs.readFileSync(path.join(attemptDir, 'attempt.json'), 'utf8'));
+  const runtimeDir = path.join(attemptDir, 'verification', 'runtime');
+  fs.mkdirSync(runtimeDir, { recursive: true });
+  fs.writeFileSync(path.join(runtimeDir, 'frontend-runtime.json'), JSON.stringify({
+    schemaVersion: 'frontend-runtime.v1',
+    generatedAt: '2026-12-05T00:00:00.000Z',
+    status: 'PASS',
+    code: 'RUNTIME_PASS',
+    summary: '页面与关键交互通过',
+    screenshots: [{ path: 'pages-home-index.png', bytes: 128 }],
+    pages: [{ route: 'pages/home/index', label: '首页', status: 'PASS' }],
+    interactions: [{ label: '真实点击·首页选桌 →「开始点餐」进入菜单', status: 'PASS', critical: true, detail: '进入 pages/menu/index' }],
+    candidate: attemptMeta.candidate,
+  }), 'utf8');
+
+  const reopened = createFrontendReconstructIpc({ userDataDir });
+  const restored = await reopened.handlers['frontend:restore-candidate'](event, {
+    projectId: 'p_reopen1',
+    runId: 'frun-reopen-adopt',
+    attempt: built.candidate.attempt,
+  });
+  assert.strictEqual(restored.ok, true, JSON.stringify(restored));
+  assert.strictEqual(restored.verification.runtime.status, 'PASS');
+  assert.deepStrictEqual(restored.verification.runtime.screenshots, [{ name: 'pages-home-index.png', bytes: 128 }]);
+  assert.strictEqual(restored.verification.runtime.pages[0].route, 'pages/home/index');
+  assert.strictEqual(restored.verification.runtime.interactions[0].status, 'PASS');
+  const adopted = await reopened.handlers['frontend:adopt-candidate'](event, {
+    projectId: 'p_reopen1',
+    runId: 'frun-reopen-adopt',
+    attempt: built.candidate.attempt,
+    requestId: 'fr-frun-reopen-adopt',
+    revision: 0,
+    candidateId: built.candidate.candidateId,
+    partialConfirmed: false,
+  });
+  assert.strictEqual(adopted.ok, true, JSON.stringify(adopted));
+  assert.strictEqual(adopted.adoption.candidateId, built.candidate.candidateId);
+});
+
 test('采用门槛：静态通过但微信未跑必须单独确认；确认后写采用记录；可放弃', async (t) => {
   const userDataDir = tempUserData(t, 'adopt');
   const created = createFrontendReconstructIpc({ userDataDir });

@@ -412,6 +412,7 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
   }
 
   return createInitialFrontendReconstructState({
+    schemaVersion: FRONTEND_RECONSTRUCT_SESSION_VERSION,
     status,
     runId: text(saved.runId, 80) || null,
     revision: Number.isInteger(saved.revision) && saved.revision >= 0 ? saved.revision : 0,

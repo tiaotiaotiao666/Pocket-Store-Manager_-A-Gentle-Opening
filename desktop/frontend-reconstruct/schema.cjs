@@ -41,6 +41,9 @@ const {
   TEXT_ALIGN_VALUES,
   LINE_HEIGHT_STEPS,
   LETTER_SPACING_STEPS,
+  LAYOUT_DISPLAY_MODES,
+  BUTTON_VARIANTS,
+  GRADIENT_DIRECTIONS,
   LIMITS,
   DRAFT_ERROR_CODES,
   FORBIDDEN_TEXT_PATTERNS,
@@ -349,6 +352,33 @@ function parseLayoutStyle(raw, path, facts) {
   if (style.borderWidth !== undefined) out.borderWidth = assertEnum(style.borderWidth, BORDER_WIDTHS, `${path}.borderWidth`, code);
   if (style.alignSelf !== undefined) out.alignSelf = assertEnum(style.alignSelf, ALIGN_SELF_VALUES, `${path}.alignSelf`, code);
   if (style.overflow !== undefined) out.overflow = assertEnum(style.overflow, OVERFLOW_VALUES, `${path}.overflow`, code);
+  if (style.display !== undefined) out.display = assertEnum(style.display, LAYOUT_DISPLAY_MODES, `${path}.display`, code);
+  if (style.columns !== undefined) out.columns = assertInteger(style.columns, `${path}.columns`, code, 1, LIMITS.maxGridColumns);
+  if (style.gapRpx !== undefined) out.gapRpx = assertInteger(style.gapRpx, `${path}.gapRpx`, code, 0, LIMITS.maxGapRpx);
+  if (style.paddingRpx !== undefined) out.paddingRpx = assertInteger(style.paddingRpx, `${path}.paddingRpx`, code, 0, LIMITS.maxPaddingRpx);
+  if (style.radiusRpx !== undefined) out.radiusRpx = assertInteger(style.radiusRpx, `${path}.radiusRpx`, code, 0, LIMITS.maxRadiusRpx);
+  if (style.backgroundColor !== undefined) {
+    out.backgroundColor = assertPattern(style.backgroundColor, HEX_COLOR_PATTERN, `${path}.backgroundColor`, code, '只接受 #RRGGBB').toUpperCase();
+  }
+  if (style.borderColor !== undefined) {
+    out.borderColor = assertPattern(style.borderColor, HEX_COLOR_PATTERN, `${path}.borderColor`, code, '只接受 #RRGGBB').toUpperCase();
+  }
+  if (style.gradientFrom !== undefined) {
+    out.gradientFrom = assertPattern(style.gradientFrom, HEX_COLOR_PATTERN, `${path}.gradientFrom`, code, '只接受 #RRGGBB').toUpperCase();
+  }
+  if (style.gradientTo !== undefined) {
+    out.gradientTo = assertPattern(style.gradientTo, HEX_COLOR_PATTERN, `${path}.gradientTo`, code, '只接受 #RRGGBB').toUpperCase();
+  }
+  if (style.gradientDirection !== undefined) {
+    const direction = assertInteger(style.gradientDirection, `${path}.gradientDirection`, code, 0, 270);
+    if (!GRADIENT_DIRECTIONS.includes(direction)) fail(code, `${path}.gradientDirection`, '渐变方向只允许 0/90/180/270');
+    out.gradientDirection = direction;
+  }
+  if (out.columns !== undefined && out.display !== 'grid') fail(code, `${path}.columns`, 'columns 只能配合 display=grid');
+  if ((out.gradientFrom === undefined) !== (out.gradientTo === undefined)) fail(code, `${path}.gradientFrom`, '渐变必须同时提供 from/to');
+  if (out.gradientDirection !== undefined && out.gradientFrom === undefined) fail(code, `${path}.gradientDirection`, '没有渐变颜色时不能设置方向');
+  if (out.backgroundColor !== undefined && out.backgroundColorToken !== undefined) fail(code, `${path}.backgroundColor`, '背景色字面量与 token 只能二选一');
+  if (out.borderColor !== undefined && out.borderColorToken !== undefined) fail(code, `${path}.borderColor`, '边框色字面量与 token 只能二选一');
   return out;
 }
 
@@ -373,10 +403,44 @@ function parseTextStyle(raw, path, facts) {
   if (style.letterSpacing !== undefined) {
     out.letterSpacing = assertEnum(style.letterSpacing, LETTER_SPACING_STEPS, `${path}.letterSpacing`, code);
   }
+  if (style.fontSizeRpx !== undefined) out.fontSizeRpx = assertInteger(style.fontSizeRpx, `${path}.fontSizeRpx`, code, LIMITS.minFontSizeRpx, LIMITS.maxFontSizeRpx);
+  if (style.color !== undefined) out.color = assertPattern(style.color, HEX_COLOR_PATTERN, `${path}.color`, code, '只接受 #RRGGBB').toUpperCase();
+  if (style.backgroundColor !== undefined) out.backgroundColor = assertPattern(style.backgroundColor, HEX_COLOR_PATTERN, `${path}.backgroundColor`, code, '只接受 #RRGGBB').toUpperCase();
+  if (style.variant !== undefined) out.variant = assertEnum(style.variant, BUTTON_VARIANTS, `${path}.variant`, code);
+  if (style.minHeight !== undefined) out.minHeight = assertInteger(style.minHeight, `${path}.minHeight`, code, 0, 2000);
+  if (style.fullWidth !== undefined) out.fullWidth = assertBoolean(style.fullWidth, `${path}.fullWidth`, code);
+  if (out.color !== undefined && out.colorToken !== undefined) fail(code, `${path}.color`, '文字颜色字面量与 token 只能二选一');
   return out;
 }
 
 function parseDraftNode(raw, path, depth, context) {
+  const parsed = parseDraftNodeBase(raw, path, depth, context);
+  const node = assertObject(raw, path, DRAFT_ERROR_CODES.SCHEMA, '节点必须是对象');
+  const visual = {};
+  if (node.sourceRegionIds !== undefined) {
+    visual.sourceRegionIds = uniqueStrings(
+      node.sourceRegionIds,
+      `${path}.sourceRegionIds`,
+      DRAFT_ERROR_CODES.SCHEMA,
+      REGION_ID_PATTERN,
+      1,
+      LIMITS.maxVisualRefs,
+    );
+  }
+  if (node.baseRefs !== undefined) {
+    const refs = assertArray(node.baseRefs, `${path}.baseRefs`, DRAFT_ERROR_CODES.SCHEMA, 1, LIMITS.maxVisualRefs);
+    const out = [];
+    for (let index = 0; index < refs.length; index += 1) {
+      const ref = assertPlainText(refs[index], `${path}.baseRefs[${index}]`, DRAFT_ERROR_CODES.SCHEMA, { max: 120 });
+      if (out.includes(ref)) fail(DRAFT_ERROR_CODES.SCHEMA, `${path}.baseRefs[${index}]`, '重复 Base 引用：' + ref);
+      out.push(ref);
+    }
+    visual.baseRefs = out;
+  }
+  return { ...parsed, ...visual };
+}
+
+function parseDraftNodeBase(raw, path, depth, context) {
   const { facts, pageFacts, pageId } = context;
   const code = DRAFT_ERROR_CODES.SCHEMA;
   const node = assertObject(raw, path, code, '节点必须是对象');
@@ -449,6 +513,14 @@ function parseDraftNode(raw, path, depth, context) {
     }
     case 'text': {
       assertExactKeys(node, TEXT_KEYS, path, code);
+      const hasToken = node.textToken !== undefined;
+      const hasLiteral = node.text !== undefined;
+      if (hasToken === hasLiteral) fail(code, `${path}.text`, 'text 与 textToken 必须且只能提供一个');
+      const style = node.style === undefined ? undefined : parseTextStyle(node.style, `${path}.style`, facts);
+      if (hasLiteral) {
+        const literal = assertPlainText(node.text, `${path}.text`, code, { max: LIMITS.maxDraftStringChars });
+        return { type, text: literal, style };
+      }
       const textToken = assertPattern(node.textToken, DATA_PATH_PATTERN, `${path}.textToken`, DRAFT_ERROR_CODES.DATA_PATH, '文本只能绑定真实 dataPath');
       if (!facts.dataPaths.includes(textToken)) {
         fail(DRAFT_ERROR_CODES.DATA_PATH, `${path}.textToken`, '未在事实中的数据路径：' + textToken);
@@ -456,7 +528,6 @@ function parseDraftNode(raw, path, depth, context) {
       const pageEntry = pageFacts[pageId];
       if (!pageEntry) fail(DRAFT_ERROR_CODES.SCHEMA, `${path}.textToken`, '页面缺少目录事实：' + pageId);
       assertPageDataPath(textToken, `${path}.textToken`, pageId, pageEntry.dataPaths);
-      const style = node.style === undefined ? undefined : parseTextStyle(node.style, `${path}.style`, facts);
       return { type, textToken, style };
     }
     case 'button': {
@@ -470,7 +541,10 @@ function parseDraftNode(raw, path, depth, context) {
         fail(DRAFT_ERROR_CODES.EVENT, `${path}.action`, '动作必须属于本页面：' + pageId);
       }
       const style = node.style === undefined ? undefined : parseTextStyle(node.style, `${path}.style`, facts);
-      return { type, label, action, style };
+      const description = node.description === undefined
+        ? undefined
+        : assertPlainText(node.description, `${path}.description`, code, { max: LIMITS.maxButtonDescriptionChars });
+      return { type, label, action, style, ...(description !== undefined ? { description } : {}) };
     }
     default:
       return fail(code, `${path}.type`, '未知节点类型');

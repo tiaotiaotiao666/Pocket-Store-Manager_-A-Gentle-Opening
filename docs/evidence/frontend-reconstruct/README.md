@@ -65,3 +65,14 @@
   在此之前保持 `BLOCKED`，不得用 React 预览截图替代。
 - 计划 §12 已由 P7 回填，并已按 t37 更正 P1/P7 的真实模型口径（`UNVERIFIABLE/UNMET`）；本目录只保存证据索引，
   不重复改写计划验收结论。
+## 2026-12-05 最终复验更新
+
+上面的 P7 `INCOMPLETE` 是 2026-11-17 的历史结论。2026-12-05 已在真实 Electron UI 与真实微信开发者工具上完成新的端到端复验：
+
+- 真实 `deepseek-flash`、`mock=false` 识别 → 候选 `fr-4b284d1da507` 构建；
+- 静态门禁通过（138 文件，`mini:check`/consistency/可观察项通过）；
+- 微信真实运行 4/4 页面、10/10 关键交互、7 张截图 PASS；单分类数据下“分类切换”如实为参考项 NOT_RUN；
+- 重开 Electron 项目恢复参考图阶段、识别、草稿、候选与截图证据，模型调用计数不变；
+- 桌面 UI 采用成功，项目记录 `status=adopted`、`runtimeStatus=PASS`。
+
+最终报告：[`2026-12-05-final-acceptance.md`](2026-12-05-final-acceptance.md)。

@@ -323,14 +323,21 @@ test('S-R8 项目快照接线：frontendReconstruct 进 project.json 并从 from
     analysis: analysisFixture(),
   });
   const doc = snapshot.toDocument(
-    { store: { name: '松月食堂' }, frontendReconstruct: state },
+    { phase: 'home', store: { name: '松月食堂' }, frontendReconstruct: state },
     { projectId: 'p_abc12345', createdAt: '2026-11-20T00:00:00.000Z' },
   );
   assert.equal(doc.frontendReconstruct.schemaVersion, session.FRONTEND_RECONSTRUCT_SESSION_VERSION);
   assert.equal(doc.frontendReconstruct.request.image.assetId, 'a_0123456789abcdef');
   assert.ok(!JSON.stringify(doc.frontendReconstruct).includes('data:image/'));
   const reopened = snapshot.fromDocument(doc);
+  assert.equal(reopened.phase, 'frontend-reconstruct');
   assert.equal(reopened.frontendReconstruct.status, 'planning');
+  const legacyPlacement = JSON.parse(JSON.stringify(doc));
+  legacyPlacement.unmappedFields = { frontendReconstruct: legacyPlacement.frontendReconstruct };
+  delete legacyPlacement.frontendReconstruct;
+  const reopenedLegacy = snapshot.fromDocument(legacyPlacement);
+  assert.equal(reopenedLegacy.phase, 'frontend-reconstruct');
+  assert.equal(reopenedLegacy.frontendReconstruct.status, 'planning');
   assert.ok(reopened.frontendReconstruct.analysis.draft);
   assert.equal(reopened.frontendReconstruct.candidate, null);
   assert.match(reopened.frontendReconstruct.notice, /预览当前不可用/);
@@ -342,4 +349,24 @@ test('S-R7 相位接线：参考图重构属于「页面骨架」阶段，不再
   assert.equal(constants.PHASES.FRONTEND_RECONSTRUCT, 'frontend-reconstruct');
   assert.equal(stages.stageForPhase(constants.PHASES.FRONTEND_RECONSTRUCT), 'template');
   assert.equal(constants.PHASE_META[constants.PHASES.FRONTEND_RECONSTRUCT].label, '参考图重构');
+});
+test('S-R9 恢复可重复执行：fromDocument 后再次恢复也不会清掉识别与草稿', async () => {
+  const session = await loadSession();
+  const snapshot = await import(pathToFileURL(path.join(REPO, 'src', 'domain', 'projectSnapshot.mjs')).href);
+  const state = await stateFixture({
+    status: 'planning',
+    runId: 'frun-session-1',
+    revision: 2,
+    analysis: analysisFixture(),
+  });
+  const doc = snapshot.toDocument(
+    { store: { name: '松月食堂' }, frontendReconstruct: state },
+    { projectId: 'p_abc12345', createdAt: '2026-11-20T00:00:00.000Z' },
+  );
+  const once = snapshot.fromDocument(doc).frontendReconstruct;
+  const twice = session.restoreFrontendReconstructSession(once);
+  assert.equal(twice.status, 'planning');
+  assert.equal(twice.runId, 'frun-session-1');
+  assert.ok(twice.analysis?.draft);
+  assert.doesNotMatch(twice.notice || '', /不兼容的旧版本/);
 });

@@ -33,6 +33,9 @@
     "textAlignValues": ["left", "center", "right"],
     "lineHeightSteps": ["tight", "normal", "loose"],
     "letterSpacingSteps": ["none", "tight", "wide"],
+    "layoutDisplayModes": ["flex", "grid", "stack"],
+    "buttonVariants": ["solid", "outline", "ghost", "pill", "card"],
+    "gradientDirections": [0, 90, 180, 270],
     "regionTypes": [
       "header",
       "hero",
@@ -138,7 +141,15 @@
     "maxTraceToolCalls": 16,
     "maxRequiredCapabilities": 32,
     "maxCoverageRisks": 16,
-    "maxFactsEntries": 128
+    "maxFactsEntries": 128,
+    "maxVisualRefs": 8,
+    "maxButtonDescriptionChars": 60,
+    "minFontSizeRpx": 20,
+    "maxFontSizeRpx": 96,
+    "maxGapRpx": 96,
+    "maxPaddingRpx": 128,
+    "maxRadiusRpx": 64,
+    "maxGridColumns": 4
   },
   "patterns": {
     "requestId": "^fr-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$",
@@ -176,11 +187,11 @@
   "keys": {
     "draft": ["schemaVersion", "displayName", "pages"],
     "draftPage": ["pageId", "nodes", "styles", "pageJson"],
-    "component": ["type", "componentId", "props", "events"],
-    "slot": ["type", "slotId"],
-    "container": ["type", "style", "children"],
-    "text": ["type", "textToken", "style"],
-    "button": ["type", "label", "action", "style"],
+    "component": ["type", "componentId", "props", "events", "sourceRegionIds", "baseRefs"],
+    "slot": ["type", "slotId", "sourceRegionIds", "baseRefs"],
+    "container": ["type", "style", "children", "sourceRegionIds", "baseRefs"],
+    "text": ["type", "textToken", "text", "style", "sourceRegionIds", "baseRefs"],
+    "button": ["type", "label", "description", "action", "style", "sourceRegionIds", "baseRefs"],
     "dataProp": ["kind", "dataPath"],
     "literalProp": ["kind", "value"],
     "layoutStyle": [
@@ -198,9 +209,19 @@
       "shadow",
       "borderWidth",
       "alignSelf",
-      "overflow"
+      "overflow",
+      "display",
+      "columns",
+      "gapRpx",
+      "paddingRpx",
+      "radiusRpx",
+      "backgroundColor",
+      "borderColor",
+      "gradientFrom",
+      "gradientTo",
+      "gradientDirection"
     ],
-    "textStyle": ["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing"],
+    "textStyle": ["size", "weight", "colorToken", "align", "lineHeight", "letterSpacing", "fontSizeRpx", "color", "backgroundColor", "variant", "minHeight", "fullWidth"],
     "draftPageJson": [
       "navigationBarTitleText",
       "navigationBarBackgroundColor",
@@ -221,5 +242,11 @@
       "enablePullDownRefresh",
       "backgroundColor"
     ]
+  },
+  "policies": {
+    "requiredActionsByPage": {
+      "home": ["home.goMenu"],
+      "menu": ["menu.onCheckout"]
+    }
   }
 }

@@ -189,7 +189,7 @@ function loadPackagedFacts(options) {
   // P1 快照在 FrontendFacts 之外还携带页面事实/关键动作等字段：剥离后再做严格事实校验；
   // 这里只白名单剥离已知快照字段，其余未知键仍会被 validateFacts 拒绝。
   const factsRaw = { ...rawFacts };
-  for (const extra of ['pages', 'pageFacts', 'keyActions']) delete factsRaw[extra];
+  for (const extra of ['pages', 'pageFacts', 'keyActions', 'requiredActions', 'pageBlueprints']) delete factsRaw[extra];
 
   const factsCheck = validateFacts(factsRaw);
   if (!factsCheck.ok) {

@@ -29,7 +29,9 @@ function readJson(relative) {
 /** 事实与页面事实来自同一份随包快照；缺失即失败，绝不兜底造数据。 */
 function loadFacts(snapshotRelative) {
   const snapshot = readJson(snapshotRelative);
-  const { pageFacts, keyActions, ...facts } = snapshot;
+  const { pageFacts, keyActions, requiredActions, pageBlueprints, ...facts } = snapshot;
+  void requiredActions;
+  void pageBlueprints;
   if (!pageFacts || typeof pageFacts !== 'object') {
     throw new Error(snapshotRelative + ' 缺少 pageFacts');
   }

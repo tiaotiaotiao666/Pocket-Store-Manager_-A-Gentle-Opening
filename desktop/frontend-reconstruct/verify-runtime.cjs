@@ -494,6 +494,8 @@ async function verifyRuntime(options) {
       summary: result.summary,
       details: result.details,
       screenshots: result.artifacts.screenshots,
+      pages: Array.isArray(result.pages) ? result.pages : [],
+      interactions: Array.isArray(result.interactions) ? result.interactions : [],
       evidenceRelative: path.relative(evidenceDir, evidencePath).replace(/\\/g, '/'),
       projectDirRelative: path.relative(privateRoot, opts.projectDir).replace(/\\/g, '/'),
       autoPort: Number.isInteger(opts.autoPort) ? opts.autoPort : DEFAULT_AUTO_PORT,

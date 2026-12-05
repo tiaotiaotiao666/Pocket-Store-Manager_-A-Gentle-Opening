@@ -340,6 +340,26 @@ FrontendPack 文件并补 slot fallback 锚点。
 
 **禁止**：任意 CSS 文本、未知样式键、px/rem 自由值、渐变/定位/动画等无法确定性输出的属性。
 
+### 6.3.1 视觉表达与区域映射扩展（2026-12-05）
+
+在不放开任意 CSS 的前提下，草稿增加以下可选、受控字段：
+
+- 所有节点：`sourceRegionIds`（1–8 个 RegionNode id）与 `baseRefs`（1–8 个 Base 蓝图
+  `pageBlueprints.sections[].baseRef`）。用于证明参考图分区/Base 页面骨架真的被消费；
+- `text`：`textToken` 与 `text` 二选一；`text` 只允许可见纯文案，不能冒充动态业务数据；
+- `button`：可选 `description`（≤60 字符纯文本）；`style.variant=card|solid|outline|ghost|pill`；
+- `container.style`：`display=flex|grid|stack`、`columns=1–4`、`gapRpx=0–96`、
+  `paddingRpx=0–128`、`radiusRpx=0–64`、`backgroundColor`/`borderColor`、
+  `gradientFrom`/`gradientTo`、`gradientDirection=0|90|180|270`；
+- `text.style`/`button.style`：`fontSizeRpx=20–96`、字面 `color`/`backgroundColor`、
+  `minHeight`、`fullWidth`。
+
+视觉门禁额外要求：`grid`/`two-column` 页面必须有真实 `display:grid` 且 `columns≥2`；
+`poster` 必须有 `display:stack` 且 `minHeight>0`。`stack` 只能用于 hero/banner/poster 主视觉，
+必须直接包含至少一个可见 `text` 或 `button`，不得只放 slot/component 形成空白色块。
+所有 `sourceRegionIds` 必须命中本页 requirement 的区域 id；高置信度且未列入
+lowConfidence/unknownRegions/degradations 的区域不得无声遗漏。
+
 ### 6.4 pageJson 白名单
 
 | 键 | 值 |

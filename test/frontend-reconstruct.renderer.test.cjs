@@ -662,7 +662,7 @@ test('WXML：五类节点 + 完整 slot fallback 锚点 + 真实控制器事件'
   assert.ok(wxml.includes('store-name="{{store.name}}"'));
   assert.ok(wxml.includes('compact="{{false}}"'));
   assert.ok(wxml.includes('<text class="fp-cand__text-2">{{store.name}}</text>'));
-  assert.ok(wxml.includes('<button class="fp-cand__button fp-cand__button-3-1" bind:tap="goMenu">开始点餐</button>'));
+  assert.ok(wxml.includes('<button class="fp-cand__button fp-cand__button--solid fp-cand-action-goMenu fp-cand__button-3-1" data-action="home.goMenu" bind:tap="goMenu">开始点餐</button>'));
 
   for (const anchor of [
     '<!-- @slot:home-hero -->',

@@ -98,3 +98,67 @@ test('样式字段渲染是确定性的', () => {
   assert.deepEqual([...a.files.entries()], [...b.files.entries()]);
   assert.equal(a.digest, b.digest);
 });
+test('受控视觉扩展：静态文本、grid/stack、卡片、引用都落到真实产物且保持确定性', () => {
+  const draft = {
+    schemaVersion: 'frontend-pack-draft.v1',
+    displayName: '主视觉与入口卡片',
+    pages: [{
+      pageId: 'home',
+      nodes: [{
+        type: 'container',
+        sourceRegionIds: ['r-hero'],
+        baseRefs: ['home.hero'],
+        style: {
+          display: 'stack',
+          minHeight: 640,
+          paddingRpx: 32,
+          gradientFrom: '#102A43',
+          gradientTo: '#17634A',
+          gradientDirection: 180,
+        },
+        children: [
+          { type: 'text', text: '扫码点餐', style: { fontSizeRpx: 48, color: '#FFFFFF' } },
+          {
+            type: 'container',
+            style: { display: 'grid', columns: 3, gapRpx: 16 },
+            children: [{
+              type: 'button',
+              label: '开始点餐',
+              description: '浏览菜单并下单',
+              action: 'home.goMenu',
+              style: { variant: 'card', minHeight: 144, fullWidth: true },
+            }],
+          },
+          { type: 'slot', slotId: 'home-hero' },
+        ],
+      }],
+      styles: [],
+      pageJson: {},
+    }],
+  };
+  const validated = schema.validateDraft(draft, FACTS, PAGE_FACTS);
+  assert.equal(validated.ok, true, JSON.stringify(validated));
+  assert.deepEqual(validated.draft.pages[0].nodes[0].sourceRegionIds, ['r-hero']);
+  assert.deepEqual(validated.draft.pages[0].nodes[0].baseRefs, ['home.hero']);
+
+  const a = render.renderFrontendPack(draft, { facts: FACTS, pageFacts: PAGE_FACTS });
+  const b = render.renderFrontendPack(draft, { facts: FACTS, pageFacts: PAGE_FACTS });
+  assert.equal(a.ok, true, JSON.stringify(a));
+  assert.deepEqual([...a.files.entries()], [...b.files.entries()]);
+  const wxml = a.files.get('src/pages/home/index.wxml');
+  const wxss = a.files.get('src/pages/home/index.wxss');
+  for (const text of ['扫码点餐', '浏览菜单并下单', 'data-action="home.goMenu"', 'fp-cand-action-goMenu']) {
+    assert.ok(wxml.includes(text), 'WXML 缺少：' + text);
+  }
+  for (const text of ['display: grid', 'repeat(3, minmax(0, 1fr))', 'grid-area: 1 / 1',
+    'linear-gradient(180deg, #102A43, #17634A)', 'font-size: 48rpx', 'flex-direction: column', 'min-height: 144rpx']) {
+    assert.ok(wxss.includes(text), 'WXSS 缺少：' + text);
+  }
+
+  const invalid = JSON.parse(JSON.stringify(draft));
+  invalid.pages[0].nodes[0].style.gradientDirection = 45;
+  assert.equal(schema.validateDraft(invalid, FACTS, PAGE_FACTS).ok, false);
+  const duplicateRefs = JSON.parse(JSON.stringify(draft));
+  duplicateRefs.pages[0].nodes[0].baseRefs = ['home.hero', 'home.hero'];
+  assert.equal(schema.validateDraft(duplicateRefs, FACTS, PAGE_FACTS).ok, false);
+});

@@ -33,6 +33,7 @@ export class AgentExceptionFilter implements ExceptionFilter {
 
     let code = 'AGENT_INTERNAL_ERROR';
     let message = '开店助手暂时不可用，请稍后重试。';
+    let details: { reason: string } | undefined;
 
     if (exception instanceof HttpException) {
       const payload = exception.getResponse();
@@ -45,6 +46,14 @@ export class AgentExceptionFilter implements ExceptionFilter {
           message = record.message;
         } else if (Array.isArray(record.message)) {
           message = record.message.filter((item) => typeof item === 'string').join('; ');
+        }
+        const rawDetails = record.details;
+        const reason = rawDetails && typeof rawDetails === 'object' && !Array.isArray(rawDetails)
+          ? (rawDetails as Record<string, unknown>).reason
+          : undefined;
+        if (code === 'FRONTEND_MODEL_RESPONSE_INVALID'
+          && (reason === 'truncated' || reason === 'requirement_missing' || reason === 'no_questions')) {
+          details = { reason };
         }
       }
     }
@@ -59,6 +68,6 @@ export class AgentExceptionFilter implements ExceptionFilter {
     if (response && typeof response.setHeader === 'function') {
       response.setHeader('X-Request-Id', requestId);
     }
-    response.status(status).json({ code, message, requestId });
+    response.status(status).json({ code, message, requestId, ...(details ? { details } : {}) });
   }
 }

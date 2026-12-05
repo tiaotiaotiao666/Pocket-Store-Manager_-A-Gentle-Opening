@@ -91,3 +91,24 @@
 - `node scripts/frontend-contract.cjs --check` 无漂移、`frontend:capabilities:check` 通过、`mini:check` 0 错误、`mirror:check` 150 文件一致、`templates/` 与 `miniprogram/` 无改动。
 
 真实微信证据（候选 `fr-4b284d1da507`、4/4 页面、10/10 关键交互、7 张截图）来自 2026-12-05 会话；本轮未重跑真实微信，但上述文件已恢复到该次验收对应的 HEAD 基线，证据仍然有效。
+## 8. 2026-12-06 识别稳定性修复（自动重试 + 样式 Schema 硬约束 + 失败原因可见）
+
+背景：真实操作同一张参考图（`c90015f0c58dbdb7cf04cee96198ada4.jpg`）连续失败，界面只显示"模型没有返回完整的结构化页面"。
+
+根因（代码核对）：
+
+- 服务端把 runAgent 的 `modelMaxAttempts` 显式设为 1，`retryable` 不触发自动重试；repair 2 轮只修草稿字段，不处理整次识别失败。
+- 提交草稿的工具 Schema 中 `style` 仅为 `{type:'object'}`，允许字段/枚举没有结构化约束，模型易按 CSS 习惯产出非法值，再被业务门禁拒绝。
+
+修复：
+
+- 服务端对 `FRONTEND_MODEL_RESPONSE_INVALID` 在总时长预算内自动重跑 1 次（含首次共 2 次、退避 300ms、剩余 <10s 不再重试）；`modelMaxAttempts` 恢复 2。
+- 工具 Schema 的 `style` 列出全部白名单字段、数值范围与枚举（同源 `contract.generated`），任意 CSS / 非法枚举 / 错误数值类型在参数层即拒。
+- 错误响应仅对该码附白名单 `details.reason`；桌面 `lastAnalyze` 落 `code/message/reason`，不落图片或模型原文。
+
+验证：
+
+- 定向 32/32（截断重试成功、连续失败最多 2 次、预算不足不重试、参数层拦截任意 CSS）。
+- 服务端全量 807 pass；root 全量 1686 pass / 0 fail / 2 skipped；build 成功；契约无漂移、能力/mini/mirror 通过。
+- 真实复测：同一张图（jimp 缩放到 750 宽、质量 72，模拟界面自动压缩）→ `planned`、`mock=false`、`deepseek-flash`、4 次模型调用、三工具全 ok、约 69.8s，一次成功未触发重试。
+- 证据：`.npm-logs/frontend-retry-real.json` / `.npm-logs/frontend-retry-real.cjs`。

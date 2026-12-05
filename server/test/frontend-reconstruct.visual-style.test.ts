@@ -179,6 +179,17 @@ describe('frontend-pack-draft.v1 视觉表达字段', () => {
       .toMatchObject({ description: '浏览菜单并下单', sourceRegionIds: ['r-cta'] });
   });
 
+  it('模型工具参数层直接拒绝任意 CSS 键、非法枚举与错误数值类型', () => {
+    const unknownKey = visualDraft({ boxShadow: '0 0 1px red' });
+    expect(validateJsonValue(PROPOSE_FRONTEND_DRAFT_SCHEMA, { draft: unknownKey }).length).toBeGreaterThan(0);
+
+    const invalidEnum = visualDraft({ justify: 'space-between' });
+    expect(validateJsonValue(PROPOSE_FRONTEND_DRAFT_SCHEMA, { draft: invalidEnum }).length).toBeGreaterThan(0);
+
+    const invalidNumber = visualDraft({ radiusRpx: '32px' });
+    expect(validateJsonValue(PROPOSE_FRONTEND_DRAFT_SCHEMA, { draft: invalidNumber }).length).toBeGreaterThan(0);
+  });
+
   it('视觉门禁真实拦截 grid/poster/区域映射缺失，并接受对应合法结构', () => {
     const draft = validateFrontendPackDraftForP1(visualDraft(), FACTS, PAGE_FACTS) as Record<string, any>;
     const region = { id: 'r-hero', type: 'hero', order: 1, children: [], confidence: 0.9 };

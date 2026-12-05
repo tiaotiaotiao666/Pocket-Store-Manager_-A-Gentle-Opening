@@ -561,7 +561,15 @@ degraded 视为组合不合约。该标记是桌面端“不自动采用、需�
 | `FRONTEND_INTERNAL_ERROR` | 500 | 否 | 未预期内部错误 |
 
 实现位置：`server/src/agent/frontend-reconstruct/errors.ts`。`FrontendReconstructError`
-携带 `code/httpStatus/retryable/details?`，`toHttpException()` 只输出 `{code,message}`。
+携带 `code/httpStatus/retryable/details?`，`toHttpException()` 输出 `{code,message}`；
+仅 `FRONTEND_MODEL_RESPONSE_INVALID` 额外附带白名单 `details.reason`
+（`truncated` / `requirement_missing` / `no_questions`），用于桌面端复盘，不含模型原文。
+统一异常过滤器只放行这一组白名单 reason，其它错误仍只输出 `{code,message,requestId}`。
+
+自动重试（2026-12-06）：服务端对 `FRONTEND_MODEL_RESPONSE_INVALID` 在总时长预算内自动重跑 1 次
+（含首次共 2 次，退避 300ms，剩余预算 <10s 不再重试）；单次模型调用的可重试上游错误由 runtime
+`modelMaxAttempts=2` 覆盖。业务拒绝（`rejected` / DRAFT / COVERAGE / 超时等）不自动重跑。
+桌面端把该失败的 `code/message/reason` 写入 `run.json.lastAnalyze`，不落图片或模型原文。
 
 ---
 

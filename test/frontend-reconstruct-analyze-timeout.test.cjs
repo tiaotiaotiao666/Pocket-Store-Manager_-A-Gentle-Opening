@@ -128,3 +128,49 @@ test('识别超时：配置为 12000ms 时实际按 120 秒等待，并写入可
   assert.deepStrictEqual(run.attempts, [], '识别失败不得伪造候选 attempt');
   assert.ok(!JSON.stringify(run).includes('aGVsbG8td29ybGQ='), 'run.json 不得包含图片 base64');
 });
+test('模型输出不完整：code 与白名单 reason 写入 lastAnalyze，且不落图片', async (t) => {
+  const userDataDir = tempUserData(t);
+  const created = createFrontendReconstructIpc({
+    userDataDir,
+    credentials: stubCredentials(),
+    fetchImpl: async () => ({
+      status: 502,
+      text: async () => JSON.stringify({
+        code: 'FRONTEND_MODEL_RESPONSE_INVALID',
+        message: '模型返回不是合法、完整的 JSON，未产出任何候选。',
+        details: { reason: 'truncated', ignored: '不应落盘' },
+      }),
+    }),
+    resolveConfig: async () => ({
+      apiBaseUrl: 'http://127.0.0.1:3000/api/v1',
+      agentTransport: 'http',
+      agentTimeoutMs: 12000,
+    }),
+  });
+
+  const result = await created.handlers['frontend:analyze'](trustedEvent(), analyzePayload());
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.code, 'FRONTEND_MODEL_RESPONSE_INVALID');
+  assert.deepStrictEqual(result.details, { reason: 'truncated' });
+
+  const runFile = path.join(
+    userDataDir,
+    'projects',
+    'p_abc12345',
+    'frontend-runs',
+    'frun-ipc-1',
+    'run.json',
+  );
+  const run = JSON.parse(fs.readFileSync(runFile, 'utf8'));
+  assert.deepStrictEqual(run.lastAnalyze, {
+    ok: false,
+    code: 'FRONTEND_MODEL_RESPONSE_INVALID',
+    message: '模型没有返回完整的结构化页面，没有生成候选。',
+    reason: 'truncated',
+    at: run.lastAnalyze.at,
+  });
+  assert.ok(typeof run.lastAnalyze.at === 'string' && run.lastAnalyze.at.length > 0);
+  assert.deepStrictEqual(run.attempts, []);
+  assert.ok(!JSON.stringify(run).includes('aGVsbG8td29ybGQ='));
+  assert.ok(!JSON.stringify(run).includes('不应落盘'));
+});

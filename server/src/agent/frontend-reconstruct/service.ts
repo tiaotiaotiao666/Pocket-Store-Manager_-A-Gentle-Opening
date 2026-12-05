@@ -69,6 +69,10 @@ const MODEL_ERROR_STATUS: Readonly<Record<string, number>> = Object.freeze({
   DEEPSEEK_RESPONSE_INVALID: HttpStatus.BAD_GATEWAY,
 });
 
+const AUTO_RETRY_ATTEMPTS = 2;
+const AUTO_RETRY_BACKOFF_MS = 300;
+const AUTO_RETRY_MIN_REMAINING_MS = 10_000;
+
 const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set(FRONTEND_TOOL_NAMES);
 const ALLOWED_STOP_REASONS: ReadonlySet<string> = new Set([
   'final_answer',
@@ -148,16 +152,53 @@ export class FrontendReconstructService {
   async run(raw: unknown, context: FrontendReconstructContext): Promise<FrontendReconstructResponse> {
     const startedAt = Date.now();
     try {
-      return await this.execute(raw, context, startedAt);
+      return await this.executeWithRetry(raw, context, startedAt);
     } catch (error) {
       throw this.toHttpException(error, context.requestId);
     }
+  }
+
+  private async executeWithRetry(
+    raw: unknown,
+    context: FrontendReconstructContext,
+    startedAt: number,
+  ): Promise<FrontendReconstructResponse> {
+    const timeoutMs = this.readInt(
+      'FRONTEND_TIMEOUT_MS',
+      FRONTEND_LIMITS.maxWallClockMs,
+      1_000,
+      FRONTEND_LIMITS.maxWallClockMs,
+    );
+    for (let attempt = 1; attempt <= AUTO_RETRY_ATTEMPTS; attempt += 1) {
+      const remainingMs = Math.max(1_000, timeoutMs - (Date.now() - startedAt));
+      try {
+        return await this.execute(raw, context, startedAt, remainingMs);
+      } catch (error) {
+        if (context.signal?.aborted) throw frontendError('FRONTEND_ABORTED');
+        const retryable = error instanceof FrontendReconstructError
+          && error.code === 'FRONTEND_MODEL_RESPONSE_INVALID';
+        const remainingAfterFailure = timeoutMs - (Date.now() - startedAt) - AUTO_RETRY_BACKOFF_MS;
+        if (!retryable || attempt >= AUTO_RETRY_ATTEMPTS || remainingAfterFailure < AUTO_RETRY_MIN_REMAINING_MS) {
+          throw error;
+        }
+        const details = error instanceof FrontendReconstructError
+          ? sanitizeFrontendLogDetails(error.details)
+          : {};
+        this.logger.warn(
+          `frontend reconstruct auto-retry requestId=${context.requestId} attempt=${attempt + 1} remainingMs=${remainingAfterFailure} details=${JSON.stringify(details)}`,
+        );
+        await new Promise((resolve) => setTimeout(resolve, AUTO_RETRY_BACKOFF_MS));
+        if (context.signal?.aborted) throw frontendError('FRONTEND_ABORTED');
+      }
+    }
+    throw frontendError('FRONTEND_INTERNAL_ERROR');
   }
 
   private async execute(
     raw: unknown,
     context: FrontendReconstructContext,
     startedAt: number,
+    wallClockMs: number,
   ): Promise<FrontendReconstructResponse> {
     const request = parseFrontendReconstructRequest(raw);
     const facts = loadFrontendFacts();
@@ -190,11 +231,11 @@ export class FrontendReconstructService {
         limits: {
           maxModelCalls: this.readInt('FRONTEND_MAX_MODEL_CALLS', FRONTEND_LIMITS.maxModelCalls, 1, FRONTEND_LIMITS.maxModelCalls),
           maxToolCalls: this.readInt('FRONTEND_MAX_TOOL_CALLS', FRONTEND_LIMITS.maxToolCalls, 1, FRONTEND_LIMITS.maxToolCalls),
-          maxWallClockMs: this.readInt('FRONTEND_TIMEOUT_MS', FRONTEND_LIMITS.maxWallClockMs, 1_000, FRONTEND_LIMITS.maxWallClockMs),
+          maxWallClockMs: wallClockMs,
           maxParallelToolCalls: 2,
           maxReplyCharacters: 2_000,
           maxToolResultBytes: 24 * 1024,
-          modelMaxAttempts: 1,
+          modelMaxAttempts: 2,
           modelRetryBackoffMs: 300,
           toolTimeoutMs: 10_000,
         },

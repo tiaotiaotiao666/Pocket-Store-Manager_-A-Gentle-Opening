@@ -3,6 +3,10 @@ import {
   FRONTEND_DRAFT_NODE_TYPES, FRONTEND_LAYOUT_KINDS, FRONTEND_LIMITS as L, FRONTEND_REGION_TYPES,
   FRONTEND_TARGET_PAGES, FRONTEND_THEME_TOKEN_KEYS, FRONTEND_SIZE_KEYS, FRONTEND_SIZE_STEPS,
   FRONTEND_PACK_DRAFT_SCHEMA_VERSION, REGION_ID_PATTERN, HEX_COLOR_PATTERN,
+  FRONTEND_LAYOUT_WRAP_MODES, FRONTEND_SHADOW_STYLES, FRONTEND_BORDER_WIDTHS,
+  FRONTEND_ALIGN_SELF_VALUES, FRONTEND_OVERFLOW_VALUES, FRONTEND_LAYOUT_DISPLAY_MODES,
+  FRONTEND_LINE_HEIGHT_STEPS, FRONTEND_LETTER_SPACING_STEPS, FRONTEND_BUTTON_VARIANTS,
+  FRONTEND_GRADIENT_DIRECTIONS,
 
 } from './contract.generated';
 
@@ -42,10 +46,49 @@ export const requirementParameters = obj({
 });
 
 
+const numericChoice = (values: readonly number[]): JsonSchema => ({ type: 'integer', enum: values });
+const hexColor = (): JsonSchema => ({ type: 'string', pattern: HEX_COLOR_PATTERN.source });
+const draftStyle = (): JsonSchema => obj({
+  direction: choice(['row', 'column']),
+  align: choice(['start', 'center', 'end', 'stretch', 'left', 'right']),
+  justify: choice(['start', 'center', 'end', 'between', 'around']),
+  gap: choice(['none', 'xs', 'sm', 'md', 'lg', 'xl']),
+  padding: choice(['none', 'xs', 'sm', 'md', 'lg', 'xl']),
+  radius: choice(['none', 'sm', 'md', 'lg', 'full']),
+  width: { type: ['string', 'integer'] },
+  minHeight: integer(0, 2000),
+  backgroundColorToken: choice(FRONTEND_THEME_TOKEN_KEYS),
+  borderColorToken: choice(FRONTEND_THEME_TOKEN_KEYS),
+  wrap: choice(FRONTEND_LAYOUT_WRAP_MODES),
+  shadow: choice(FRONTEND_SHADOW_STYLES),
+  borderWidth: choice(FRONTEND_BORDER_WIDTHS),
+  alignSelf: choice(FRONTEND_ALIGN_SELF_VALUES),
+  overflow: choice(FRONTEND_OVERFLOW_VALUES),
+  display: choice(FRONTEND_LAYOUT_DISPLAY_MODES),
+  columns: integer(1, L.maxGridColumns),
+  gapRpx: integer(0, L.maxGapRpx),
+  paddingRpx: integer(0, L.maxPaddingRpx),
+  radiusRpx: integer(0, L.maxRadiusRpx),
+  backgroundColor: hexColor(),
+  borderColor: hexColor(),
+  gradientFrom: hexColor(),
+  gradientTo: hexColor(),
+  gradientDirection: numericChoice(FRONTEND_GRADIENT_DIRECTIONS),
+  size: choice(FRONTEND_SIZE_STEPS),
+  weight: numericChoice([400, 500, 600, 700]),
+  colorToken: choice(FRONTEND_THEME_TOKEN_KEYS),
+  lineHeight: choice(FRONTEND_LINE_HEIGHT_STEPS),
+  letterSpacing: choice(FRONTEND_LETTER_SPACING_STEPS),
+  fontSizeRpx: integer(L.minFontSizeRpx, L.maxFontSizeRpx),
+  color: hexColor(),
+  variant: choice(FRONTEND_BUTTON_VARIANTS),
+  fullWidth: { type: 'boolean' },
+}, []);
+
 const draftNode = (depth: number): JsonSchema => obj({
   type: choice(FRONTEND_DRAFT_NODE_TYPES), componentId: text(64), slotId: text(64),
   props: { type: 'object', additionalProperties: obj({ kind: choice(['literal','data']), value: {type:['string','boolean','number','null']}, dataPath: text(120) }, ['kind']) },
-  events: { type: 'object', additionalProperties: text(64) }, style: { type: 'object' },
+  events: { type: 'object', additionalProperties: text(64) }, style: draftStyle(),
   children: depth >= 1 ? arr({ type: 'object', description: 'Same five node variants; validated recursively.' }, L.maxContainerChildren) : arr(draftNode(depth + 1), L.maxContainerChildren),
   textToken: text(120), text: text(L.maxDraftStringChars), label: text(L.maxButtonLabelChars),
   description: text(L.maxButtonDescriptionChars), action: text(64),

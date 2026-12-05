@@ -72,7 +72,9 @@ const ANALYZE_FAILURE_CODES = Object.freeze([
   'FRONTEND_ANALYZE_UNAVAILABLE',
   'FRONTEND_ANALYZE_AUTH_REQUIRED',
   'FRONTEND_ANALYZE_RATE_LIMITED',
+  'FRONTEND_MODEL_RESPONSE_INVALID',
 ]);
+const PUBLIC_ANALYZE_REASONS = Object.freeze(['truncated', 'requirement_missing', 'no_questions']);
 // 候选产物的文件数/单文件/总体积上限（防御性边界，正常渲染远小于此）。
 const MAX_CANDIDATE_FILES = 48;
 const MAX_CANDIDATE_FILE_BYTES = 128 * 1024;
@@ -730,6 +732,7 @@ function recordAnalyzeFailure(state, payload, result) {
       ok: false,
       code: bounded(result.code, 60),
       message: bounded(result.message, MAX_MESSAGE_CHARS),
+      ...(PUBLIC_ANALYZE_REASONS.includes(result.details?.reason) ? { reason: result.details.reason } : {}),
       at: new Date(Number(state.now())).toISOString(),
     };
     state.workspace.writeJsonAtomic(created.runFile, run);
@@ -999,7 +1002,10 @@ function createFrontendReconstructIpc(options) {
           ? parsed.code
           : null;
         if (upstream === 'FRONTEND_MODEL_RESPONSE_INVALID') {
-          return fail(upstream, '模型没有返回完整的结构化页面，没有生成候选。');
+          const reason = isPlainObject(parsed.details) && PUBLIC_ANALYZE_REASONS.includes(parsed.details.reason)
+            ? parsed.details.reason
+            : null;
+          return fail(upstream, '模型没有返回完整的结构化页面，没有生成候选。', reason ? { reason } : null);
         }
         if (upstream === 'DEEPSEEK_VISION_UNAVAILABLE') {
           return fail(CODES.ANALYZE_UNAVAILABLE, '图片识别服务当前不可用，这次没有识别结果');
@@ -1020,7 +1026,7 @@ function createFrontendReconstructIpc(options) {
 
   /**
    * 识别入口：失败时补一条可复盘的 `run.json.lastAnalyze`，但不改变返回体。
-   * 失败结论只写 code/message/时间，不含图片、base64、绝对路径与上游正文。
+   * 失败结论只写 code/message/白名单 reason/时间，不含图片、base64、绝对路径与上游正文。
    */
   async function analyze(event, payload) {
     const result = await analyzeInner(event, payload);

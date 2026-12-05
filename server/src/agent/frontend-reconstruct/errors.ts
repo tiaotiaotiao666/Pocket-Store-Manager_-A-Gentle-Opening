@@ -148,7 +148,7 @@ export type FrontendErrorCode = keyof typeof FRONTEND_ERROR_DEFINITIONS;
 
 /**
  * 契约错误。schema/state 层只抛这一种错误，便于 Controller 统一映射。
- * `toHttpException()` 只输出 `{ code, message }`，不携带 details 与堆栈。
+ * `toHttpException()` 输出 `{ code, message }`；仅模型输出不完整时附加白名单 `details.reason`。
  */
 export class FrontendReconstructError extends Error {
   readonly code: FrontendErrorCode;
@@ -167,7 +167,14 @@ export class FrontendReconstructError extends Error {
   }
 
   toHttpException(): HttpException {
-    return new HttpException({ code: this.code, message: this.message }, this.httpStatus);
+    const reason = this.code === 'FRONTEND_MODEL_RESPONSE_INVALID'
+      ? sanitizeFrontendLogDetails(this.details).reason
+      : undefined;
+    return new HttpException({
+      code: this.code,
+      message: this.message,
+      ...(typeof reason === 'string' ? { details: { reason } } : {}),
+    }, this.httpStatus);
   }
 }
 

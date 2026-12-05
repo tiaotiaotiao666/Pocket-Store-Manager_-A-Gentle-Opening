@@ -301,6 +301,19 @@ function textResult(text = '已完成规划。'): ChatCompletionResult {
   };
 }
 
+function truncatedResult(): ChatCompletionResult {
+  return {
+    message: {
+      role: 'assistant',
+      content: '{"schemaVersion":"frontend-pack-draft.v1","pages":[',
+    },
+    finishReason: 'length',
+    model: 'deepseek-chat',
+    latencyMs: 5,
+    truncated: true,
+  };
+}
+
 function scriptedModel(
   results: ChatCompletionResult[],
   seen: Array<{ messages: unknown[] }> = [],
@@ -794,24 +807,50 @@ describe('frontend-reconstruct 规划结果与交叉校验', () => {
     expect(response.body.coverage.coveredBy['component:live-stream']).toBeUndefined();
   });
 
-  it('S9 截断 JSON 返回稳定错误码且不采用任何草稿', async () => {
-    const truncated: ChatCompletionResult = {
-      message: {
-        role: 'assistant',
-        content: '{"schemaVersion":"frontend-pack-draft.v1","pages":[',
-      },
-      finishReason: 'length',
-      model: 'deepseek-chat',
-      latencyMs: 5,
-      truncated: true,
-    };
-    const { app } = await createApp({ model: scriptedModel([truncated]) });
+  it('S9 截断自动重试一次仍失败：最多两次，返回稳定错误码与可公开原因', async () => {
+    const seen: Array<{ messages: unknown[] }> = [];
+    const { app } = await createApp({ model: scriptedModel([truncatedResult(), truncatedResult()], seen) });
 
     const response = await post(app, validRequest());
     expect(response.status).toBe(502);
     expect(response.body.code).toBe('FRONTEND_MODEL_RESPONSE_INVALID');
+    expect(response.body.details).toEqual({ reason: 'truncated' });
     expect(response.body).not.toHaveProperty('draft');
+    expect(seen).toHaveLength(2);
     expect(JSON.stringify(response.body)).not.toContain('frontend-pack-draft');
+  });
+
+  it('S9b 首次截断后自动重试成功：复用完整链路并返回 planned', async () => {
+    const seen: Array<{ messages: unknown[] }> = [];
+    const model = scriptedModel([
+      truncatedResult(),
+      toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get_retry'),
+      toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check_retry'),
+      toolCall('propose_frontend_draft', { draft: draft() }, 'call_draft_retry'),
+      textResult('自动重试后已生成首页候选。'),
+    ], seen);
+    const { app } = await createApp({ model });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('planned');
+    expect(response.body.trace.modelCalls).toBe(4);
+    expect(response.body.draft.pages[0].pageId).toBe('home');
+    expect(seen).toHaveLength(5);
+  });
+
+  it('S9c 剩余时间不足时不自动重试，避免突破总超时预算', async () => {
+    const seen: Array<{ messages: unknown[] }> = [];
+    const { app } = await createApp({
+      model: scriptedModel([truncatedResult()], seen),
+      config: { FRONTEND_TIMEOUT_MS: 1_000 },
+    });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(502);
+    expect(response.body.code).toBe('FRONTEND_MODEL_RESPONSE_INVALID');
+    expect(response.body.details).toEqual({ reason: 'truncated' });
+    expect(seen).toHaveLength(1);
   });
 
   it('S10 无效 JSON 工具参数不被解析：trace 如实标记 ok=false，不产生草稿', async () => {

@@ -34,6 +34,19 @@ export type RuntimeFetch = (input: string, init?: RequestInit) => Promise<Respon
 
 export type ConfigReader = (key: string) => unknown;
 
+/**
+ * 「模型响应不可用」的白名单原因（收敛为 6 个字面量）。
+ *
+ * 只在日志里出现，不进入错误码集合：对外仍然是唯一的 `DEEPSEEK_RESPONSE_INVALID`。
+ */
+export type DeepseekResponseInvalidReason =
+  | 'body_read_failed'
+  | 'body_empty'
+  | 'invalid_json'
+  | 'choices_missing'
+  | 'message_missing'
+  | 'empty_message';
+
 const DEFAULT_BASE_URL = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-chat';
 /** 带图请求使用 DEEPSEEK_VISION_MODEL；默认值与 env.validation.ts 保持一致。 */
@@ -203,7 +216,7 @@ export class DeepseekChatModel implements ChatModel {
       this.logger?.log({
         event: 'deepseek_request_failed',
         level: 'warn',
-        model: settings.model,
+        model,
         latencyMs: Date.now() - startedAt,
         cause: aborted ? 'timeout' : 'network',
       });
@@ -223,10 +236,12 @@ export class DeepseekChatModel implements ChatModel {
     }
 
     let bodyText = '';
+    let bodyReadFailed = false;
     try {
       bodyText = typeof response.text === 'function' ? await response.text() : '';
     } catch {
       bodyText = '';
+      bodyReadFailed = true;
     }
 
     const status = Number(response.status ?? 0);
@@ -234,29 +249,59 @@ export class DeepseekChatModel implements ChatModel {
       this.logger?.log({
         event: 'deepseek_upstream_error',
         level: 'warn',
-        model: settings.model,
+        model,
         status,
         latencyMs: Date.now() - startedAt,
       });
       throw mapUpstreamError(status);
     }
 
-    let payload: unknown = null;
-    try {
-      payload = bodyText ? (JSON.parse(bodyText) as unknown) : null;
-    } catch {
-      payload = null;
+    // 响应不可用只记白名单元数据：绝不记响应正文、base64、prompt、工具参数或异常堆栈。
+    const responseBytes = bodyReadFailed ? 0 : Buffer.byteLength(bodyText, 'utf8');
+    const logInvalid = (
+      reason: DeepseekResponseInvalidReason,
+      extra: { finishReason?: string; usage?: AgentTokenUsage } = {},
+    ): void => {
+      logResponseInvalid(this.logger, {
+        model,
+        status,
+        responseBytes,
+        reason,
+        startedAt,
+        ...extra,
+      });
+    };
+
+    if (bodyReadFailed) {
+      logInvalid('body_read_failed');
+      throw invalidResponseError();
     }
 
+    if (bodyText.trim().length === 0) {
+      logInvalid('body_empty');
+      throw invalidResponseError();
+    }
+
+    let payload: unknown;
+    try {
+      payload = JSON.parse(bodyText) as unknown;
+    } catch {
+      logInvalid('invalid_json');
+      throw invalidResponseError();
+    }
+
+    const usage = extractUsage(payload);
     const choice = firstChoice(payload);
-    const message = choice !== null && isPlainObject(choice.message) ? choice.message : null;
+    if (choice === null) {
+      // 没有 choice 就没有 finish_reason；usage 若可读仍按结构允许记录。
+      logInvalid('choices_missing', usage === undefined ? {} : { usage });
+      throw invalidResponseError();
+    }
+
+    const finishReason = typeof choice.finish_reason === 'string' ? choice.finish_reason : '';
+    const message = isPlainObject(choice.message) ? choice.message : null;
     if (message === null) {
-      this.logger?.log({
-        event: 'deepseek_response_invalid',
-        level: 'warn',
-        model: settings.model,
-        latencyMs: Date.now() - startedAt,
-      });
+      logInvalid('message_missing', { finishReason, usage });
       throw invalidResponseError();
     }
 
@@ -264,10 +309,10 @@ export class DeepseekChatModel implements ChatModel {
     const content = truncateCharacters(rawContent, MAX_ASSISTANT_CONTENT_CHARS);
     const toolCalls = extractToolCalls(message.tool_calls);
     if (content.trim().length === 0 && toolCalls.length === 0) {
+      logInvalid('empty_message', { finishReason, usage });
       throw invalidResponseError();
     }
 
-    const finishReason = typeof choice?.finish_reason === 'string' ? choice.finish_reason : '';
     // 两种截断都要显式标记：上游 length 截断，或适配器自身字符上限裁剪。
     const truncated = finishReason === 'length' || content !== rawContent;
 
@@ -280,7 +325,7 @@ export class DeepseekChatModel implements ChatModel {
       },
       finishReason,
       model: isPlainObject(payload) && typeof payload.model === 'string' ? payload.model : model,
-      usage: extractUsage(payload),
+      usage,
       latencyMs,
       truncated,
     };
@@ -298,6 +343,46 @@ export class DeepseekChatModel implements ChatModel {
 
     return result;
   }
+}
+
+/**
+ * 「模型响应不可用」日志（6 类 reason 共用同一形状）。
+ *
+ * 白名单字段：实际使用的 model、HTTP status、responseBytes、reason、latencyMs；
+ * 只有响应结构允许时才追加 finishReason 与 promptTokens/completionTokens。
+ * 不记录响应正文、base64、prompt、工具参数与异常堆栈。
+ */
+function logResponseInvalid(
+  logger: AgentLogSink | undefined,
+  fields: {
+    model: string;
+    status: number;
+    responseBytes: number;
+    reason: DeepseekResponseInvalidReason;
+    startedAt: number;
+    finishReason?: string;
+    usage?: AgentTokenUsage;
+  },
+): void {
+  if (!logger) return;
+  const finishReason =
+    typeof fields.finishReason === 'string' && fields.finishReason.trim().length > 0
+      ? fields.finishReason
+      : null;
+  const usage = fields.usage;
+  logger.log({
+    event: 'deepseek_response_invalid',
+    level: 'warn',
+    model: fields.model,
+    status: fields.status,
+    responseBytes: fields.responseBytes,
+    reason: fields.reason,
+    latencyMs: Math.max(0, Date.now() - fields.startedAt),
+    ...(finishReason === null ? {} : { finishReason }),
+    ...(usage === undefined
+      ? {}
+      : { promptTokens: usage.promptTokens, completionTokens: usage.completionTokens }),
+  });
 }
 
 function toWireMessages(messages: readonly ChatMessage[]): Record<string, unknown>[] {

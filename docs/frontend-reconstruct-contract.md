@@ -582,6 +582,15 @@ ready → adopted；partial →（显式确认）adopted
 rejected / cancelled 为终态；failed 可用新 runId 显式重试
 adopted 可显式撤销回 idle（恢复采用前版本）
 ```
+- 截断步的工具参数分两路处理，两路都不会让截断输出被采用：参数本身是残片（非法 JSON）时
+  原样交给 ToolExecutor，以 `TOOL_ARGUMENTS_INVALID` 真实失败，模型下一轮可重新提交；
+  参数恰好是完整 JSON 对象时，没有合法草稿则整轮立即 502 `reason=truncated`（不再调用模型），
+  已有合法草稿则只作废当步工具、不覆盖草稿。
+- 草稿兜底对应的停止原因是本轮新增的契约内 `trace.stopReason='model_error'`
+  （见 `contracts/frontend-reconstruct.v1.json` 的 `stopReasons`）：runtime 在模型抛错时
+  以 `status='limit_reached'` 保留已发生的真实步骤返回，不伪造一次模型调用或最终答复。
+  该能力由 `preserveResultOnModelError` 开关控制且默认关闭，其它 Agent 的失败语义不变；
+  配置类错误（未配置 Key / 鉴权失败 / 请求被拒）不参与兜底，仍如实暴露。
 
 ### 9.1 合法迁移表
 

@@ -2,7 +2,7 @@
  * 由 `scripts/frontend-contract.cjs` 从 `contracts/frontend-reconstruct.v1.json` 生成，**不要手改**。
  * 使用者：server/src/agent/frontend-reconstruct（NestJS 契约与校验）
  * 契约版本：frontend-reconstruct.v1 / draft：frontend-pack-draft.v1
- * 契约摘要：sha256:35bb63b716a26b972428030e5c2f064055ecc0bce709a6a81773142f279fd11b
+ * 契约摘要：sha256:33b503d8eb1b27e388950520ab6cc5918aef786dd65c073da2c60b1a8e989eed
  * 重新生成：node scripts/frontend-contract.cjs --write
  */
 
@@ -33,7 +33,7 @@ export const FRONTEND_REGION_TYPES = ["header", "hero", "nav", "list", "grid", "
 export const FRONTEND_LAYOUT_KINDS = ["single-column", "two-column", "grid", "list", "poster"] as const;
 export const FRONTEND_DRAFT_NODE_TYPES = ["component", "slot", "container", "text", "button"] as const;
 export const FRONTEND_TOOL_NAMES = ["get_frontend_capabilities", "check_frontend_coverage", "propose_frontend_draft", "repair_frontend_draft"] as const;
-export const FRONTEND_STOP_REASONS = ["final_answer", "needs_input", "rejected", "max_model_calls", "max_tool_calls", "loop_detected", "time_limit", "aborted"] as const;
+export const FRONTEND_STOP_REASONS = ["final_answer", "model_error", "needs_input", "rejected", "max_model_calls", "max_tool_calls", "loop_detected", "time_limit", "aborted"] as const;
 export const FRONTEND_RESPONSE_STATUSES = ["planned", "needs-input", "rejected"] as const;
 export const FRONTEND_STATES = ["idle", "analyzing", "planning", "awaiting-capability-confirmation", "generating", "validating", "verifying-runtime", "ready", "partial", "rejected", "failed", "adopted", "cancelled"] as const;
 export const FRONTEND_REPAIR_ISSUE_CODES = ["DRAFT_SCHEMA_INVALID", "DRAFT_UNKNOWN_COMPONENT", "DRAFT_UNKNOWN_EVENT", "DRAFT_UNKNOWN_DATA_PATH", "DRAFT_STYLE_INVALID", "DRAFT_PAGE_JSON_INVALID", "SLOT_ANCHOR_MISSING", "DRY_RUN_FAILED", "MINI_CHECK_FAILED", "CONSISTENCY_FAILED"] as const;

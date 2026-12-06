@@ -42,6 +42,12 @@ import type {
   FrontendReconstructResponse,
 } from '../src/agent/frontend-reconstruct/types';
 import type { ChatCompletionResult, ChatModel } from '../src/agent/runtime';
+import { AgentModelError, ToolExecutor, ToolRegistry } from '../src/agent/runtime';
+import { NOOP_AGENT_LOGGER } from '../src/agent/runtime/runtime.types';
+import {
+  createFrontendReconstructSession,
+  createFrontendReconstructTools,
+} from '../src/agent/frontend-reconstruct/tools';
 import { SessionAuthGuard } from '../src/common/auth/session-auth.guard';
 import { PrismaService } from '../src/database/prisma.service';
 
@@ -311,6 +317,40 @@ function truncatedResult(): ChatCompletionResult {
     model: 'deepseek-chat',
     latencyMs: 5,
     truncated: true,
+  };
+}
+
+/** 中途截断的工具调用：finish_reason=length + 半截 JSON 参数（残片绝不解析）。 */
+function truncatedToolCall(
+  name: string,
+  argumentsText: string,
+  id = 'call_truncated',
+): ChatCompletionResult {
+  return {
+    message: { role: 'assistant', content: null, toolCalls: [{ id, name, argumentsText }] },
+    finishReason: 'length',
+    model: 'deepseek-chat',
+    latencyMs: 4,
+    usage: { promptTokens: 120, completionTokens: 60, totalTokens: 180 },
+    truncated: true,
+  };
+}
+
+/** 脚本用尽后持续抛指定模型错误（模拟适配器连续失败，含 runtime 内部重试）。 */
+function throwingModel(
+  results: ChatCompletionResult[],
+  code: string,
+  seen: Array<{ messages: unknown[] }> = [],
+): ChatModel {
+  const queue = [...results];
+  return {
+    name: 'deepseek',
+    complete: async (request) => {
+      seen.push(request as { messages: unknown[] });
+      const next = queue.shift();
+      if (next !== undefined) return next;
+      throw new AgentModelError(code, '模型调用失败（测试注入）。', { retryable: true });
+    },
   };
 }
 
@@ -869,6 +909,256 @@ describe('frontend-reconstruct 规划结果与交叉校验', () => {
     const proposeTrace = (response.body.trace.toolCalls as Array<{ name: string; ok: boolean }>)
       .find((item) => item.name === 'propose_frontend_draft');
     expect(proposeTrace).toEqual({ name: 'propose_frontend_draft', ok: false });
+  });
+
+  it('S17 中途截断后合法 propose 成功：截断只作废当步输出，最终仍 planned', async () => {
+    const model = scriptedModel([
+      toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+      toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+      // 第 3 步 finish_reason=length，propose 参数是半截 JSON → 工具必然失败，草稿为空。
+      truncatedToolCall(
+        'propose_frontend_draft',
+        '{"draft":{"schemaVersion":"frontend-pack-draft.v1","pages":[',
+      ),
+      toolCall('propose_frontend_draft', { draft: draft() }, 'call_draft_ok'),
+      textResult('截断后重新提交成功。'),
+    ]);
+    const { app } = await createApp({ model });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('planned');
+    expect(response.body.draft).not.toBeNull();
+    expect(response.body.draft.pages[0].pageId).toBe('home');
+    const propose = (response.body.trace.toolCalls as Array<{ name: string; ok: boolean }>)
+      .filter((item) => item.name === 'propose_frontend_draft');
+    expect(propose).toEqual([
+      { name: 'propose_frontend_draft', ok: false },
+      { name: 'propose_frontend_draft', ok: true },
+    ]);
+    // 本轮确实出现过截断：trace 必须如实 degraded，不能装作一切正常。
+    expect(response.body.trace.degraded).toBe(true);
+    expect(response.body.trace.modelCalls).toBe(5);
+    expect(response.body.trace.stopReason).toBe('final_answer');
+    expect(response.body.meta.model).toBe('deepseek-chat');
+  });
+
+  it('S17b 截断响应即使带完整工具参数也不得执行，只保留真实截断步骤', async () => {
+    const seen: Array<{ messages: unknown[] }> = [];
+    const model = scriptedModel([
+      toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+      toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+      truncatedToolCall('propose_frontend_draft', JSON.stringify({ draft: draft() }), 'call_length_complete'),
+    ], seen);
+    const { app } = await createApp({ model, config: { FRONTEND_TIMEOUT_MS: 1_000 } });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(502);
+    expect(response.body.code).toBe('FRONTEND_MODEL_RESPONSE_INVALID');
+    expect(response.body.details).toEqual({ reason: 'truncated' });
+    expect(JSON.stringify(response.body)).not.toContain('frontend-pack-draft');
+    expect(seen).toHaveLength(3);
+  });
+
+  it('S18 中途截断且没有合法草稿：仍按截断失败，不返回半截草稿', async () => {
+    const model = scriptedModel([
+      toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+      toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+      truncatedToolCall(
+        'propose_frontend_draft',
+        '{"draft":{"schemaVersion":"frontend-pack-draft.v1"}',
+      ),
+      textResult('截断后无法继续。'),
+    ]);
+    // 剩余时间不足时服务层不自动重试，保证断言稳定落在第一次尝试。
+    const { app } = await createApp({ model, config: { FRONTEND_TIMEOUT_MS: 1_000 } });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(502);
+    expect(response.body.code).toBe('FRONTEND_MODEL_RESPONSE_INVALID');
+    expect(response.body.details).toEqual({ reason: 'truncated' });
+    expect(response.body).not.toHaveProperty('draft');
+    expect(JSON.stringify(response.body)).not.toContain('frontend-pack-draft');
+  });
+
+  it('S19 半截工具 JSON 在 ToolExecutor 就失败：session.draft/pendingDraft 都不会被写入', async () => {
+    const session = createFrontendReconstructSession({
+      runId: 'frun-half-json',
+      facts: FACTS,
+      pageFacts: PAGE_FACTS,
+      targetPages: ['home'],
+    });
+    const registry = new ToolRegistry();
+    registry.registerAll(createFrontendReconstructTools(session));
+    const executor = new ToolExecutor({
+      registry,
+      maxResultBytes: 24 * 1024,
+      defaultTimeoutMs: 5_000,
+      maxParallelCalls: 1,
+    });
+
+    const outcomes = await executor.executeBatch(
+      [
+        {
+          id: 'call_half',
+          name: 'propose_frontend_draft',
+          argumentsText: '{"draft":{"schemaVersion":"frontend-pack-draft.v1","pages":[',
+        },
+      ],
+      {
+        runId: 'frun-half-json',
+        requestId: 'req_half_json',
+        step: 1,
+        signal: new AbortController().signal,
+        logger: NOOP_AGENT_LOGGER,
+        metadata: {},
+      },
+    );
+
+    expect(outcomes[0]?.trace.ok).toBe(false);
+    expect(session.draft).toBeNull();
+    expect(session.pendingDraft).toBeNull();
+  });
+
+  it('S20 非法 pendingDraft 不会被当成成功结果：后续模型失败仍 fail closed', async () => {
+    const model = throwingModel(
+      [
+        toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+        toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+        // displayName 超过 40 字 → propose 门禁失败，只留下 pendingDraft 供 repair。
+        toolCall('propose_frontend_draft', { draft: draft({ displayName: 'x'.repeat(41) }) }, 'call_draft_bad'),
+      ],
+      'DEEPSEEK_RESPONSE_INVALID',
+    );
+    const { app } = await createApp({ model });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(502);
+    expect(response.body.code).toBe('DEEPSEEK_RESPONSE_INVALID');
+    expect(response.body).not.toHaveProperty('draft');
+    expect(JSON.stringify(response.body)).not.toContain('frontend-pack-draft');
+  });
+
+  it('S21 合法草稿后的模型空响应不再吞掉成功：仍 planned，且 trace 如实 degraded', async () => {
+    const seen: Array<{ messages: unknown[] }> = [];
+    const model = throwingModel(
+      [
+        toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+        toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+        toolCall('propose_frontend_draft', { draft: draft() }, 'call_draft'),
+      ],
+      'DEEPSEEK_RESPONSE_INVALID',
+      seen,
+    );
+    const { app } = await createApp({ model });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('planned');
+    expect(response.body.draft).not.toBeNull();
+    // 工具 trace 只有真实执行的三次，不伪造「模型最后总结成功」。
+    expect(response.body.trace.toolCalls).toEqual([
+      { name: 'get_frontend_capabilities', ok: true },
+      { name: 'check_frontend_coverage', ok: true },
+      { name: 'propose_frontend_draft', ok: true },
+    ]);
+    expect(response.body.trace.degraded).toBe(true);
+    expect(response.body.trace.modelCalls).toBe(4);
+    expect(response.body.trace.stopReason).toBe('model_error');
+    expect(response.body.meta.model).toBe('deepseek-chat');
+    // 真实上游共 5 次：第 4 次失败由 runtime 原样重试 1 次；公开 trace 只记真实完成的步骤。
+    expect(seen).toHaveLength(5);
+  });
+
+  it('S21b 合法草稿后模型只返回空内容：不要求额外总结，仍 planned', async () => {
+    const emptyCompletion = (): ChatCompletionResult => ({
+      message: { role: 'assistant', content: '' },
+      finishReason: 'stop',
+      model: 'deepseek-chat',
+      latencyMs: 2,
+    });
+    const model = scriptedModel([
+      toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+      toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+      toolCall('propose_frontend_draft', { draft: draft() }, 'call_draft'),
+      emptyCompletion(),
+      emptyCompletion(),
+    ]);
+    const { app } = await createApp({ model });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('planned');
+    expect(response.body.draft).not.toBeNull();
+    expect(response.body.trace.degraded).toBe(true);
+    expect(response.body.trace.modelCalls).toBe(5);
+    expect(response.body.trace.stopReason).toBe('final_answer');
+    expect(response.body.trace.toolCalls).toEqual([
+      { name: 'get_frontend_capabilities', ok: true },
+      { name: 'check_frontend_coverage', ok: true },
+      { name: 'propose_frontend_draft', ok: true },
+    ]);
+  });
+
+  it('S22 coverage 成功但模型空响应：没有合法草稿时不得伪造 draft', async () => {
+    const model = throwingModel(
+      [
+        toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+        toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+      ],
+      'DEEPSEEK_RESPONSE_INVALID',
+    );
+    const { app } = await createApp({ model });
+
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(502);
+    expect(response.body.code).toBe('DEEPSEEK_RESPONSE_INVALID');
+    expect(response.body).not.toHaveProperty('draft');
+    expect(JSON.stringify(response.body)).not.toContain('frontend-pack-draft');
+  });
+
+  it('S23 合法草稿存在但覆盖状态不一致：最终响应校验仍必须失败', async () => {
+    // 工具层 R-F3 已经阻止「propose 之后再提交不一致 requirement」进入 session，
+    // 因此这里直接对服务端最终校验入口做负向探针：草稿少了 mustKeep 的核心动作时，
+    // 即使草稿结构本身合法，也必须 FRONTEND_RESPONSE_INVALID，不能返回 planned。
+    const model = scriptedModel([
+      toolCall('get_frontend_capabilities', { pageIds: ['home'] }, 'call_get'),
+      toolCall('check_frontend_coverage', { requirement: requirement() }, 'call_check'),
+      toolCall('propose_frontend_draft', { draft: draft() }, 'call_draft'),
+      textResult('已生成首页候选。'),
+    ]);
+    const { app } = await createApp({ model });
+    const response = await post(app, validRequest());
+    expect(response.status).toBe(200);
+    expect(response.body.status).toBe('planned');
+
+    const inconsistent = validateFrontendPackDraft(
+      draft({ omitAction: 'home.goMenu' }),
+      FACTS,
+      PAGE_FACTS,
+    );
+    const parsed = parseFrontendReconstructRequest(validRequest());
+    const validatedRequirement = completeRequirementMustKeep(
+      validateUiRequirement(requirement(), FACTS, { targetPages: parsed.targetPages }),
+      FACTS,
+      parsed.targetPages,
+    );
+    expectCode(
+      () => assertFrontendPlannedConsistency(
+        validatedRequirement,
+        buildCapabilityCoverage(validatedRequirement, FACTS),
+        inconsistent,
+      ),
+      'FRONTEND_RESPONSE_INVALID',
+    );
+    expectCode(
+      () => validateFrontendReconstructResponse(
+        { ...response.body, draft: inconsistent } as FrontendReconstructResponse,
+        FACTS,
+        { targetPages: ['home'], pageFacts: PAGE_FACTS },
+      ),
+      'FRONTEND_RESPONSE_INVALID',
+    );
   });
 
   it('S11 重复工具调用触发循环检测，仍返回有界 needs-input', async () => {

@@ -77,6 +77,7 @@ export type AgentRunStatus = 'completed' | 'limit_reached' | 'aborted';
 export type AgentStopReason =
   | 'final_answer'
   | 'empty_reply'
+  | 'model_error'
   | 'max_model_calls'
   | 'max_tool_calls'
   | 'loop_detected'
@@ -137,6 +138,11 @@ export interface AgentRunOptions {
   metadata?: Readonly<Record<string, string>>;
   /** 测试注入，默认 setTimeout。 */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * 仅在调用方已有可独立校验的结果时开启：模型错误后返回真实部分 trace。
+   * 缺省 false，其他 Agent 的失败语义不变；绝不伪造 completion 或最终答复。
+   */
+  preserveResultOnModelError?: boolean | (() => boolean);
 }
 
 export function resolveAgentRunLimits(overrides: Partial<AgentRunLimits> = {}): AgentRunLimits {
@@ -281,6 +287,14 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRunResult
         });
       } catch (error) {
         if (controller.signal.aborted) break;
+        const preserveResult = typeof options.preserveResultOnModelError === 'function'
+          ? options.preserveResultOnModelError()
+          : options.preserveResultOnModelError === true;
+        if (preserveResult && error instanceof AgentModelError) {
+          status = 'limit_reached';
+          stopReason = 'model_error';
+          break;
+        }
         throw error;
       }
 

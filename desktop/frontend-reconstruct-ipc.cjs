@@ -61,11 +61,18 @@ const MAX_MESSAGE_CHARS = 240;
 const MAX_ACTIVE_RUNS = 2;
 // 识别是「视觉模型 → 工具 → 再出结果」的多轮链路，单次视觉调用实测 3–23 秒，
 // 不能再和对话共用 agentTimeoutMs（默认 30 秒，且可被用户调到 12 秒）。
-// 上限对齐服务端 runAgent 的 maxWallClockMs（contracts/frontend-reconstruct.v1.json）。
+//
+// 桌面超时必须 **大于服务端整轮预算**：服务端 `FRONTEND_TIMEOUT_MS` /
+// `maxWallClockMs` 是 120 秒（含最多 8 次模型调用、工具调用与重试退避），
+// 桌面若也按 120 秒掐断，服务端还在收尾时客户端就先放弃，用户只会看到本地的
+// 「识别超时」，拿不到服务端真正的失败分类（超时/限流/上游/截断）。
+// 因此这里取服务端 120 秒预算 + 30 秒传输与序列化余量 = 150 秒；
+// 服务端预算、maxModelCalls=8 与其它链路参数都不因桌面超时改动。
 const ANALYZE_MIN_TIMEOUT_MS = 15 * 1000;
-const ANALYZE_MAX_TIMEOUT_MS = 120 * 1000;
+const ANALYZE_MAX_TIMEOUT_MS = 150 * 1000;
 const ANALYZE_DEFAULT_TIMEOUT_MS = ANALYZE_MAX_TIMEOUT_MS;
 // 只有「识别链路自身失败」才落盘；参数/图片/会话问题不制造运行记录。
+// 服务端模型链路的稳定 code 也按同一口径保留，便于复盘「这次为什么没有候选」。
 const ANALYZE_FAILURE_CODES = Object.freeze([
   'FRONTEND_ANALYZE_TIMEOUT',
   'FRONTEND_ANALYZE_FAILED',
@@ -73,8 +80,47 @@ const ANALYZE_FAILURE_CODES = Object.freeze([
   'FRONTEND_ANALYZE_AUTH_REQUIRED',
   'FRONTEND_ANALYZE_RATE_LIMITED',
   'FRONTEND_MODEL_RESPONSE_INVALID',
+  'FRONTEND_MODEL_CALL_LIMIT',
+  'DEEPSEEK_RESPONSE_INVALID',
+  'DEEPSEEK_TIMEOUT',
+  'DEEPSEEK_UPSTREAM_ERROR',
+  'DEEPSEEK_AUTH_FAILED',
+  'DEEPSEEK_RATE_LIMITED',
 ]);
 const PUBLIC_ANALYZE_REASONS = Object.freeze(['truncated', 'requirement_missing', 'no_questions']);
+// 服务端模型链路的固定失败码 → 桌面固定中文提示。
+//
+// 规则（与 src/domain/frontendReconstruct.mjs 的 FRONTEND_ERROR_TEXT 同名条目一致）：
+// 1. 只按 code（必要时叠加白名单 details.reason）选文案，绝不回填服务端 message、
+//    路径、模型正文或 base64；
+// 2. 每条都必须说明「本次没有覆盖现有项目」，且不得声称已经生成候选；
+// 3. 不把「HTTP 502」这类裸状态码当成人话，状态码只进 details 供复盘。
+const ANALYZE_UPSTREAM_MESSAGES = Object.freeze({
+  DEEPSEEK_RESPONSE_INVALID: {
+    retryable: true,
+    message: '模型返回的内容无法识别（不是完整的结构化页面），本次没有覆盖现有项目。可以稍后重试。',
+  },
+  DEEPSEEK_TIMEOUT: {
+    retryable: true,
+    message: '识别时调用模型超时，这次没有拿到识别结果，本次没有覆盖现有项目。可以稍后重试。',
+  },
+  DEEPSEEK_UPSTREAM_ERROR: {
+    retryable: true,
+    message: '模型服务暂时不可用，这次没有拿到识别结果，本次没有覆盖现有项目。可以稍后重试。',
+  },
+  DEEPSEEK_AUTH_FAILED: {
+    retryable: false,
+    message: '服务端的模型凭证不可用（鉴权失败），这次没有拿到识别结果，本次没有覆盖现有项目。请检查服务端模型配置。',
+  },
+  DEEPSEEK_RATE_LIMITED: {
+    retryable: true,
+    message: '模型服务限流，这次没有拿到识别结果，本次没有覆盖现有项目。请稍等一会儿再试。',
+  },
+});
+// 模型输出不完整的两种文案：截断（truncated）与其它不完整，都不假装有候选。
+const ANALYZE_TRUNCATED_MESSAGE = '模型输出被截断，没有拿到完整的结构化页面，本次没有覆盖现有项目。可以稍后重试。';
+const ANALYZE_INCOMPLETE_MESSAGE = '模型没有返回完整的结构化页面，没有生成候选，本次没有覆盖现有项目。可以稍后重试。';
+const ANALYZE_CALL_LIMIT_MESSAGE = '模型调用次数已达上限，仍未拿到完整的页面草稿，本次没有覆盖现有项目。请精简目标分区后重试。';
 // 候选产物的文件数/单文件/总体积上限（防御性边界，正常渲染远小于此）。
 const MAX_CANDIDATE_FILES = 48;
 const MAX_CANDIDATE_FILE_BYTES = 128 * 1024;
@@ -960,7 +1006,7 @@ function createFrontendReconstructIpc(options) {
       } catch (error) {
         if (session.signal.cancelled) return fail(CODES.CANCELLED, '识别已取消');
         if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
-          return fail(CODES.ANALYZE_TIMEOUT, '识别超时（已等待 ' + Math.round(timeoutMs / 1000) + ' 秒），视觉识别通常需要 30–60 秒，可以稍后重试');
+          return fail(CODES.ANALYZE_TIMEOUT, '识别超时（已等待 ' + Math.round(timeoutMs / 1000) + ' 秒），视觉识别通常需要 30–60 秒；本次没有覆盖现有项目，可以稍后重试');
         }
         return fail(CODES.ANALYZE_FAILED, '没能连上识别服务，检查后端是否已启动后重试');
       } finally {
@@ -985,14 +1031,18 @@ function createFrontendReconstructIpc(options) {
         );
       }
       if (parsed?.code === 'FRONTEND_MODEL_CALL_LIMIT') {
-        return fail(parsed.code, '模型调用次数已达上限，仍未生成合法页面。请精简目标分区后重试。');
+        return fail(parsed.code, ANALYZE_CALL_LIMIT_MESSAGE, { retryable: false });
       }
       if (responseStatus === 429) {
-        return fail(
-          CODES.ANALYZE_RATE_LIMITED,
-          '识别请求太频繁了，稍等一会儿再试；这次没有重复调用模型。',
-          { retryable: true, status: 429, upstream: isPlainObject(parsed) && typeof parsed.code === 'string' ? parsed.code : null },
-        );
+        // 服务端 DEEPSEEK_RATE_LIMITED 当前映射为 503；若以后改为 429，
+        // 也必须优先使用具体的上游限流文案，不能宣称「没有重复调用模型」。
+        if (parsed?.code !== 'DEEPSEEK_RATE_LIMITED') {
+          return fail(
+            CODES.ANALYZE_RATE_LIMITED,
+            '识别请求太频繁了，稍等一会儿再试；这次没有重复调用模型。',
+            { retryable: true, status: 429, upstream: isPlainObject(parsed) && typeof parsed.code === 'string' ? parsed.code : null },
+          );
+        }
       }
       if (responseStatus === 413) {
         return fail(CODES.IMAGE_TOO_LARGE, '截图太大了，请压到 400KB 以内再上传');
@@ -1005,12 +1055,21 @@ function createFrontendReconstructIpc(options) {
           const reason = isPlainObject(parsed.details) && PUBLIC_ANALYZE_REASONS.includes(parsed.details.reason)
             ? parsed.details.reason
             : null;
-          return fail(upstream, '模型没有返回完整的结构化页面，没有生成候选。', reason ? { reason } : null);
+          return fail(
+            upstream,
+            reason === 'truncated' ? ANALYZE_TRUNCATED_MESSAGE : ANALYZE_INCOMPLETE_MESSAGE,
+            reason ? { reason } : null,
+          );
+        }
+        const mapped = upstream ? ANALYZE_UPSTREAM_MESSAGES[upstream] : null;
+        if (mapped) {
+          return fail(upstream, mapped.message, { retryable: mapped.retryable, status: responseStatus });
         }
         if (upstream === 'DEEPSEEK_VISION_UNAVAILABLE') {
-          return fail(CODES.ANALYZE_UNAVAILABLE, '图片识别服务当前不可用，这次没有识别结果');
+          return fail(CODES.ANALYZE_UNAVAILABLE, '图片识别服务当前不可用，这次没有识别结果，本次没有覆盖现有项目');
         }
-        return fail(CODES.ANALYZE_FAILED, '识别服务返回异常（HTTP ' + responseStatus + '），可以稍后重试', { status: responseStatus, upstream });
+        // 未归类的上游异常：只说「异常 + 没有覆盖」，状态码只进 details，不写成裸 HTTP 502。
+        return fail(CODES.ANALYZE_FAILED, '识别服务返回异常，本次没有覆盖现有项目，可以稍后重试。', { status: responseStatus, upstream });
       }
       if (!isPlainObject(parsed)) {
         return fail(CODES.ANALYZE_FAILED, '识别结果无法解析，没有改动你的项目');

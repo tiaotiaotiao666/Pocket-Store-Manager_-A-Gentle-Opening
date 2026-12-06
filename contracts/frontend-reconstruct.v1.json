@@ -58,6 +58,7 @@
     ],
     "stopReasons": [
       "final_answer",
+      "model_error",
       "needs_input",
       "rejected",
       "max_model_calls",

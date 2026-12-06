@@ -70,5 +70,6 @@ export type {
   ConfigReader,
   DeepseekChatModelOptions,
   DeepseekChatSettings,
+  DeepseekResponseInvalidReason,
   RuntimeFetch,
 } from './adapters/deepseek-chat-model';

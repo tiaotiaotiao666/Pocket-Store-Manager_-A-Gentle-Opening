@@ -73,9 +73,24 @@ const AUTO_RETRY_ATTEMPTS = 2;
 const AUTO_RETRY_BACKOFF_MS = 300;
 const AUTO_RETRY_MIN_REMAINING_MS = 10_000;
 
+/**
+ * 可以「被已合法草稿兜住」的模型错误：都是同一请求重试可能成功的临时故障。
+ *
+ * 刻意**不含** DEEPSEEK_NOT_CONFIGURED / DEEPSEEK_AUTH_FAILED / DEEPSEEK_REQUEST_REJECTED：
+ * 那是配置或请求本身的问题，必须如实暴露，不能被草稿兜底掩盖。
+ */
+const PARKABLE_MODEL_ERROR_CODES: ReadonlySet<string> = new Set([
+  'DEEPSEEK_RESPONSE_INVALID',
+  'DEEPSEEK_TIMEOUT',
+  'DEEPSEEK_UNAVAILABLE',
+  'DEEPSEEK_UPSTREAM_ERROR',
+  'DEEPSEEK_RATE_LIMITED',
+]);
+
 const ALLOWED_TOOL_NAMES: ReadonlySet<string> = new Set(FRONTEND_TOOL_NAMES);
 const ALLOWED_STOP_REASONS: ReadonlySet<string> = new Set([
   'final_answer',
+  'model_error',
   'needs_input',
   'rejected',
   'max_model_calls',
@@ -137,6 +152,76 @@ export function buildFrontendQuestions(requirement: UiRequirement): FrontendQues
     );
   }
   return questions;
+}
+
+/**
+ * 模型包装器只负责两件可观测、可复盘的事：
+ * - 截断响应中的工具参数不得执行。参数本身是残片时原样交给 ToolExecutor，让它以
+ *   TOOL_ARGUMENTS_INVALID 真实失败，模型下一轮可重新提交；参数若恰好是完整 JSON 对象，
+ *   一旦执行就可能被当成合法草稿，因此没有草稿兜底时整轮 fail closed（reason=truncated），
+ *   已有合法草稿时只作废当步工具、不覆盖草稿；
+ * - 临时模型错误若发生在合法草稿之后，记录稳定错误码，最终响应重新过全部门禁后保留草稿。
+ *
+ * 这里不能返回伪造的 ChatCompletionResult：那会污染真实 modelCalls、usage 和 stopReason。
+ */
+interface DraftParkingState {
+  parkedErrorCode: string | null;
+}
+
+/** 只用于「已有合法草稿 + 截断步参数恰好完整」：作废当步工具，绝不代表模型真实输出。 */
+const TRUNCATED_TOOL_ARGUMENTS_PLACEHOLDER = '{"__frontend_truncated_response__":true}';
+
+function isParsableJsonObject(text: unknown): boolean {
+  if (typeof text !== 'string' || text.trim().length === 0) return false;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed);
+  } catch {
+    return false;
+  }
+}
+
+function isParkableModelError(error: unknown): error is AgentModelError {
+  return error instanceof AgentModelError && PARKABLE_MODEL_ERROR_CODES.has(error.code);
+}
+
+function withFrontendModelGuard(
+  model: ChatModel,
+  session: FrontendReconstructSession,
+  state: DraftParkingState,
+): ChatModel {
+  return {
+    name: model.name,
+    complete: async (request, options) => {
+      try {
+        const completion = await model.complete(request, options);
+        if (completion.truncated !== true && completion.finishReason !== 'length') return completion;
+        const calls = completion.message.toolCalls;
+        if (!Array.isArray(calls) || calls.length === 0) return completion;
+
+        if (!calls.some((call) => isParsableJsonObject(call.argumentsText))) {
+          // 保留原始 tool_calls：runtime 记录真实截断步骤，执行器生成真实失败 trace 与 tool 消息。
+          return completion;
+        }
+        if (session.draft === null) {
+          throw frontendError('FRONTEND_MODEL_RESPONSE_INVALID', { reason: 'truncated' });
+        }
+        return {
+          ...completion,
+          message: {
+            ...completion.message,
+            toolCalls: calls.map((call) => ({
+              ...call,
+              argumentsText: TRUNCATED_TOOL_ARGUMENTS_PLACEHOLDER,
+            })),
+          },
+        };
+      } catch (error) {
+        if (session.draft !== null && isParkableModelError(error)) state.parkedErrorCode = error.code;
+        throw error;
+      }
+    },
+  };
 }
 
 @Injectable()
@@ -215,9 +300,10 @@ export class FrontendReconstructService {
     registry.registerAll(createFrontendReconstructTools(session));
 
     let result: AgentRunResult;
+    const parking: DraftParkingState = { parkedErrorCode: null };
     try {
       result = await runAgent({
-        model: this.model,
+        model: withFrontendModelGuard(this.model, session, parking),
         registry,
         systemPrompt: FRONTEND_RECONSTRUCT_SYSTEM_PROMPT,
         userMessage: buildFrontendUserContent({
@@ -244,6 +330,7 @@ export class FrontendReconstructService {
         ...(context.signal === undefined ? {} : { signal: context.signal }),
         logger: this.logSink,
         metadata: { surface: request.client.surface, phase: request.client.phase },
+        preserveResultOnModelError: () => session.draft !== null && parking.parkedErrorCode !== null,
       });
     } catch (error) {
       throw this.mapRuntimeError(error);
@@ -252,8 +339,17 @@ export class FrontendReconstructService {
     if (result.status === 'aborted' || result.stopReason === 'aborted') {
       throw frontendError('FRONTEND_ABORTED');
     }
-    if (result.truncated) {
-      // 截断/不完整 JSON 一律不解析、不采用。
+    if (parking.parkedErrorCode !== null) {
+      // 只记录稳定错误码与运行原因，不记录上游正文、提示词或工具参数。
+      this.logger.warn(
+        `frontend reconstruct draft parked requestId=${context.requestId} runId=${runId} code=${parking.parkedErrorCode} stopReason=${result.stopReason}`,
+      );
+    }
+
+    // 截断（finish_reason=length 或适配器字符裁剪）只作废「当步输出」，不作废已通过门禁的草稿。
+    // 残片绝不解析：session.draft 只可能由完整工具参数 + 服务端门禁写入；
+    // session.pendingDraft 只是待修复数据，永远不会被当成合法草稿返回。
+    if (result.truncated && session.draft === null) {
       throw frontendError('FRONTEND_MODEL_RESPONSE_INVALID', { reason: 'truncated' });
     }
 
@@ -284,7 +380,14 @@ export class FrontendReconstructService {
       throw frontendError('FRONTEND_MODEL_RESPONSE_INVALID', { reason: 'no_questions' });
     }
 
-    const trace = this.buildTrace(result, coverage, status, requirement);
+    // degraded 必须如实：草稿兜底或本轮出现截断都算「非正常完成」，桌面端据此提示。
+    const trace = this.buildTrace(
+      result,
+      coverage,
+      status,
+      requirement,
+      parking.parkedErrorCode !== null || result.truncated,
+    );
     const latencyMs = Math.min(
       FRONTEND_LIMITS.maxWallClockMs,
       Math.max(0, Date.now() - startedAt),
@@ -326,6 +429,7 @@ export class FrontendReconstructService {
     coverage: CapabilityCoverageReport,
     status: FrontendResponseStatus,
     requirement: UiRequirement,
+    extraDegraded: boolean,
   ): FrontendTrace {
     const toolCalls: FrontendTraceToolCall[] = [];
     let unknownToolAttempted = false;
@@ -342,6 +446,7 @@ export class FrontendReconstructService {
     const stopReason = this.mapStopReason(result.stopReason, status);
     const degraded =
       result.degraded
+      || extraDegraded
       || unknownToolAttempted
       || coverage.status === 'partial'
       || requirement.degradations.length > 0

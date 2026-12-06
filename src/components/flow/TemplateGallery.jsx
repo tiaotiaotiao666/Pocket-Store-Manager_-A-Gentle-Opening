@@ -234,6 +234,10 @@ export default function TemplateGallery({
               />
             ) : null}
 
+            <p className="template-detail-hint template-relaunch-hint">
+              修改或切换模板后，预览不会自动更新，请再次点击「预览新模块」查看重新渲染后的页面
+            </p>
+
             <SatisfactionPrompt
               question={SATISFACTION.question}
               action={SATISFACTION.action}

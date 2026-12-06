@@ -1053,12 +1053,17 @@ function baseReducer(state, action) {
 
     case 'HANDOFF_STEP_COMPLETE': {
       if (!state.deploy.handoff) return state;
-      const completed = [...new Set([...(state.deploy.handoff.completedStepIds || []), action.stepId])];
+      const handoff = state.deploy.handoff;
+      const completed = [...new Set([...(handoff.completedStepIds || []), action.stepId])];
+      const stepIdx = HANDOFF_STEP_ORDER.indexOf(action.stepId);
+      const advancedStepId = stepIdx >= 0 && stepIdx < HANDOFF_STEP_ORDER.length - 1
+        ? HANDOFF_STEP_ORDER[stepIdx + 1]
+        : handoff.stepId;
       return {
         ...state,
         deploy: {
           ...state.deploy,
-          handoff: { ...state.deploy.handoff, completedStepIds: completed, updatedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') },
+          handoff: { ...handoff, completedStepIds: completed, stepId: advancedStepId, updatedAt: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z') },
         },
       };
     }

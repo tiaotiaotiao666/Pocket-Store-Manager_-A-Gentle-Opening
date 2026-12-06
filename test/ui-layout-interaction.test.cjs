@@ -262,3 +262,11 @@ test('修改结果面板：标签、路径与撤销按钮文字必须加深，�
   assert.match(flow, /\.template-gallery \.template-revise-undo \{[^}]*color: var\(--ink-soft\)/);
   assert.match(flow, /\.template-gallery \.template-revise-changes \{[^}]*background: var\(--bg-sunken\)/);
 });
+test('模板页提示：修改或切换模板后提醒再次点击预览新模块', () => {
+  const gallery = read('src/components/flow/TemplateGallery.jsx');
+  const preview = read('src/styles/preview.css');
+  assert.match(gallery, /template-relaunch-hint/);
+  assert.match(gallery, /修改或切换模板后/);
+  assert.match(gallery, /再次点击「预览新模块」/);
+  assert.match(preview, /\.template-detail-hint \{[^}]*background: var\(--bg-sunken\)/);
+});

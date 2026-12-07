@@ -1725,37 +1725,66 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
   }
 
   /**
-   * 2026-12-07 真实事故：AI 照图复刻时把「进菜单」做成了卡片入口
-   * （`<view class="entry" bind:tap="goMenu">` + 文案「到店自提」），入口真实存在且可用，
-   * 但下面 tapByLabel / .home__cta / [data-action] 三条判据都不认识这种写法，
-   * 于是把「入口存在」误判成「首页未渲染入口」→ BLOCKED。
+   * 从候选源码里找出「绑定了某个 handler 的元素」，返回可用于真实点击的选择器。
    *
-   * 这里补第四条判据：**静态读候选首页 WXML，找出任何绑定了 goMenu 事件的元素**，
-   * 用它的 class 生成选择器做真实点击。AI 怎么写都能定位，且仍是真点击（不是直调处理器）。
+   * 2026-12-07 判据改造：三条 critical 交互（首页进菜单 / 菜单选桌 / 结算提交）
+   * 原本靠硬编码 class 找元素（`.home__cta` / `.menu__table` / `.checkout__bar-button`），
+   * AI 照图重做页面时只要换个 class 名或把入口做成卡片，判据就把它误判成
+   * 「页面没渲染入口」→ BLOCKED，而入口其实真实可用。
    *
-   * 返回 null 表示候选源码里确实没有任何 goMenu 绑定（那才是真的没入口）。
+   * 改造后：**判据验的是行为（点击后状态变没变），找元素改成「谁绑定了这个动作」**。
+   * 成功条件一行未改 —— 仍然是「点了之后 tableName 有值 / route 到了菜单页 / 订单生成了」。
+   *
+   * @param {string} pageRelative 页面相对路径，如 'pages/home/index.wxml'
+   * @param {string[]} handlers   可接受的 handler 名（按优先级）
+   * @returns {{selector:string,tag:string,className:string,handler:string}|null}
+   *          null = 候选源码里确实没有任何元素绑定这些 handler（那才是真的没入口）
    */
-  function findGoMenuSelectorFromSource() {
+  function findHandlerSelectorFromSource(pageRelative, handlers) {
+    const root = openedProjectRoot || projectRoot;
     let wxml = '';
     try {
-      wxml = fs.readFileSync(path.join(projectRoot, 'pages', 'home', 'index.wxml'), 'utf8');
+      wxml = fs.readFileSync(path.join(root, pageRelative), 'utf8');
     } catch {
       return null;
     }
-    // 匹配带 bind:tap / bindtap / catch:tap 且值为 goMenu 的开始标签
+    const wanted = Array.isArray(handlers) ? handlers : [handlers];
+    // 先收集全部候选，再按 handlers 数组顺序挑 —— 否则「优先级」是假的：
+    // 源码里 onCheckout 写在 onSubmit 前面时，会返回 onCheckout（2026-12-07 自测抓到的 bug）。
+    const candidates = [];
     const tagPattern = /<([a-zA-Z][\w-]*)\b([^>]*)>/g;
     let match;
     while ((match = tagPattern.exec(wxml)) !== null) {
       const attrs = match[2] || '';
-      if (!/(?:bind|catch):?tap\s*=\s*["']\s*goMenu\s*["']/.test(attrs)) continue;
       const classMatch = /class\s*=\s*["']([^"']+)["']/.exec(attrs);
       if (!classMatch) continue;
-      // class 可能是多个，取第一个做选择器（够定位，微信选择器按 class 匹配）
-      const firstClass = classMatch[1].trim().split(/\s+/)[0];
-      if (!firstClass) continue;
-      return { selector: '.' + firstClass, tag: match[1], className: firstClass };
+      const classes = classMatch[1].trim().split(/\s+/).filter(Boolean);
+      if (classes.length === 0) continue;
+      for (const handler of wanted) {
+        const re = new RegExp('(?:bind|catch):?tap\\s*=\\s*["\']\\s*' + handler + '\\s*["\']');
+        if (!re.test(attrs)) continue;
+        candidates.push({ tag: match[1], classes, handler });
+        break;
+      }
+    }
+    for (const handler of wanted) {
+      const hit = candidates.find((c) => c.handler === handler);
+      if (!hit) continue;
+      // 选 class 时优先「看起来唯一的那个」：Base 常写 class="primary-button home__cta"，
+      // primary-button 可能被多处复用，home__cta 才是这条入口特有的。
+      // 启发式：取最后一个 class（组件语义类通常在前，页面特化类在后）；
+      // 若只有一个 class 就用它。
+      const className = hit.classes.length === 1 ? hit.classes[0] : hit.classes[hit.classes.length - 1];
+      return { selector: '.' + className, tag: hit.tag, className, handler };
     }
     return null;
+  }
+
+  /**
+   * goMenu 的历史专用名（保留给已有调用点），内部走通用实现。
+   */
+  function findGoMenuSelectorFromSource() {
+    return findHandlerSelectorFromSource('pages/home/index.wxml', ['goMenu']);
   }
 
   // 新骨架（FrontendPack 覆盖页）不再复用 Base 类名，必要时按可见文案做真实点击。
@@ -1848,10 +1877,19 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
               cta = node;
               ctaPath = 'CLICK（真实点击·候选源码里 bind:tap="goMenu" 的 <' + fromSource.tag
                 + ' class="' + fromSource.className + '">）';
+            } else {
+              // 源码里有绑定但运行态取不到节点：必须与「源码里真没有」分开报，
+              // 否则排查会被带偏（2026-12-07 就因为这句 detail 误以为 AI 没写入口）。
+              return {
+                status: 'BLOCKED',
+                detail: '候选源码里有 bind:tap="goMenu" 的 <' + fromSource.tag + ' class="' + fromSource.className
+                  + '">，但运行态取不到该节点（选择器 ' + fromSource.selector
+                  + ' 未命中：可能被 wx:if 隐藏、在自定义组件内部、或该 class 被同名节点覆盖）',
+              };
             }
           }
           if (!cta) {
-            return { status: 'BLOCKED', detail: '首页未渲染 .home__cta、home.goMenu 动作锚点、可点击的「开始点餐」文案节点，也没有绑定 goMenu 的元素' };
+            return { status: 'BLOCKED', detail: '首页未渲染 .home__cta、home.goMenu 动作锚点、可点击的「开始点餐」文案节点，候选源码里也没有任何绑定 goMenu 的元素' };
           }
         }
       }
@@ -1892,7 +1930,28 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
         });
         await sleep(1200);
       }
-      const tableNodes = await menu.$$('.menu__table');
+      // 找桌位元素：先按 Base class（AI 没改结构时最快），再按「谁绑定了 onPickTable」。
+      // 判据验的始终是行为：点击后 tableName 有没有值（下面 L1931 一行未改）。
+      let tableNodes = await menu.$$('.menu__table');
+      let tableSource = 'Base .menu__table';
+      if (!tableNodes || tableNodes.length === 0) {
+        const fromSource = findHandlerSelectorFromSource('pages/menu/index.wxml', ['onPickTable']);
+        if (fromSource) {
+          const node = await menu.$(fromSource.selector);
+          if (node) {
+            tableNodes = [node];
+            tableSource = '候选源码里 bind:tap="' + fromSource.handler + '" 的 <' + fromSource.tag
+              + ' class="' + fromSource.className + '">';
+          } else {
+            return {
+              status: 'BLOCKED',
+              detail: '候选源码里有 bind:tap="onPickTable" 的 <' + fromSource.tag + ' class="' + fromSource.className
+                + '">，但运行态取不到该节点（选择器 ' + fromSource.selector
+                + ' 未命中：可能被 wx:if 隐藏、在自定义组件内部、或该 class 被同名节点覆盖）',
+            };
+          }
+        }
+      }
       if (!tableNodes || tableNodes.length === 0) {
         const nowData = await menu.data();
         const backend = await readBackendTables(nowData);
@@ -1900,7 +1959,7 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
         return {
           status: 'NOT_RUN',
           critical: noTableData ? false : undefined,
-          detail: '菜单页未渲染 .menu__table（mode=' + nowData.mode
+          detail: '菜单页既没有 .menu__table，候选源码里也没有绑定 onPickTable 的元素（mode=' + nowData.mode
             + '，tableName=' + JSON.stringify(nowData.tableName || '')
             + '，tableOptions=' + JSON.stringify(nowData.tableOptions || [])
             + '，后端 /tables=' + JSON.stringify(backend.ids)
@@ -1918,7 +1977,7 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
         detail: '点击桌位后 tableName=' + JSON.stringify(after.tableName || '')
           + '，tableId=' + JSON.stringify(selectedTable.id)
           + '（可点节点 ' + tableNodes.length + ' 个，桌号来自后端 /tables）',
-        path: 'CLICK（真实点击）',
+        path: 'CLICK（真实点击·' + tableSource + '）',
       };
     }),
   );
@@ -1941,8 +2000,34 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
       if (!checkout) return { status: 'FAIL', detail: '结算页打开失败' };
       await sleep(2000);
       const checkoutData = await checkout.data();
-      const button = await checkout.$('.checkout__bar-button');
-      if (!button) return { status: 'BLOCKED', detail: '结算页未渲染提交按钮 .checkout__bar-button' };
+      // 找提交入口：先按 Base class，再按「谁绑定了 onSubmit」。
+      // 判据验的始终是行为：点了之后真实后端订单号有没有生成（下面 status 一行未改）。
+      let button = await checkout.$('.checkout__bar-button');
+      let submitSource = 'Base .checkout__bar-button';
+      if (!button) {
+        const fromSource = findHandlerSelectorFromSource('pages/checkout/index.wxml', ['onSubmit', 'onCheckout', 'onPay']);
+        if (fromSource) {
+          const node = await checkout.$(fromSource.selector);
+          if (node) {
+            button = node;
+            submitSource = '候选源码里 bind:tap="' + fromSource.handler + '" 的 <' + fromSource.tag
+              + ' class="' + fromSource.className + '">';
+          } else {
+            return {
+              status: 'BLOCKED',
+              detail: '候选源码里有 bind:tap="' + fromSource.handler + '" 的 <' + fromSource.tag + ' class="'
+                + fromSource.className + '">，但运行态取不到该节点（选择器 ' + fromSource.selector
+                + ' 未命中：可能被 wx:if/disabled 隐藏、在自定义组件内部、或该 class 被同名节点覆盖）',
+            };
+          }
+        }
+      }
+      if (!button) {
+        return {
+          status: 'BLOCKED',
+          detail: '结算页既没有 .checkout__bar-button，候选源码里也没有绑定 onSubmit/onCheckout/onPay 的元素',
+        };
+      }
       await button.tap();
       await sleep(3000);
       const current = await miniProgram.currentPage();
@@ -1965,7 +2050,7 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
           + ' · 订单记录 tableId=' + JSON.stringify(orderTableId || '(订单对象未返回)')
           + (selectedTable.name ? (tableNameMatches ? '（结算页一致）' : '（结算页不一致）') : '（本单未选桌：后端无餐台数据，不做一致性断言）')
           + '；结算页演示支付提示=' + JSON.stringify(payHint),
-        path: 'CLICK（真实点击）+ HANDLER_CALL（补足购物车）',
+        path: 'CLICK（真实点击·' + submitSource + '）+ HANDLER_CALL（补足购物车）',
       };
     }),
   );

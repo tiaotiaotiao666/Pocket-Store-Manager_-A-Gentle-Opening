@@ -608,6 +608,17 @@ export function describeCodeEditFailure(code) {
     return '回滚没有完全成功：可能已有部分写入，请重新构建候选后再采用（当前候选文件不可信）。';
   }
   if (value === 'CODE_LOOP_CONFIG_INVALID') return '轮次或时间上限不合法，本次没有运行。';
+  // 2026-12-07：下面这两个码原来会被 /^CODE_EDIT_/ 兜住，拿到「本轮无可用补丁（模型提案
+  // 未通过 code-edit 校验）」这句与事实无关的解释 —— 用户以为模型没写出东西，实际补丁已落盘、
+  // 卡的是微信运行时里某条交互没取得结论。这会把排查方向带偏，必须先于 CODE_EDIT_ 前缀判断。
+  if (value === 'CODE_EDIT_RUNTIME_INTERACTION_NOT_RUN') {
+    return '微信运行时里有一条关键交互没取得结论（BLOCKED），本轮不构成通过；补丁已落盘，详见上方判定。';
+  }
+  if (value === 'CODE_EDIT_RUNTIME_INTERACTION_FAIL') {
+    return '微信运行时里有一条关键交互真实失败，本轮不构成通过。';
+  }
+  if (value === 'CODE_EDIT_RUNTIME_PAGE_NOT_RUN') return '微信运行时里有页面没取得结论（BLOCKED），本轮不构成通过。';
+  if (value === 'CODE_EDIT_RUNTIME_PAGE_FAIL') return '微信运行时里有页面真实失败，本轮不构成通过。';
   if (/^CODE_EDIT_/.test(value)) return '本轮无可用补丁（模型提案未通过 code-edit 校验）。';
   if (/^CODE_LOOP_/.test(value)) return '编辑—验证循环未通过，本轮不构成验收。';
   // 兜底句绝不吞掉码：未分类失败必须把码显示出来，否则用户和排查的人都只能看到

@@ -69,7 +69,7 @@ export const CODE_TURN_FACTS_RESOLVER = Symbol('CODE_TURN_FACTS_RESOLVER');
 export type CodeTurnFactsResolver = () => CodeTurnFacts;
 
 /** 单次 code-turn 输出上限：比对话默认值高，但仍受适配器硬上限（8000）约束。 */
-export const CODE_TURN_MODEL_MAX_TOKENS = 6_000;
+export const CODE_TURN_MODEL_MAX_TOKENS = 16_000;
 
 /** 默认墙钟上限；契约要求不得低于 90 秒（历史成功请求约 70 秒）。 */
 export const CODE_TURN_DEFAULT_TIMEOUT_MS = 120_000;

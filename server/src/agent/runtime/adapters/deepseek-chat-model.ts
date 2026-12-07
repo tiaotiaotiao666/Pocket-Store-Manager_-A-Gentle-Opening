@@ -45,7 +45,14 @@ export type DeepseekResponseInvalidReason =
   | 'invalid_json'
   | 'choices_missing'
   | 'message_missing'
-  | 'empty_message';
+  | 'empty_message'
+  /**
+   * 2026-12-07 新增：正文为空**且**上游 `finish_reason=length`。
+   * 与 `empty_message` 必须分开 —— 这不是「模型没说话」，而是「输出预算被 reasoning
+   * 吃光、正文没轮到写就截断」。混在一起会被报成「模型暂时不可用」，把一个
+   * 配置问题伪装成服务故障（真实事故里因此重试两次、最终 CODE_TURN_MODEL_UNAVAILABLE）。
+   */
+  | 'truncated_empty';
 
 const DEFAULT_BASE_URL = 'https://api.deepseek.com';
 const DEFAULT_MODEL = 'deepseek-chat';
@@ -55,8 +62,14 @@ const DEFAULT_TIMEOUT_MS = 30_000;
 const MAX_TIMEOUT_MS = 120_000;
 const DEFAULT_MAX_TOKENS = 1_200;
 const MIN_MAX_TOKENS = 100;
-// 视觉/重构类输出可能较长：允许调用方提高到 8000，但仍必须有硬上限。
-const MAX_MAX_TOKENS = 8_000;
+// 2026-12-07 真实事故：这个硬上限原本是 8000，导致 code-turn（要吐出整份 code-edit.v1
+// 补丁提案）在 prompt 5736~8363 token 时必然 `finishReason=length` + `empty_message` ——
+// 推理模型的 reasoning_content 吃光输出预算，正文一个字都没写出来就截断，
+// 而适配器把它报成 empty_message → 重试两次 → CODE_TURN_MODEL_UNAVAILABLE，
+// 界面显示「模型暂时不可用」（真实原因是输出预算不够）。
+// 实测（同一提示词、deepseek-flash）：6000 截断成空；8000 在大 prompt 下仍会截断；
+// 16000 能稳定拿到正文。提案上限 maxTotalContentBytesPerTurn=49152 字节也要求这个量级。
+const MAX_MAX_TOKENS = 32_000;
 const MAX_ASSISTANT_CONTENT_CHARS = 20_000;
 
 export interface DeepseekChatSettings {
@@ -309,7 +322,9 @@ export class DeepseekChatModel implements ChatModel {
     const content = truncateCharacters(rawContent, MAX_ASSISTANT_CONTENT_CHARS);
     const toolCalls = extractToolCalls(message.tool_calls);
     if (content.trim().length === 0 && toolCalls.length === 0) {
-      logInvalid('empty_message', { finishReason, usage });
+      // 截断导致的空正文与「模型真的没说话」必须分开报：前者是输出预算问题
+      // （reasoning 吃光 max_tokens），后者才是模型异常。混为一类会让排查方向错。
+      logInvalid(finishReason === 'length' ? 'truncated_empty' : 'empty_message', { finishReason, usage });
       throw invalidResponseError();
     }
 

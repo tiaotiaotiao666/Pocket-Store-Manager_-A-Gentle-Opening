@@ -2115,34 +2115,21 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
       const candidate = context.candidate;
 
       const dryRunFor = async (input) => {
-        const projection = isPlainObject(input && input.projection) ? input.projection : {};
-        const overlayDir = typeof projection.overlayDir === 'string' && path.isAbsolute(projection.overlayDir)
-          ? projection.overlayDir
-          : path.join(input.attemptDir, 'overlay');
-        const materialized = {
-          ok: true,
+        // 2026-12-07（B 方案）：code-edit 链路的候选本身就是一棵完整可运行的小程序工程，
+        // 不再交给 Composer 编排（那套对 frontend-pack 资产有 DSL 时代的 7 道内容闸：
+        // 禁 script/import、禁新增组件、禁改绑组件路径…会把 AI 的正常写法判成非法）。
+        // 改为「工程自身校验」：mini:check + 引用自洽，详见 code-edit-dry-run.cjs。
+        //
+        // 注入点：优先用 options.codeEditDryRun（测试/诊断可替换），否则用生产实现。
+        // 这样既不破坏既有测试的注入习惯，也不给生产路径留第二份实现。
+        const runner = typeof options.codeEditDryRun === 'function'
+          ? options.codeEditDryRun
+          : require('./frontend-reconstruct/code-edit-dry-run.cjs').runCodeEditDryRun;
+        const dryRunResult = await runner({
           attemptDir: input.attemptDir,
-          attempt: input.attempt,
-          candidateDir: path.join(input.attemptDir, 'candidate'),
-          overlayDir,
-          overlayRegistryRoot: overlayDir,
-          assetRoots: Array.isArray(projection.assetRoots) && projection.assetRoots.length > 0
-            ? projection.assetRoots
-            : [overlayDir],
-          candidate,
-          files: Array.isArray(context.meta && context.meta.files) ? context.meta.files : [],
-        };
-        const dryRunResult = await reconstruct.dryRunCandidate({
-          materialized,
-          userDataDir: state.userDataDir,
-          projectId,
-          runId,
-          revision: input.attempt,
-          // round 只用于证据/日志区分轮次（dry-run 自身不认识它，会忽略）。
+          projection: isPlainObject(input && input.projection) ? input.projection : {},
           round: input.round,
           signal: session.signal,
-          ...(state.planFile ? { planFile: state.planFile } : {}),
-          onStage: (stage, detail) => emitProgress(state, session, stage, input.round),
         });
         // 回灌前归一 code（服务端只认契约 errorCode 正则）。
         return normalizeCodeLoopResult(dryRunResult);

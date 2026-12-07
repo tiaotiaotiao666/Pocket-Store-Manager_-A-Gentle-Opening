@@ -495,21 +495,26 @@ test('回灌归一：dry-run/verify 的小写码被映射成 CODE_LOOP_*，回�
     enableCodeLoop: true,
     codeLoopTransport: transport,
     codeLoopDeps: loop.deps,
+    // 2026-12-07（B 方案）：code-edit 链路的 dry-run 已换成「工程自身校验」，
+    // 不再走 reconstruct.dryRunCandidate（那是 DSL 链路的 Composer 编排）。
+    // 这里注入 stub 以便制造「第 1 轮失败 → 第 2 轮带 issues 回灌」的场景。
+    codeEditDryRun: async ({ round }) => (round === 1
+      ? {
+        ok: false,
+        code: 'invalid',
+        summary: 'wxml 编译失败',
+        checks: [],
+        issues: [{ code: 'invalid', path: CANDIDATE_RELATIVE, message: '标签未闭合 missing closing tag' }],
+      }
+      : { ok: true, code: 'OK', summary: 'dry-run 通过', checks: [{ id: 'mini-check', status: 'pass' }], issues: [] }),
     loadSettings: async () => ({ config: { apiBaseUrl: 'http://127.0.0.1:3999/api/v1' } }),
     credentials: stubCredentials(),
     fetchImpl,
     reconstruct: Object.assign({}, defaultReconstruct, {
       workspace,
-      // 第 1 轮编译失败，且证据里带的是小写码（adoption 侧口径）
-      dryRunCandidate: async ({ round }) => (round === 1
-        ? {
-          ok: false,
-          code: 'invalid',
-          summary: 'wxml 编译失败',
-          checks: [],
-          issues: [{ code: 'invalid', path: CANDIDATE_RELATIVE, message: '标签未闭合 missing closing tag' }],
-        }
-        : { ok: true, code: 'OK', summary: 'dry-run 通过', checks: [{ id: 'mini-check', status: 'pass' }], issues: [] }),
+      // dryRunCandidate 已不再被 code-edit 链路调用（B 方案改走 codeEditDryRun 注入），
+      // 这里保留 stub 只是为了让 reconstruct 对象结构完整；真正生效的是上面的 codeEditDryRun。
+      dryRunCandidate: async () => ({ ok: true, code: 'OK', summary: 'unused', checks: [], issues: [] }),
       // 第 2 轮微信工具不可用：code 也是小写
       verifyRuntimeCandidate: async () => ({
         status: 'BLOCKED',

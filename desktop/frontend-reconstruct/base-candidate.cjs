@@ -173,6 +173,104 @@ function copyBaseTree(baseDir, destDir, listing) {
   }
 }
 
+/**
+ * 仅存在于镜像的用户资产（2026-12-07 真实事故）。
+ *
+ * `pages/home/index.json` 引用了 `/components/poster-carousel/index`，但该组件只在
+ * `miniprogram/` 镜像里，真源 `templates/base/ordering-base/1.0.0/src` 没有它
+ * （AGENTS.md 记为「仅存在于镜像里的用户资产，同步脚本保留不删」）。
+ * 后果：物化出的候选从一开始就是坏的 —— mini:check 报
+ * `components/poster-carousel: 缺少 index.js/wxml/wxss/json`，参考图运行永远
+ * 走不到微信验证。
+ *
+ * 这里在 staging 阶段把缺失的组件从镜像补齐。**只补「真源页面已经引用、但真源里没有」
+ * 的组件**，不引入任何真源未引用的文件；镜像不可读时如实跳过（不猜、不伪造），
+ * 让 mini:check 自己报出来。
+ */
+function supplementMirrorOnlyComponents(stagingDir, mirrorRoot) {
+  const added = [];
+  if (typeof mirrorRoot !== 'string' || mirrorRoot === '' || !fs.existsSync(mirrorRoot)) return added;
+
+  // 收集 staging 里所有 usingComponents 引用的组件路径（页面 json + app.json）。
+  const referenced = new Set();
+  const collect = (dir) => {
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) collect(full);
+      else if (entry.name.endsWith('.json')) {
+        let parsed;
+        try { parsed = JSON.parse(fs.readFileSync(full, 'utf8')); } catch { continue; }
+        const using = parsed && typeof parsed === 'object' ? parsed.usingComponents : null;
+        if (!using || typeof using !== 'object') continue;
+        for (const target of Object.values(using)) {
+          if (typeof target !== 'string' || target === '') continue;
+          // 只认工程根相对路径（/components/xxx/index）；页面相对路径由页面自己负责。
+          if (!target.startsWith('/')) continue;
+          referenced.add(target.slice(1));
+        }
+      }
+    }
+  };
+  collect(stagingDir);
+
+  for (const relative of referenced) {
+    const target = path.join(stagingDir, relative);
+    const hasAny = ['.wxml', '.js', '.json', '.wxss'].some((ext) => fs.existsSync(target + ext));
+    if (hasAny) continue;
+    const mirrorDir = path.dirname(path.join(mirrorRoot, relative));
+    if (!fs.existsSync(mirrorDir)) continue;
+    let entries;
+    try { entries = fs.readdirSync(mirrorDir, { withFileTypes: true }); } catch { continue; }
+    const base = path.basename(relative);
+    for (const entry of entries) {
+      if (!entry.isFile()) continue;
+      if (!entry.name.startsWith(base + '.')) continue;
+      const from = path.join(mirrorDir, entry.name);
+      const to = path.join(path.dirname(target), entry.name);
+      try {
+        fs.mkdirSync(path.dirname(to), { recursive: true });
+        fs.copyFileSync(from, to);
+        added.push(path.relative(stagingDir, to).split(path.sep).join('/'));
+      } catch {
+        /* 单个文件复制失败不阻断：让 mini:check 如实报出来 */
+      }
+    }
+  }
+  return added;
+}
+
+/**
+ * 从候选树实际内容列出文件（POSIX 相对路径，排序稳定）。
+ * 用于 attempt.json 的 files 字段 —— 必须反映候选树真实内容，
+ * 不能用真源清单（staging 阶段可能补齐了镜像独有组件）。
+ */
+function listCandidateFiles(candidateDir) {
+  const files = [];
+  const walk = (current, relative) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(current, { withFileTypes: true });
+    } catch (error) {
+      return;
+    }
+    for (const entry of entries) {
+      const nextRelative = relative === '' ? entry.name : relative + '/' + entry.name;
+      if (entry.name === '.' || entry.name === '..' || entry.name.includes('\\')) continue;
+      const absolute = path.join(current, entry.name);
+      if (entry.isDirectory()) {
+        walk(absolute, nextRelative);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      files.push(nextRelative);
+    }
+  };
+  walk(candidateDir, '');
+  return files.sort();
+}
+
 /** 从候选里读页面 id（`pages/<id>/**`），只作元数据展示用。 */
 function readPageIds(candidateDir) {
   const pagesDir = path.join(candidateDir, PAGE_DIR);
@@ -271,6 +369,8 @@ function materializeBaseCandidate(options) {
   try {
     // 先全部复制到 staging，再整体 rename 成 candidate：要么完整起点，要么什么都没有。
     copyBaseTree(baseDir, stagingDir, listing);
+    // 补齐「真源页面已引用、但真源里没有」的镜像独有组件（见 supplementMirrorOnlyComponents）。
+    supplementMirrorOnlyComponents(stagingDir, path.join(workspace.REPO_ROOT, 'miniprogram'));
     const staged = fs.readdirSync(stagingDir);
     if (staged.length === 0) {
       cleanup();
@@ -284,7 +384,10 @@ function materializeBaseCandidate(options) {
 
   try {
     const integrity = treeSha256(candidateDir);
-    const candidateFiles = listing.files.map((file) => file.path);
+    // 候选文件清单必须从**候选树实际内容**读，不能用真源 listing：
+    // staging 阶段可能补齐了镜像独有组件（见 supplementMirrorOnlyComponents），
+    // 用真源清单会让 attempt.json 的 files 漏记那些文件，下游按 files 校验时对不上。
+    const candidateFiles = listCandidateFiles(candidateDir);
     const pages = readPageIds(candidateDir);
     const createdAt = new Date(Number(typeof opts.now === 'function' ? opts.now() : Date.now())).toISOString();
     const candidateId = 'base-' + String(integrity).replace(/^sha256:/, '').slice(0, 12);

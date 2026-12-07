@@ -99,12 +99,29 @@ test('物化 Base 真源：完整复制 137 个文件、关键文件逐字一致
   assert.ok(path.isAbsolute(result.attemptDir));
 
   // 候选 = 真源的一比一复制（用独立 walker 比对，不信任模块自己的清单）
+  // 2026-12-07 例外：真源 pages/home/index.json 引用了 /components/poster-carousel，
+  // 但该组件只在 miniprogram/ 镜像里、真源没有（AGENTS.md 记为镜像独有用户资产）。
+  // 物化时会把它补齐，否则候选从一开始就是坏的（mini:check 报缺四件套），
+  // 参考图运行永远走不到微信验证。因此候选 = 真源 + 补齐的镜像组件。
   const sourceFiles = walkFiles(BASE_SRC);
   const candidateDir = path.join(result.attemptDir, 'candidate');
   const copiedFiles = walkFiles(candidateDir);
   assert.ok(sourceFiles.length >= 100, '真源文件数应 ≥100，实际 ' + sourceFiles.length);
-  assert.deepEqual(copiedFiles, sourceFiles, '候选文件清单必须与真源完全一致');
-  assert.deepEqual(result.candidateFiles.slice().sort(), sourceFiles);
+  const supplemented = copiedFiles.filter((file) => !sourceFiles.includes(file));
+  assert.deepEqual(
+    supplemented.sort(),
+    [
+      'components/poster-carousel/index.js',
+      'components/poster-carousel/index.json',
+      'components/poster-carousel/index.wxml',
+      'components/poster-carousel/index.wxss',
+    ],
+    '只允许补齐真源已引用但真源缺失的镜像组件，不得引入任何其它文件',
+  );
+  for (const file of sourceFiles) {
+    assert.ok(copiedFiles.includes(file), '真源文件必须全部复制：' + file);
+  }
+  assert.deepEqual(result.candidateFiles.slice().sort(), copiedFiles.slice().sort());
   for (const key of ['app.json', 'app.js', 'project.config.json', 'pages/home/index.wxml']) {
     assert.ok(copiedFiles.includes(key), '缺少关键文件 ' + key);
     assert.equal(
@@ -131,7 +148,8 @@ test('物化 Base 真源：完整复制 137 个文件、关键文件逐字一致
   assert.deepEqual(meta.candidate.pages, [
     'checkout', 'home', 'menu', 'merchant-orders', 'mine', 'order-detail', 'orders', 'product-detail',
   ]);
-  assert.deepEqual(meta.files.slice().sort(), sourceFiles);
+  // 元数据里的 files 清单必须与候选树一致（含补齐的镜像组件），不能只记真源。
+  assert.deepEqual(meta.files.slice().sort(), copiedFiles.slice().sort());
 
   const run = JSON.parse(fs.readFileSync(path.join(userDataDir, 'projects', 'p_base1234', 'frontend-runs', result.runId, 'run.json'), 'utf8'));
   assert.equal(run.schemaVersion, 'frontend-run.v1');
@@ -388,6 +406,16 @@ function channelHarness(t, overrides) {
   const created = ipc.createFrontendReconstructIpc({
     userDataDir,
     enableCodeLoop: true,
+    // 2026-12-07（B 方案）：code-edit 链路的 dry-run 已换成「工程自身校验」，
+    // 不再走 reconstruct.dryRunCandidate（DSL 链路的 Composer 编排）。
+    // 这里把 opts.dryRunCandidate 同时接到新注入点，保持既有夹具语义不变。
+    codeEditDryRun: opts.dryRunCandidate || (async () => ({
+      ok: false,
+      code: 'invalid',
+      summary: 'wxml 编译失败',
+      checks: [],
+      issues: [{ code: 'invalid', path: 'pages/home/index.wxml', message: '标签未闭合' }],
+    })),
     codeLoopTransport: opts.transport || (async () => ({ ok: true, proposal: { operations: [{ op: 'write', path: 'pages/home/index.wxml', content: '<view class="hero">{{title}}</view>' }] } })),
     codeLoopDeps: {
       // useProductionListFiles: 让通道用真实清单（含 assets），验证「模型看得见图」

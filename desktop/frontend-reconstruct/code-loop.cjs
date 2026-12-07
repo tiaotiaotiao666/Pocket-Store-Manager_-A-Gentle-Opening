@@ -702,13 +702,29 @@ function readCandidateFiles(root) {
 }
 
 /**
- * 默认投影刷新（生产路径）�? *
- * `materializeCandidate` �?FrontendPack 文件同时写进 `candidate/`（可编辑正文）与
- * `overlay/`（Composer 真正读的注册表副�?+ 资产完整性摘要）。code-edit 改的�? * `candidate/`，因此每轮应用补丁后必须�?*新目�?*重建一�?overlay
- * （`writeOverlayFiles` �?`wx` 落盘，不覆盖旧文件），否�?dry-run/微信验证对着的是旧副本�? */
+ * 默认投影刷新（生产路径）。
+ *
+ * 2026-12-07 改法（code-edit 链路不再借用 DSL 的资产打包器）：
+ * 旧实现把候选整棵树交给 `registry-overlay.cjs` 打包成 frontend-pack 资产，
+ * 而那套要求候选里必须有 `manifest.json` 与 `preview/` 四态 JSON —— 那是 DSL
+ * 渲染器的产物（`render.cjs` 生成）。DSL 下线后本链路从 Base 骨架直接物化，
+ * 根本没有这两个文件，于是每轮投影必然失败：
+ *   `CODE_LOOP_PROJECTION_FAILED` / 「候选资产必须包含 manifest.json」
+ * 而且 Composer 侧（`scripts/composer/registry.cjs`）读 manifest 后还会施加
+ * DSL 时代的 7 道内容闸（禁 script/import、禁新增组件、禁改绑组件路径…），
+ * 那正是「限制模型表达形式」的遗留，与本链路「AI 自己写完整小程序代码」相悖。
+ *
+ * 现在改为：候选本身就是一棵**完整可运行的小程序工程**（app.json + pages/ +
+ * components/ + services/ + domain/ 全在），overlay 就是它的逐字节副本。
+ * 返回形状与旧实现完全一致（overlayDir / overlayRegistryRoot / assetRoots /
+ * integrity），调用方与 dry-run 的硬闸（`overlayRegistryRoot` 必须等于
+ * `overlayDir`）都不用改。
+ *
+ * 仍然 fail-closed 的两条：候选必须含 `app.json`、必须含 `pages/` 目录 ——
+ * 没有它们就谈不上「小程序工程」，不在这里替调用方猜。
+ */
 function defaultReproject(input) {
   const source = input || {};
-  const overlay = require('./registry-overlay.cjs');
   const attemptDir = source.attemptDir;
   const round = source.round;
   if (typeof attemptDir !== 'string' || !path.isAbsolute(attemptDir)) {
@@ -720,32 +736,52 @@ function defaultReproject(input) {
   }
   const read = readCandidateFiles(path.join(attemptDir, 'candidate'));
   if (!read.ok) return read;
-  const trusted = overlay.loadTrustedRegistry({});
-  if (!trusted.ok) {
-    return fail(CODES.PROJECTION_FAILED, '可信注册表不可用：' + boundedDetail(trusted.message || trusted.code));
+
+  // fail-closed：候选必须真的是一棵小程序工程，否则 dry-run/微信验证无从谈起。
+  if (!read.files.has('app.json')) {
+    return fail(CODES.PROJECTION_FAILED, '候选缺少 app.json，不是可运行的小程序工程');
   }
-  const projection = overlay.buildOverlayProjection({
-    loaded: trusted.loaded,
-    candidate: { id: candidate.id, version: candidate.version },
-    candidateFiles: read.files,
-  });
-  if (!projection.ok) {
-    return fail(CODES.PROJECTION_FAILED, 'overlay 投影构造失败：' + boundedDetail(projection.message || projection.code));
+  let hasPagesDir = false;
+  for (const relative of read.files.keys()) {
+    if (relative.startsWith('pages/')) { hasPagesDir = true; break; }
   }
+  if (!hasPagesDir) {
+    return fail(CODES.PROJECTION_FAILED, '候选缺少 pages/ 目录，没有可验证的页面');
+  }
+
   const overlayDir = path.join(attemptDir, 'code-edit-overlays', 'overlay-' + round);
-  const written = overlay.writeOverlayFiles(overlayDir, projection.files, { expectedPrivateRoot: attemptDir });
-  if (!written.ok) {
-    return fail(CODES.PROJECTION_FAILED, 'overlay 投影落盘失败：' + boundedDetail(written.message || written.code));
+  // 必须先清空：同一个 attempt 重跑同一轮时 overlay 已存在，残留的旧文件会让
+  // dry-run/微信验证对着「上一轮的副本 + 本轮新文件」混合体，得到不可信的结论。
+  try {
+    fs.rmSync(overlayDir, { recursive: true, force: true });
+    fs.mkdirSync(overlayDir, { recursive: true });
+  } catch (error) {
+    return fail(CODES.PROJECTION_FAILED, 'overlay 目录重建失败：' + boundedDetail(error));
   }
-  const verified = overlay.verifyOverlay({ overlayRoot: overlayDir });
-  if (!verified.ok) {
-    return fail(CODES.PROJECTION_FAILED, 'overlay 投影校验失败：' + boundedDetail(verified.message || verified.code));
+
+  for (const [relative, buffer] of read.files) {
+    const target = path.join(overlayDir, relative);
+    try {
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, buffer);
+    } catch (error) {
+      return fail(CODES.PROJECTION_FAILED, 'overlay 投影落盘失败：' + toPosix(relative));
+    }
   }
+
+  // integrity 仍要给：它让「投影与候选是否一致」可校验（t44 的重放器靠它自证没被改写）。
+  // 对整棵树做确定性摘要：路径排序 + 逐文件 sha256，这样同一棵树两次投影得到同一值。
+  // 注意 digest.sha256 返回值已带 `sha256:` 前缀，不要再加一层。
+  const treeDigest = [];
+  for (const relative of [...read.files.keys()].sort()) {
+    treeDigest.push(relative + ':' + digest.sha256(read.files.get(relative)));
+  }
+  const integrity = digest.sha256(treeDigest.join('\n'));
   return ok({
     overlayDir,
     overlayRegistryRoot: overlayDir,
-    assetRoots: overlay.overlayAssetRoots(overlayDir),
-    integrity: projection.candidate && projection.candidate.integrity ? projection.candidate.integrity : null,
+    assetRoots: [overlayDir],
+    integrity: typeof integrity === 'string' && integrity.startsWith('sha256:') ? integrity : 'sha256:' + integrity,
   });
 }
 

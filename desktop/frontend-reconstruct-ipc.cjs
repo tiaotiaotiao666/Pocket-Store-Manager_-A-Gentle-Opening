@@ -1912,35 +1912,49 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
     return { baseUrl, authorization };
   }
 
-  /** code-turn 传输：只发契约字段，错误码原样交回循环分类（不在这里改语义）。 */
+  /**
+   * code-turn 传输：只发契约字段，错误码原样交回循环分类（不在这里改语义）。
+   *
+   * 2026-12-07 新增「401 → 重新申请本地会话 → 只重试一次」：
+   * 服务端的桌面短期会话是**进程内内存表**（`getSharedDesktopStore()`），
+   * 服务端一重启（改配置、重新编译、验证提示词…）旧 token 立即失效。
+   * 旧实现把凭证固定在闭包里，遇到 401 只会上报 `AUTH_INVALID`，
+   * 用户看到「编辑—验证循环未通过」却不知道是凭证问题，只能手动重启桌面。
+   * 这里只在 401/403 时重连一次：既能自愈，又不会变成无限重试风暴。
+   */
   function createCodeTurnTransport(context, session) {
     const url = context.baseUrl + '/agent/frontend-reconstruct/code-turn';
     return async (request) => {
-      const controller = new AbortController();
-      const timer = setTimeout(() => {
-        try {
-          controller.abort();
-        } catch (error) {
-          /* 中止失败由下面的 catch 兜住 */
-        }
-      }, CODE_LOOP_TURN_TIMEOUT_MS);
-      const watcher = setInterval(() => {
-        if (session.signal.cancelled) {
+      // 从 context 读（而不是闭包快照）：重连后把新 token 回写 context，
+      // 后续轮次才不会又用回已经失效的旧 token。
+      let authorization = context.authorization;
+      let reconnected = false;
+      for (;;) {
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
           try {
             controller.abort();
           } catch (error) {
-            /* 同上 */
+            /* 中止失败由下面的 catch 兜住 */
           }
-        }
-      }, 100);
-      try {
+        }, CODE_LOOP_TURN_TIMEOUT_MS);
+        const watcher = setInterval(() => {
+          if (session.signal.cancelled) {
+            try {
+              controller.abort();
+            } catch (error) {
+              /* 同上 */
+            }
+          }
+        }, 100);
+        try {
         const response = await state.fetchImpl(url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json; charset=utf-8',
             Accept: 'application/json',
             'X-Agent-Contract': CODE_EDIT_CONTRACT.CONTRACT_VERSION,
-            Authorization: context.authorization,
+            Authorization: authorization,
           },
           body: JSON.stringify(request),
           signal: controller.signal,
@@ -1971,6 +1985,21 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
         if (session.signal.cancelled || status === 499) {
           return { ok: false, code: upstream || codeLoop.TURN_ERROR_CODES.ABORTED };
         }
+        // 凭证失效（服务端重启后桌面短期会话表被清空）：重新申请一次会话再试。
+        // 只重连一次 —— 第二次仍 401 就如实上报，避免无限重试风暴。
+        if ((status === 401 || status === 403) && !reconnected
+          && state.credentials && typeof state.credentials.getAuthorization === 'function') {
+          reconnected = true;
+          if (typeof state.credentials.invalidate === 'function') state.credentials.invalidate();
+          const refreshed = await state.credentials.getAuthorization(context.baseUrl);
+          if (refreshed && refreshed.ok === true && typeof refreshed.authorization === 'string'
+            && refreshed.authorization !== '' && refreshed.authorization !== authorization) {
+            authorization = refreshed.authorization;
+            // 回写 context：本轮之后的所有轮次都用新 token，不再碰已失效的旧值。
+            context.authorization = refreshed.authorization;
+            continue;
+          }
+        }
         return {
           ok: false,
           code: upstream || CODES.CODE_LOOP_FAILED,
@@ -1986,6 +2015,7 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
       } finally {
         clearTimeout(timer);
         clearInterval(watcher);
+      }
       }
     };
   }

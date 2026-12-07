@@ -228,6 +228,9 @@ const ALLOWED_KEYS = Object.freeze({
   // T3：编辑—验证循环（渲染进程只能给 id、目标页、可选的参考图与已确认的补充要求）
   'frontend:run-code-loop': Object.freeze([
     'projectId', 'runId', 'attempt', 'mode', 'targetPages', 'image', 'instructions', 'maxRounds', 'wallClockMs',
+    // 2026-12-07 用户要求：先看 AI 写出来的结果，暂不跑 dryRun/微信验证/可观察项对照。
+    // 可选布尔，缺省 false（默认行为完全不变）。开启时终态如实为 NOT_RUN，绝不写 PASS。
+    'previewOnly',
   ]),
 });
 
@@ -2226,6 +2229,9 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
         instructions: typeof payload.instructions === 'string' ? payload.instructions.slice(0, 500) : '',
         maxRounds: rounds.rounds,
         wallClockMs: wallClock.wallClockMs,
+        // 预览模式：只落盘，跳过投影/静态校验/微信真实验证/可观察项对照。
+        // 只认严格的 true，缺省或任何其它值一律按完整流程跑（不猜、不夹取）。
+        previewOnly: payload.previewOnly === true,
         signal: session.signal,
         transport,
         dryRun: dryRunFor,

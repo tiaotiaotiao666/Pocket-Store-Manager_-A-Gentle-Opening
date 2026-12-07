@@ -75,6 +75,9 @@ export default function FrontendCandidatePanel({
   onCodeEditSummary = null,
 }) {
   const [partialConfirmed, setPartialConfirmed] = useState(false);
+  // 2026-12-07 用户要求：先看 AI 写出来的结果，暂不跑后续校验。
+  // 默认关（完整流程）；开启时主进程只落盘并如实回 NOT_RUN，绝不写 PASS。
+  const [previewOnly, setPreviewOnly] = useState(false);
   const safe = view || {};
   const request = safe.request || { utterance: '', targetPages: [], targetPageOptions: [] };
   const analysis = safe.analysis || null;
@@ -110,6 +113,7 @@ export default function FrontendCandidatePanel({
     instructions: request.utterance,
     image: codeEditSource.image || null,
     maxRounds: Number.isInteger(codeEditSource.maxRounds) ? codeEditSource.maxRounds : null,
+    previewOnly,
     api: codeEditApi,
     onSummary: onCodeEditSummary,
   });
@@ -264,6 +268,8 @@ export default function FrontendCandidatePanel({
       <CodeEditExperimentCard
         experiment={codeEdit}
         desktopMode={desktopMode}
+        previewOnly={previewOnly}
+        onPreviewOnlyChange={setPreviewOnly}
       />
 
       {/* T8：过程卡后面就是采用；撤销仍走项目既有的无状态化入口，不在这里重跑。 */}

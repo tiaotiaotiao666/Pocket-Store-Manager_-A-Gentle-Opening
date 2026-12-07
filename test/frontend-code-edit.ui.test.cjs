@@ -59,7 +59,12 @@ test('T4-2 入口在参考图重构阶段可见：有可读名称与稳定 id（
   assert.match(stage, /aria-label="用 AI 重构前端（实验）"/);
   // T8：单按钮流程 —— 不再有「先勾选启用实验模式」的开关。
   assert.doesNotMatch(stage, /id="frontend-code-edit-mode"/, '单按钮流程里不应该再有启用开关');
-  assert.doesNotMatch(stage, /type="checkbox"/, '过程卡里不应该再有勾选框');
+  // 2026-12-07 用户要求加了「只预览结果」勾选框（id=frontend-code-edit-preview-only），
+  // 它不是「启用实验模式」开关：主流程仍然常开，这个只决定跑不跑后续校验。
+  // 因此这里改为：除预览框之外不得有其它勾选框。
+  const checkboxes = [...stage.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map((match) => match[0]);
+  const nonPreview = checkboxes.filter((tag) => !/id="frontend-code-edit-preview-only"/.test(tag));
+  assert.deepEqual(nonPreview, [], '除「只预览结果」外不得有其它勾选框：' + JSON.stringify(nonPreview));
 
   const panel = read(PANEL_PATH);
   assert.match(panel, /import \{ CodeEditExperimentCard, useCodeEditExperiment \} from '\.\/FrontendReconstructStage\.jsx';/);

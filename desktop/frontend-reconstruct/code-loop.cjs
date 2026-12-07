@@ -101,6 +101,8 @@ const CODES = Object.freeze({
   RUNTIME_SCREENSHOT_MISSING: 'CODE_LOOP_RUNTIME_SCREENSHOT_MISSING',
   EVIDENCE_FAILED: 'CODE_LOOP_EVIDENCE_FAILED',
   ROLLBACK_FAILED: 'CODE_LOOP_ROLLBACK_FAILED',
+  // 预览模式（用户要求先看结果）：补丁已落盘但未跑后续校验，终态 NOT_RUN。
+  PREVIEW_ONLY: 'CODE_LOOP_PREVIEW_ONLY',
 });
 
 const ROUNDS_DEFAULT = Number.isInteger(LIMITS.roundsDefault) ? LIMITS.roundsDefault : 3;
@@ -1107,7 +1109,11 @@ async function runCodeLoop(options) {
   const finalize = async (status, code, summary, extra) => {
     const normalizedStatus = normalizeStatus(status);
     let rollbackInfo = null;
-    if (normalizedStatus !== STATUS.PASS && lastApplied) {
+    // 预览模式（2026-12-07 用户要求先看结果）：补丁必须留着给用户看，
+    // 所以**不回滚**。这与「非 PASS 一律回滚」的默认规则相反，因此必须显式区分 ——
+    // 其它任何非 PASS 终态仍然回滚，避免把坏候选留在盘上被误用。
+    const keepApplied = opts.previewOnly === true && normalizedStatus === STATUS.NOT_RUN;
+    if (normalizedStatus !== STATUS.PASS && lastApplied && !keepApplied) {
       const target = lastApplied;
       lastApplied = null;
       try {
@@ -1456,6 +1462,22 @@ async function runCodeLoop(options) {
     if (isCancelled(signal)) {
       finishRound(record, STATUS.NOT_RUN);
       return finalize(STATUS.NOT_RUN, CODES.CANCELLED, '编辑—验证循环在应用补丁之后被取消');
+    }
+
+    // ---- 预览模式（2026-12-07 用户要求）：只落盘，不做后续校验 ----
+    // 落盘已经完成（apply.ok=true，候选里就是 AI 写的代码），这里如实收尾：
+    // 终态 NOT_RUN、code=PREVIEW_ONLY，**绝不写 PASS**（AGENTS.md：BLOCKED/FAIL 不得以 ok:true
+    // 交给 UI；预览没跑微信真实运行时，更不能算验收）。
+    // 用途：用户想先看 AI 写出来的页面长什么样，暂不跑 dryRun/微信验证/可观察项对照。
+    if (opts.previewOnly === true) {
+      record.preview = { applied: true, skipped: ['project', 'dry-run', 'verify', 'observable'] };
+      writeRound(record);
+      finishRound(record, STATUS.NOT_RUN);
+      return finalize(
+        STATUS.NOT_RUN,
+        CODES.PREVIEW_ONLY,
+        '预览模式：补丁已应用到候选，未跑投影/静态校验/微信真实验证/可观察项对照（不构成验收）',
+      );
     }
 
     // ---- 2.5) 投影刷新：候选正文改了，overlay 副本与完整性摘要必须跟着重建 ----

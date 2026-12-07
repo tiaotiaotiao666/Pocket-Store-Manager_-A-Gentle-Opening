@@ -608,6 +608,11 @@ export function describeCodeEditFailure(code) {
     return '回滚没有完全成功：可能已有部分写入，请重新构建候选后再采用（当前候选文件不可信）。';
   }
   if (value === 'CODE_LOOP_CONFIG_INVALID') return '轮次或时间上限不合法，本次没有运行。';
+  // 预览模式（用户主动勾选）：补丁已落盘，但没跑后续校验 —— 必须说清「这不是失败」，
+  // 否则会被读成「又出问题了」。
+  if (value === 'CODE_LOOP_PREVIEW_ONLY') {
+    return '预览模式：补丁已应用到候选文件，未跑静态校验/微信真实验证/可观察项对照（不构成验收通过）。';
+  }
   // 2026-12-07：下面这两个码原来会被 /^CODE_EDIT_/ 兜住，拿到「本轮无可用补丁（模型提案
   // 未通过 code-edit 校验）」这句与事实无关的解释 —— 用户以为模型没写出东西，实际补丁已落盘、
   // 卡的是微信运行时里某条交互没取得结论。这会把排查方向带偏，必须先于 CODE_EDIT_ 前缀判断。
@@ -889,6 +894,9 @@ export function normalizeCodeEditStartPayload(input = {}) {
   if (Number.isInteger(source.wallClockMs) && source.wallClockMs > 0) {
     payload.wallClockMs = source.wallClockMs;
   }
+  // 2026-12-07 用户要求：先看 AI 写出来的结果，暂不跑 dryRun/微信验证/可观察项对照。
+  // 只认严格的 true；缺省或其它值一律按完整流程跑（不猜、不夹取）。
+  if (source.previewOnly === true) payload.previewOnly = true;
   const image = isPlainObject(source.image) ? source.image : null;
   if (image && typeof image.dataBase64 === 'string' && image.dataBase64
     && typeof image.mediaType === 'string' && image.mediaType) {

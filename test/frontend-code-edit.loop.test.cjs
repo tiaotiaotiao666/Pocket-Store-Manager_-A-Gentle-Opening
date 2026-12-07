@@ -914,9 +914,11 @@ test('IPC：默不注册 code-loop 通道；开启后只多一个 frontend:run-c
 
   // 渲染进程能给的键只有这些，目录/通道/命令传不进来
   // T7 起多一个 `mode`（'base'|'attempt'），只决定「起点从哪来」，仍不接受目录/路径类键。
+  // 2026-12-07 起多一个 `previewOnly`（严格布尔，缺省 false）：用户要求先看 AI 写出来的结果，
+  // 暂不跑静态校验/微信真实验证/可观察项对照。它不引入任何目录/路径/命令能力。
   assert.deepStrictEqual(
     [...ipc.ALLOWED_KEYS['frontend:run-code-loop']].sort(),
-    ['attempt', 'mode', 'image', 'instructions', 'maxRounds', 'projectId', 'runId', 'targetPages', 'wallClockMs'].sort(),
+    ['attempt', 'mode', 'image', 'instructions', 'maxRounds', 'previewOnly', 'projectId', 'runId', 'targetPages', 'wallClockMs'].sort(),
   );
 });
 

@@ -146,6 +146,7 @@ export function useCodeEditExperiment(options = {}) {
     instructions = '',
     image = null,
     maxRounds = null,
+    previewOnly = false,
     api = null,
     onSummary,
   } = options;
@@ -208,6 +209,7 @@ export function useCodeEditExperiment(options = {}) {
       instructions,
       image,
       maxRounds,
+      previewOnly,
     });
     if (!built.ok) {
       setPhase('idle');
@@ -249,7 +251,7 @@ export function useCodeEditExperiment(options = {}) {
       step.state === 'running' ? { ...step, state: passed ? 'done' : 'fail' } : step
     )));
     return outcome;
-  }, [enabled, bridge, projectId, runId, attempt, startMode, targetPages, instructions, image, maxRounds]);
+  }, [enabled, bridge, projectId, runId, attempt, startMode, targetPages, instructions, image, maxRounds, previewOnly]);
 
   const cancel = useCallback(async () => {
     if (!running || !bridge.canCancel) return null;
@@ -322,6 +324,8 @@ function codeEditStepStateLabel(state) {
 export function CodeEditExperimentCard({
   experiment,
   desktopMode = true,
+  previewOnly = false,
+  onPreviewOnlyChange = null,
 }) {
   const safe = experiment || {};
   const view = safe.view || null;
@@ -340,6 +344,18 @@ export function CodeEditExperimentCard({
         上传参考图、点下面的按钮即可：模型只产出有界补丁提案，落盘/编译/微信真实验证/回滚都由桌面主进程完成；
         没有候选时主进程会先按 Base 骨架物化一个新的候选轮次。
       </p>
+      {typeof onPreviewOnlyChange === 'function' ? (
+        <label className="screen-ref-note" htmlFor="frontend-code-edit-preview-only">
+          <input
+            type="checkbox"
+            id="frontend-code-edit-preview-only"
+            checked={previewOnly === true}
+            disabled={running}
+            onChange={(event) => onPreviewOnlyChange(event.target.checked === true)}
+          />
+          {' '}只预览结果（跳过静态校验 / 微信真实验证 / 可观察项对照；不会算验收通过）
+        </label>
+      ) : null}
       <div className="screen-ref-actions">
         <button
           type="button"

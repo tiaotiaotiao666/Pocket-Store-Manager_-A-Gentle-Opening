@@ -69,6 +69,7 @@ import {
   isExplicitDiscard,
 } from './domain/saveSwitchGuard.mjs';
 import {
+  FRONTEND_CODE_EDIT_ROUNDS,
   pickFrontendReconstructSession,
   restoreFrontendReconstructSession,
 } from './domain/frontendReconstructSession.mjs';
@@ -600,6 +601,15 @@ function readImageFileAsBase64(file) {
   });
 }
 
+/**
+ * T4b：「AI 直接改代码（实验）」的摘要只由候选面板回传，App 只做**合并**——
+ * 没有摘要时原样返回 `frontendState`，这样默认（实验关闭 / 从没跑过）时
+ * 写进 project.json 的内容与既有 DSL 链路完全一致。
+ */
+function withCodeEditSummary(frontendState, codeEditSummary) {
+  return codeEditSummary ? { ...frontendState, codeEdit: codeEditSummary } : frontendState;
+}
+
 export default function App() {
   const [state, dispatch] = useReducer(reducer, undefined, createInitialState);
   // P4：候选前端的独立状态机（不塞进 sessionMachine，避免与 P5 持久化改造互相踩踏）。
@@ -725,6 +735,9 @@ export default function App() {
   const [frontendCandidateRecord, setFrontendCandidateRecord] = useState(null);
   // P6：候选前端本轮的真实耗时（只在真实 runId 下累计；没有就显示不了，不伪造）。
   const [frontendTiming, setFrontendTiming] = useState({ runId: null, startedAt: null, endedAt: null });
+  // T4b：「AI 直接改代码（实验）」的落盘摘要。只由候选面板回传、只在 App 层合并进文档，
+  // 不进 reducer、不参与识别/构建/验证/采用任何门槛；默认 null = 实验没跑过（dsl/NOT_RUN）。
+  const [frontendCodeEditSummary, setFrontendCodeEditSummary] = useState(null);
   // 真实截图回传面板状态（工程目录来自 deploy.result，不复制到持久化文档）。
   const [realPreview, setRealPreview] = useState({ screenshots: [], busy: false, error: null });
   const templateReviseBusy = useRef(false);
@@ -804,9 +817,29 @@ export default function App() {
   const previewViewModels = useMemo(() => buildSessionPreviewViewModels(state), [state]);
   // P4：候选前端视图模型只在 domain 里算，组件与 App 都不重复判断门槛。
   const frontendView = useMemo(() => buildFrontendReconstructView(frontendState), [frontendState]);
+  // T4b：实验模式的真实身份（projectId/runId/attempt）。三者任一缺失时面板会禁用启动
+  // 并显示「还没有可编辑的候选轮次…」，既不发请求也不伪造轮次。
+  // 参考图只透传既有的 { mediaType, dataBase64 }：不从 assetId 重读、不重编码；
+  // 只有 assetId 没有正文时传 null（服务端允许省略参考图）。
+  const frontendCodeEditIdentity = useMemo(() => {
+    const image = state.screenRef.image;
+    const hasBase64 = Boolean(image
+      && typeof image.mediaType === 'string' && image.mediaType
+      && typeof image.dataBase64 === 'string' && image.dataBase64);
+    return {
+      projectId: cloudLocalId ?? null,
+      runId: frontendState.runId ?? null,
+      attempt: frontendState.candidate && Number.isInteger(frontendState.candidate.attempt)
+        ? frontendState.candidate.attempt
+        : null,
+      image: hasBase64 ? { mediaType: image.mediaType, dataBase64: image.dataBase64 } : null,
+      // 轮次默认值只认 domain 常量（与契约 roundsDefault 同值），不在 App 里手写 3。
+      maxRounds: FRONTEND_CODE_EDIT_ROUNDS.default,
+    };
+  }, [cloudLocalId, frontendState.runId, frontendState.candidate, state.screenRef.image]);
   // 自动保存只看稳定会话字段，不因 progress 每 250ms 变化而反复写 project.json。
   const frontendSessionDoc = useMemo(
-    () => pickFrontendReconstructSession(frontendState),
+    () => pickFrontendReconstructSession(withCodeEditSummary(frontendState, frontendCodeEditSummary)),
     [
       frontendState.status,
       frontendState.runId,
@@ -819,6 +852,7 @@ export default function App() {
       frontendState.adoption,
       frontendState.history,
       frontendState.discardedAt,
+      frontendCodeEditSummary,
     ],
   );
   const frontendSessionSaveKey = useMemo(
@@ -1181,6 +1215,11 @@ export default function App() {
         appid: state.project.appid,
       },
     );
+    // T4b：实验摘要只在 App 层合并。toDocument 仍然原样收 frontendState（既有文档构造口径不变），
+    // 这里只把同一份白名单会话替换成带 codeEdit 的版本；没有摘要时一个字段都不加。
+    if (frontendCodeEditSummary) {
+      doc.frontendReconstruct = frontendSessionDoc;
+    }
     if (referenceBeforePreview.current?.projectId === projectId) {
       doc.screenRef = pickScreenRef(referenceBeforePreview.current.screenRef);
     }
@@ -1608,6 +1647,7 @@ export default function App() {
     setFrontendCandidateRecord(openedCandidate);
     // 切换项目时清空上一项目的候选构建状态，避免旧候选串到新项目。
     frontendDispatch({ type: 'FRONTEND_RESET', keepImage: false });
+    setFrontendCodeEditSummary(null);
     setFrontendLocalError(null);
     setScreenRefError(null);
     setScreenRefPersisted(false);
@@ -1680,6 +1720,9 @@ export default function App() {
       ...(candidateCheck ? { candidateCheck } : {}),
     });
     frontendDispatch({ type: 'FRONTEND_HYDRATE', state: restoredFrontend });
+    // T4b：只回读「这个项目跑过实验」这一事实（mode=code）；结论一律回到 NOT_RUN，
+    // 重开项目绝不沿用上一次 PASS，要重跑才有新证据。
+    setFrontendCodeEditSummary(restoredFrontend?.codeEdit?.mode === 'code' ? restoredFrontend.codeEdit : null);
     if (restoredFrontend?.runId && restoredFrontend.status !== 'adopted') {
       frontendScope.current = restoredFrontend.runId;
     }
@@ -1746,6 +1789,7 @@ export default function App() {
     setCandidateDialogProject(null);
     setFrontendCandidateRecord(null);
     frontendDispatch({ type: 'FRONTEND_RESET', keepImage: false });
+    setFrontendCodeEditSummary(null);
     setScreenRefPersisted(false);
     setScreenRefImageStatus('idle');
     return true;
@@ -3967,6 +4011,8 @@ export default function App() {
       return;
     }
     frontendDispatch({ type: 'FRONTEND_DISCARD_SUCCESS', ...identity });
+    // T4b：候选已经放弃，这条实验记录失去对应 attempt，必须一起清掉（不留假结论）。
+    setFrontendCodeEditSummary(null);
   };
 
   const handleFrontendCancel = async () => {
@@ -3987,7 +4033,18 @@ export default function App() {
   const handleFrontendReset = () => {
     setFrontendLocalError(null);
     frontendDispatch({ type: 'FRONTEND_RESET', keepImage: true });
+    setFrontendCodeEditSummary(null);
   };
+
+  /**
+   * T4b：面板每次视图变化都会回传实验摘要，这里只做「要不要落盘」的判断。
+   * 默认关闭且从没跑过时是 dsl/NOT_RUN → 存 null，文档与既有链路完全一致；
+   * 跑过（mode=code）或已有真实结论（非 NOT_RUN）才进 project.json。
+   */
+  const handleFrontendCodeEditSummary = useCallback((summary) => {
+    const usable = summary && (summary.mode === 'code' || summary.status !== 'NOT_RUN');
+    setFrontendCodeEditSummary(usable ? summary : null);
+  }, []);
 
   useEffect(() => {
     const unsubscribe = frontendService.onProgress((payload) => {
@@ -5114,6 +5171,8 @@ export default function App() {
     }
   };
 
+  // T4b：「AI 直接改代码（实验）」靠 codeEditIdentity + onCodeEditSummary 两个注入才能真正发起；
+  // 身份缺失时面板会自己禁用启动并给原因，这里不做任何兜底猜测。
   // B5：不要在这里包一层 Fragment —— ScreenReferencePanel 会把 uploadSlot
   // 通过 cloneElement 注入到候选面板里，包 Fragment 会让上传入口整个消失。
   const frontendCandidatePanel = (
@@ -5137,6 +5196,8 @@ export default function App() {
       onCancel={handleFrontendCancel}
       onRetry={handleFrontendRetry}
       onReset={handleFrontendReset}
+      codeEditIdentity={frontendCodeEditIdentity}
+      onCodeEditSummary={handleFrontendCodeEditSummary}
     />
   );
 

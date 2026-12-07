@@ -1,0 +1,55 @@
+{
+  "schemaVersion": "sidebar-chain-evidence.v1",
+  "frozenAt": "2026-11-21T07:05:00.000Z",
+  "note": "这一轮是整链真正跑通并把候选采用掉的那次运行。断言级结果在当时写入临时脚本的 chain-result.json，随后被下一次运行覆盖；本文件把该轮可独立复核的事实逐条落到它自己的原始产物上，不做任何推断。",
+  "runId": "frun-mwq1dsur-fi1dof",
+  "projectId": "p_mwq1dhcf645ae8",
+  "attempt": 1,
+  "checks": [
+    {
+      "name": "sidebar-reference-sent",
+      "status": "PASS",
+      "basis": "侧栏一次发送 1 张参考图 + 1 段话，发送前断言 attachment=1 且草稿未被改写（脚本内 beforeSend 断言）",
+      "recheckable": "partial：脚本断言当时通过，DOM 状态本身不可回放"
+    },
+    {
+      "name": "sidebar-writeback-and-consent",
+      "status": "PASS",
+      "evidence": "frontend-runs/frun-mwq1dsur-fi1dof/consent.json",
+      "recheckable": "yes"
+    },
+    {
+      "name": "server-real-analysis",
+      "status": "PASS",
+      "evidence": "frontend-runs/frun-mwq1dsur-fi1dof/run.json（status=planned，coverage=covered）",
+      "recheckable": "yes"
+    },
+    {
+      "name": "candidate-and-dry-run",
+      "status": "PASS",
+      "evidence": "attempts/attempt-1/attempt.json（status=committed）、attempts/attempt-1/candidate/**、attempts/attempt-1/overlay/**",
+      "recheckable": "yes"
+    },
+    {
+      "name": "wechat-runtime",
+      "status": "PASS",
+      "evidence": "attempts/attempt-1/verification/runtime/frontend-runtime.json（RUNTIME_PASS，页面 4/4、关键交互 2/2、交互 7/11、截图 5 张）、verification/runtime/wechat-devtools-run.json、verification/runtime/shots/*.png",
+      "recheckable": "yes"
+    },
+    {
+      "name": "adopt-and-continue",
+      "status": "PASS",
+      "evidence": "attempts/attempt-1/adopted.json（status=adopted、runtimeStatus=PASS、partialConfirmed=false）",
+      "recheckable": "yes"
+    }
+  ],
+  "finalPreview": {
+    "export": "PASS",
+    "openDevtools": "BLOCKED",
+    "evidence": ".resultverify/t6/preview-dock-result.json（verdict.export=PASS、verdict.openDevtools=BLOCKED）与 evidence-run-A/preview/T6链路验证店-预览-253384（8 页、AppID 已后置写入、composition.lock.json 齐备）"
+  },
+  "supersededArtifact": {
+    "path": ".resultverify/t6/chain-result.json",
+    "meaning": "该文件已被后续一次运行覆盖：那次在上游模型「服务暂时不可用」时中止，status=FAIL，不代表整链结论。"
+  }
+}

@@ -1,0 +1,2477 @@
+[
+  {
+    "section": "enums.targetPages",
+    "symbols": [
+      "TARGET_PAGES",
+      "FRONTEND_TARGET_PAGES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct-ipc.cjs (TARGET_PAGES)",
+      "desktop/frontend-reconstruct/schema.cjs (TARGET_PAGES)",
+      "desktop/frontend-reconstruct/static-preview.cjs (TARGET_PAGES)",
+      "docs/evidence/workspace-agent/e0-u1/interface-gap.md (TARGET_PAGES)",
+      "docs/evidence/workspace-agent/reviews/t5-probe-chain.cjs (TARGET_PAGES)",
+      "docs/evidence/workspace-agent/reviews/t5-review.md (TARGET_PAGES)",
+      "docs/evidence/workspace-agent/ui-survey.md (FRONTEND_TARGET_PAGES)",
+      "scripts/frontend-capabilities.cjs (TARGET_PAGES)",
+      "scripts/frontend-contract.cjs (FRONTEND_TARGET_PAGES)",
+      "scripts/frontend-contract.cjs (TARGET_PAGES)",
+      "server/src/agent/frontend-reconstruct/capabilities.ts (FRONTEND_TARGET_PAGES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_TARGET_PAGES)",
+      "server/src/agent/frontend-reconstruct/page-facts.ts (FRONTEND_TARGET_PAGES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_TARGET_PAGES)",
+      "server/src/agent/frontend-reconstruct/tools.ts (FRONTEND_TARGET_PAGES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_TARGET_PAGES)",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts (TARGET_PAGES)",
+      "server/test/frontend-reconstruct.capabilities.test.ts (FRONTEND_TARGET_PAGES)",
+      "server/test/frontend-reconstruct.contract.test.ts (FRONTEND_TARGET_PAGES)",
+      "src/domain/frontendReconstruct.mjs (FRONTEND_TARGET_PAGES)",
+      "test/e0-ui-contract.test.cjs (FRONTEND_TARGET_PAGES)",
+      "test/e0-ui-contract.test.cjs (TARGET_PAGES)",
+      "test/frontend-contract.test.cjs (TARGET_PAGES)",
+      "test/frontend-reconstruct.materialize.test.cjs (TARGET_PAGES)",
+      "test/frontend-reconstruct.renderer.test.cjs (TARGET_PAGES)"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs",
+      "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "server/src/agent/frontend-reconstruct/page-facts.ts"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "desktop/frontend-reconstruct/static-preview.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts",
+      "server/test/frontend-reconstruct.capabilities.test.ts",
+      "server/test/frontend-reconstruct.contract.test.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": [
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "docs/evidence/workspace-agent/e0-u1/interface-gap.md",
+      "docs/evidence/workspace-agent/reviews/t5-probe-chain.cjs",
+      "docs/evidence/workspace-agent/reviews/t5-review.md",
+      "docs/evidence/workspace-agent/ui-survey.md",
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts",
+      "test/e0-ui-contract.test.cjs",
+      "test/e0-ui-contract.test.cjs",
+      "test/frontend-contract.test.cjs",
+      "test/frontend-reconstruct.materialize.test.cjs",
+      "test/frontend-reconstruct.renderer.test.cjs"
+    ]
+  },
+  {
+    "section": "enums.clientSurfaces",
+    "symbols": [
+      "FRONTEND_CLIENT_SURFACES"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs (FRONTEND_CLIENT_SURFACES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_CLIENT_SURFACES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_CLIENT_SURFACES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.clientPhases",
+    "symbols": [
+      "FRONTEND_CLIENT_PHASES"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs (FRONTEND_CLIENT_PHASES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_CLIENT_PHASES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_CLIENT_PHASES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.themeTokenKeys",
+    "symbols": [
+      "THEME_TOKEN_KEYS",
+      "FRONTEND_THEME_TOKEN_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (THEME_TOKEN_KEYS)",
+      "scripts/frontend-capabilities.cjs (THEME_TOKEN_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_THEME_TOKEN_KEYS)",
+      "scripts/frontend-contract.cjs (THEME_TOKEN_KEYS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_THEME_TOKEN_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_THEME_TOKEN_KEYS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_THEME_TOKEN_KEYS)",
+      "server/src/agent/presentation/presentation-patch.ts (THEME_TOKEN_KEYS)",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts (FRONTEND_THEME_TOKEN_KEYS)",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts (THEME_TOKEN_KEYS)",
+      "server/test/frontend-reconstruct.capabilities.test.ts (FRONTEND_THEME_TOKEN_KEYS)",
+      "server/test/frontend-reconstruct.parity.test.ts (THEME_TOKEN_KEYS)",
+      "src/domain/presentationPatch.mjs (THEME_TOKEN_KEYS)",
+      "src/domain/screenReference.mjs (THEME_TOKEN_KEYS)",
+      "test/frontend-contract.test.cjs (THEME_TOKEN_KEYS)"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts",
+      "server/test/frontend-reconstruct.capabilities.test.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts",
+      "server/src/agent/presentation/presentation-patch.ts",
+      "server/test/frontend-reconstruct.parity.test.ts",
+      "src/domain/presentationPatch.mjs",
+      "src/domain/screenReference.mjs",
+      "test/frontend-contract.test.cjs"
+    ]
+  },
+  {
+    "section": "enums.sizeSteps",
+    "symbols": [
+      "SIZE_STEPS",
+      "FRONTEND_SIZE_STEPS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/render.cjs (SIZE_STEPS)",
+      "desktop/frontend-reconstruct/schema.cjs (SIZE_STEPS)",
+      "scripts/composer/schema.cjs (SIZE_STEPS)",
+      "scripts/frontend-contract.cjs (FRONTEND_SIZE_STEPS)",
+      "scripts/frontend-contract.cjs (SIZE_STEPS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_SIZE_STEPS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_SIZE_STEPS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_SIZE_STEPS)",
+      "server/src/agent/presentation/presentation-patch.ts (SIZE_STEPS)",
+      "server/src/agent/screen-reference.ts (SIZE_STEPS)",
+      "src/composition/planFromSession.mjs (SIZE_STEPS)",
+      "src/composition/previewViewModel.mjs (SIZE_STEPS)",
+      "src/domain/frontendVisualPlan.mjs (SIZE_STEPS)",
+      "src/domain/imagePromptSpec.mjs (SIZE_STEPS)",
+      "src/domain/presentationPatch.mjs (SIZE_STEPS)",
+      "src/domain/previewSizeTokens.mjs (SIZE_STEPS)",
+      "src/domain/recipeCatalog.mjs (SIZE_STEPS)",
+      "src/domain/screenReference.mjs (SIZE_STEPS)",
+      "test/frontend-contract.test.cjs (SIZE_STEPS)",
+      "test/preview-presentation.test.cjs (SIZE_STEPS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/render.cjs",
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/composer/schema.cjs",
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts",
+      "server/src/agent/presentation/presentation-patch.ts",
+      "server/src/agent/screen-reference.ts",
+      "src/composition/planFromSession.mjs",
+      "src/composition/previewViewModel.mjs",
+      "src/domain/frontendVisualPlan.mjs",
+      "src/domain/imagePromptSpec.mjs",
+      "src/domain/presentationPatch.mjs",
+      "src/domain/previewSizeTokens.mjs",
+      "src/domain/recipeCatalog.mjs",
+      "src/domain/screenReference.mjs",
+      "test/frontend-contract.test.cjs",
+      "test/preview-presentation.test.cjs"
+    ]
+  },
+  {
+    "section": "enums.sizeKeys",
+    "symbols": [
+      "SIZE_KEYS",
+      "FRONTEND_SIZE_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (SIZE_KEYS)",
+      "scripts/frontend-capabilities.cjs (SIZE_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_SIZE_KEYS)",
+      "scripts/frontend-contract.cjs (SIZE_KEYS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_SIZE_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_SIZE_KEYS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_SIZE_KEYS)",
+      "server/src/agent/presentation/presentation-patch.ts (SIZE_KEYS)",
+      "server/src/agent/screen-reference.ts (SIZE_KEYS)",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts (FRONTEND_SIZE_KEYS)",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts (SIZE_KEYS)",
+      "server/test/frontend-reconstruct.capabilities.test.ts (FRONTEND_SIZE_KEYS)",
+      "src/domain/presentationPatch.mjs (SIZE_KEYS)"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts",
+      "server/test/frontend-reconstruct.capabilities.test.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts",
+      "server/src/agent/presentation/presentation-patch.ts",
+      "server/src/agent/screen-reference.ts",
+      "src/domain/presentationPatch.mjs"
+    ]
+  },
+  {
+    "section": "enums.layoutWrapModes",
+    "symbols": [
+      "LAYOUT_WRAP_MODES",
+      "FRONTEND_LAYOUT_WRAP_MODES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (LAYOUT_WRAP_MODES)",
+      "scripts/frontend-contract.cjs (FRONTEND_LAYOUT_WRAP_MODES)",
+      "scripts/frontend-contract.cjs (LAYOUT_WRAP_MODES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_LAYOUT_WRAP_MODES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_LAYOUT_WRAP_MODES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_LAYOUT_WRAP_MODES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.shadowStyles",
+    "symbols": [
+      "SHADOW_STYLES",
+      "FRONTEND_SHADOW_STYLES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (SHADOW_STYLES)",
+      "scripts/frontend-contract.cjs (FRONTEND_SHADOW_STYLES)",
+      "scripts/frontend-contract.cjs (SHADOW_STYLES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_SHADOW_STYLES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_SHADOW_STYLES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_SHADOW_STYLES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.borderWidths",
+    "symbols": [
+      "BORDER_WIDTHS",
+      "FRONTEND_BORDER_WIDTHS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (BORDER_WIDTHS)",
+      "scripts/frontend-contract.cjs (BORDER_WIDTHS)",
+      "scripts/frontend-contract.cjs (FRONTEND_BORDER_WIDTHS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_BORDER_WIDTHS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_BORDER_WIDTHS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_BORDER_WIDTHS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.alignSelfValues",
+    "symbols": [
+      "ALIGN_SELF_VALUES",
+      "FRONTEND_ALIGN_SELF_VALUES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (ALIGN_SELF_VALUES)",
+      "scripts/frontend-contract.cjs (ALIGN_SELF_VALUES)",
+      "scripts/frontend-contract.cjs (FRONTEND_ALIGN_SELF_VALUES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_ALIGN_SELF_VALUES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_ALIGN_SELF_VALUES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_ALIGN_SELF_VALUES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.overflowValues",
+    "symbols": [
+      "OVERFLOW_VALUES",
+      "FRONTEND_OVERFLOW_VALUES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (OVERFLOW_VALUES)",
+      "scripts/frontend-contract.cjs (FRONTEND_OVERFLOW_VALUES)",
+      "scripts/frontend-contract.cjs (OVERFLOW_VALUES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_OVERFLOW_VALUES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_OVERFLOW_VALUES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_OVERFLOW_VALUES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.textAlignValues",
+    "symbols": [
+      "TEXT_ALIGN_VALUES",
+      "FRONTEND_TEXT_ALIGN_VALUES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (TEXT_ALIGN_VALUES)",
+      "scripts/frontend-contract.cjs (FRONTEND_TEXT_ALIGN_VALUES)",
+      "scripts/frontend-contract.cjs (TEXT_ALIGN_VALUES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_TEXT_ALIGN_VALUES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_TEXT_ALIGN_VALUES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.lineHeightSteps",
+    "symbols": [
+      "LINE_HEIGHT_STEPS",
+      "FRONTEND_LINE_HEIGHT_STEPS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (LINE_HEIGHT_STEPS)",
+      "scripts/frontend-contract.cjs (FRONTEND_LINE_HEIGHT_STEPS)",
+      "scripts/frontend-contract.cjs (LINE_HEIGHT_STEPS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_LINE_HEIGHT_STEPS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_LINE_HEIGHT_STEPS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_LINE_HEIGHT_STEPS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.letterSpacingSteps",
+    "symbols": [
+      "LETTER_SPACING_STEPS",
+      "FRONTEND_LETTER_SPACING_STEPS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (LETTER_SPACING_STEPS)",
+      "scripts/frontend-contract.cjs (FRONTEND_LETTER_SPACING_STEPS)",
+      "scripts/frontend-contract.cjs (LETTER_SPACING_STEPS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_LETTER_SPACING_STEPS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_LETTER_SPACING_STEPS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_LETTER_SPACING_STEPS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.layoutDisplayModes",
+    "symbols": [
+      "LAYOUT_DISPLAY_MODES",
+      "FRONTEND_LAYOUT_DISPLAY_MODES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (LAYOUT_DISPLAY_MODES)",
+      "scripts/frontend-contract.cjs (FRONTEND_LAYOUT_DISPLAY_MODES)",
+      "scripts/frontend-contract.cjs (LAYOUT_DISPLAY_MODES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_LAYOUT_DISPLAY_MODES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_LAYOUT_DISPLAY_MODES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_LAYOUT_DISPLAY_MODES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.buttonVariants",
+    "symbols": [
+      "BUTTON_VARIANTS",
+      "FRONTEND_BUTTON_VARIANTS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (BUTTON_VARIANTS)",
+      "scripts/frontend-contract.cjs (BUTTON_VARIANTS)",
+      "scripts/frontend-contract.cjs (FRONTEND_BUTTON_VARIANTS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_BUTTON_VARIANTS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_BUTTON_VARIANTS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_BUTTON_VARIANTS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.gradientDirections",
+    "symbols": [
+      "GRADIENT_DIRECTIONS",
+      "FRONTEND_GRADIENT_DIRECTIONS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (GRADIENT_DIRECTIONS)",
+      "scripts/frontend-contract.cjs (FRONTEND_GRADIENT_DIRECTIONS)",
+      "scripts/frontend-contract.cjs (GRADIENT_DIRECTIONS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_GRADIENT_DIRECTIONS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_GRADIENT_DIRECTIONS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_GRADIENT_DIRECTIONS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.regionTypes",
+    "symbols": [
+      "FRONTEND_REGION_TYPES"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs (FRONTEND_REGION_TYPES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_REGION_TYPES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_REGION_TYPES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_REGION_TYPES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.layoutKinds",
+    "symbols": [
+      "FRONTEND_LAYOUT_KINDS"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs (FRONTEND_LAYOUT_KINDS)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_LAYOUT_KINDS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_LAYOUT_KINDS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_LAYOUT_KINDS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.draftNodeTypes",
+    "symbols": [
+      "DRAFT_NODE_TYPES",
+      "FRONTEND_DRAFT_NODE_TYPES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (DRAFT_NODE_TYPES)",
+      "scripts/frontend-contract.cjs (DRAFT_NODE_TYPES)",
+      "scripts/frontend-contract.cjs (FRONTEND_DRAFT_NODE_TYPES)",
+      "server/src/agent/frontend-reconstruct/model-schema.ts (FRONTEND_DRAFT_NODE_TYPES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_DRAFT_NODE_TYPES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_DRAFT_NODE_TYPES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.toolNames",
+    "symbols": [
+      "FRONTEND_TOOL_NAMES"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs (FRONTEND_TOOL_NAMES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_TOOL_NAMES)",
+      "server/src/agent/frontend-reconstruct/service.ts (FRONTEND_TOOL_NAMES)",
+      "server/src/agent/frontend-reconstruct/tools.ts (FRONTEND_TOOL_NAMES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_TOOL_NAMES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.stopReasons",
+    "symbols": [
+      "FRONTEND_STOP_REASONS"
+    ],
+    "users": [
+      "docs/agent-runtime-turn-runner.md (FRONTEND_STOP_REASONS)",
+      "scripts/frontend-contract.cjs (FRONTEND_STOP_REASONS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_STOP_REASONS)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_STOP_REASONS)",
+      "server/src/agent/runtime/turn-stop-reasons.ts (FRONTEND_STOP_REASONS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "docs/agent-runtime-turn-runner.md",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts",
+      "server/src/agent/runtime/turn-stop-reasons.ts"
+    ]
+  },
+  {
+    "section": "enums.responseStatuses",
+    "symbols": [
+      "FRONTEND_RESPONSE_STATUSES"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs (FRONTEND_RESPONSE_STATUSES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_RESPONSE_STATUSES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_RESPONSE_STATUSES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.states",
+    "symbols": [
+      "FRONTEND_STATES"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs (FRONTEND_STATES)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_STATES)",
+      "server/src/agent/frontend-reconstruct/state.ts (FRONTEND_STATES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_STATES)",
+      "server/test/frontend-reconstruct.contract.test.ts (FRONTEND_STATES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/test/frontend-reconstruct.contract.test.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts"
+    ]
+  },
+  {
+    "section": "enums.repairIssueCodes",
+    "symbols": [
+      "REPAIR_ISSUE_CODES",
+      "FRONTEND_REPAIR_ISSUE_CODES"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/dry-run.cjs (REPAIR_ISSUE_CODES)",
+      "desktop/frontend-reconstruct/repair.cjs (REPAIR_ISSUE_CODES)",
+      "docs/agent-runtime-turn-runner.md (FRONTEND_REPAIR_ISSUE_CODES)",
+      "scripts/frontend-contract.cjs (FRONTEND_REPAIR_ISSUE_CODES)",
+      "scripts/frontend-contract.cjs (REPAIR_ISSUE_CODES)",
+      "server/src/agent/frontend-reconstruct/state.ts (FRONTEND_REPAIR_ISSUE_CODES)",
+      "server/src/agent/frontend-reconstruct/tools.ts (FRONTEND_REPAIR_ISSUE_CODES)",
+      "server/src/agent/frontend-reconstruct/types.ts (FRONTEND_REPAIR_ISSUE_CODES)",
+      "test/frontend-contract.test.cjs (REPAIR_ISSUE_CODES)",
+      "test/frontend-reconstruct.repair.test.cjs (FRONTEND_REPAIR_ISSUE_CODES)",
+      "test/frontend-reconstruct.repair.test.cjs (REPAIR_ISSUE_CODES)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/repair.cjs",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts"
+    ],
+    "other": [
+      "desktop/frontend-reconstruct/dry-run.cjs",
+      "docs/agent-runtime-turn-runner.md",
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/types.ts",
+      "test/frontend-contract.test.cjs",
+      "test/frontend-reconstruct.repair.test.cjs",
+      "test/frontend-reconstruct.repair.test.cjs"
+    ]
+  },
+  {
+    "section": "enums.draftErrorCodes",
+    "symbols": [],
+    "users": [],
+    "kept": [],
+    "dsl": [],
+    "other": []
+  },
+  {
+    "section": "limits.maxBodyBytes",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxUtteranceChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "server/src/agent/app-assistant/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs",
+      "src/hooks/workspaceAgentRun.mjs",
+      "src/services/appAssistant/appAssistantRequest.mjs",
+      "src/services/frontendReconstruct/frontendReconstructService.js"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": [
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "server/src/agent/app-assistant/schema.ts",
+      "src/hooks/workspaceAgentRun.mjs",
+      "src/services/appAssistant/appAssistantRequest.mjs",
+      "src/services/frontendReconstruct/frontendReconstructService.js"
+    ]
+  },
+  {
+    "section": "limits.maxPresentationPatchBytes",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxPages",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxRegionsPerPage",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxRegionDepth",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxRegionChildren",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxMustKeep",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts"
+    ],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxBindings",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxUnknownRegions",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxLowConfidence",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxInferredInteractions",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxUnsupported",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs",
+      "src/domain/screenReference.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": [
+      "src/domain/screenReference.mjs"
+    ]
+  },
+  {
+    "section": "limits.maxDegradations",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts"
+    ],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxQuestions",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/app-assistant/schema.ts",
+      "server/src/agent/app-assistant/tools.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts",
+      "src/domain/appAssistantProposal.mjs",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": [
+      "server/src/agent/app-assistant/schema.ts",
+      "server/src/agent/app-assistant/tools.ts",
+      "src/domain/appAssistantProposal.mjs"
+    ]
+  },
+  {
+    "section": "limits.maxQuestionChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxSummaryChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "desktop/frontend-reconstruct/code-loop.cjs",
+      "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "test/frontend-code-edit-contract.test.cjs"
+    ],
+    "kept": [
+      "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "desktop/frontend-reconstruct/code-loop.cjs",
+      "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+      "test/frontend-code-edit-contract.test.cjs"
+    ],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxReasonChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/domain/screenReference.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "src/domain/screenReference.mjs"
+    ]
+  },
+  {
+    "section": "limits.maxLabelChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxDraftPages",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "desktop/frontend-reconstruct-ipc.cjs"
+    ]
+  },
+  {
+    "section": "limits.maxDraftNodesPerPage",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxDraftDepth",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxContainerChildren",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxComponentProps",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxComponentEvents",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxDraftStringChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxDisplayNameChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxButtonLabelChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxNavTitleChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxRepairRounds",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/repair.cjs",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/repair.cjs",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxRepairIssues",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/repair.cjs",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts",
+      "server/test/agent-runtime.turn-runner.test.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/repair.cjs",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts"
+    ],
+    "other": [
+      "server/test/agent-runtime.turn-runner.test.ts"
+    ]
+  },
+  {
+    "section": "limits.maxModelCalls",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "docs/agent-runtime-turn-runner.md",
+      "server/src/agent/app-assistant/service.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts",
+      "server/src/agent/runtime/agent-loop.ts",
+      "server/test/agent-runtime.turn-runner.test.ts",
+      "src/services/appAssistant/directAppAssistantTransport.js"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "other": [
+      "docs/agent-runtime-turn-runner.md",
+      "server/src/agent/app-assistant/service.ts",
+      "server/src/agent/runtime/agent-loop.ts",
+      "server/test/agent-runtime.turn-runner.test.ts",
+      "src/services/appAssistant/directAppAssistantTransport.js"
+    ]
+  },
+  {
+    "section": "limits.maxToolCalls",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/app-assistant/service.ts",
+      "server/src/agent/frontend-reconstruct/service.ts",
+      "server/src/agent/runtime/agent-loop.ts",
+      "server/test/agent-runtime.turn-runner.test.ts",
+      "src/services/appAssistant/directAppAssistantTransport.js"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "other": [
+      "server/src/agent/app-assistant/service.ts",
+      "server/src/agent/runtime/agent-loop.ts",
+      "server/test/agent-runtime.turn-runner.test.ts",
+      "src/services/appAssistant/directAppAssistantTransport.js"
+    ]
+  },
+  {
+    "section": "limits.maxWallClockMs",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/app-assistant/service.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts",
+      "server/src/agent/runtime/agent-loop.ts",
+      "server/test/agent-runtime.turn-runner.test.ts",
+      "src/services/appAssistant/directAppAssistantTransport.js"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "other": [
+      "server/src/agent/app-assistant/service.ts",
+      "server/src/agent/runtime/agent-loop.ts",
+      "server/test/agent-runtime.turn-runner.test.ts",
+      "src/services/appAssistant/directAppAssistantTransport.js"
+    ]
+  },
+  {
+    "section": "limits.maxTraceToolCalls",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxRequiredCapabilities",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts",
+      "server/test/frontend-reconstruct.capabilities.test.ts"
+    ],
+    "kept": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts"
+    ],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts",
+      "server/test/frontend-reconstruct.capabilities.test.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxCoverageRisks",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts"
+    ],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxFactsEntries",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-capabilities.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxVisualRefs",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxButtonDescriptionChars",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.minFontSizeRpx",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxFontSizeRpx",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxGapRpx",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxPaddingRpx",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxRadiusRpx",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "limits.maxGridColumns",
+    "symbols": [
+      "LIMITS",
+      "FRONTEND_LIMITS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": []
+  },
+  {
+    "section": "keys.draft",
+    "symbols": [
+      "DRAFT_KEYS",
+      "FRONTEND_DRAFT_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (DRAFT_KEYS)",
+      "scripts/frontend-contract.cjs (DRAFT_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_DRAFT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (DRAFT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_DRAFT_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.draftPage",
+    "symbols": [
+      "DRAFT_PAGE_KEYS",
+      "FRONTEND_DRAFT_PAGE_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (DRAFT_PAGE_KEYS)",
+      "scripts/frontend-contract.cjs (DRAFT_PAGE_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_DRAFT_PAGE_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (DRAFT_PAGE_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_DRAFT_PAGE_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.component",
+    "symbols": [
+      "COMPONENT_KEYS",
+      "FRONTEND_COMPONENT_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (COMPONENT_KEYS)",
+      "scripts/frontend-contract.cjs (COMPONENT_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_COMPONENT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (COMPONENT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_COMPONENT_KEYS)",
+      "test/frontend-contract.test.cjs (COMPONENT_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "test/frontend-contract.test.cjs"
+    ]
+  },
+  {
+    "section": "keys.slot",
+    "symbols": [
+      "SLOT_KEYS",
+      "FRONTEND_SLOT_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (SLOT_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_SLOT_KEYS)",
+      "scripts/frontend-contract.cjs (SLOT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_SLOT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (SLOT_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.container",
+    "symbols": [
+      "CONTAINER_KEYS",
+      "FRONTEND_CONTAINER_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (CONTAINER_KEYS)",
+      "scripts/frontend-contract.cjs (CONTAINER_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_CONTAINER_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (CONTAINER_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_CONTAINER_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.text",
+    "symbols": [
+      "TEXT_KEYS",
+      "FRONTEND_TEXT_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (TEXT_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_TEXT_KEYS)",
+      "scripts/frontend-contract.cjs (TEXT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_TEXT_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (TEXT_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.button",
+    "symbols": [
+      "BUTTON_KEYS",
+      "FRONTEND_BUTTON_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (BUTTON_KEYS)",
+      "scripts/frontend-contract.cjs (BUTTON_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_BUTTON_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (BUTTON_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_BUTTON_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.dataProp",
+    "symbols": [
+      "DATA_PROP_KEYS",
+      "FRONTEND_DATA_PROP_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (DATA_PROP_KEYS)",
+      "scripts/frontend-contract.cjs (DATA_PROP_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_DATA_PROP_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (DATA_PROP_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_DATA_PROP_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.literalProp",
+    "symbols": [
+      "LITERAL_PROP_KEYS",
+      "FRONTEND_LITERAL_PROP_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (LITERAL_PROP_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_LITERAL_PROP_KEYS)",
+      "scripts/frontend-contract.cjs (LITERAL_PROP_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_LITERAL_PROP_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (LITERAL_PROP_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.layoutStyle",
+    "symbols": [
+      "LAYOUT_STYLE_KEYS",
+      "FRONTEND_LAYOUT_STYLE_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/render.cjs (LAYOUT_STYLE_KEYS)",
+      "desktop/frontend-reconstruct/schema.cjs (LAYOUT_STYLE_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_LAYOUT_STYLE_KEYS)",
+      "scripts/frontend-contract.cjs (LAYOUT_STYLE_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_LAYOUT_STYLE_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (LAYOUT_STYLE_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/render.cjs",
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.textStyle",
+    "symbols": [
+      "TEXT_STYLE_KEYS",
+      "FRONTEND_TEXT_STYLE_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/render.cjs (TEXT_STYLE_KEYS)",
+      "desktop/frontend-reconstruct/schema.cjs (TEXT_STYLE_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_TEXT_STYLE_KEYS)",
+      "scripts/frontend-contract.cjs (TEXT_STYLE_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_TEXT_STYLE_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (TEXT_STYLE_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/render.cjs",
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.draftPageJson",
+    "symbols": [
+      "PAGE_JSON_KEYS",
+      "FRONTEND_DRAFT_PAGE_JSON_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs (PAGE_JSON_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_DRAFT_PAGE_JSON_KEYS)",
+      "scripts/frontend-contract.cjs (PAGE_JSON_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (FRONTEND_DRAFT_PAGE_JSON_KEYS)",
+      "server/src/agent/frontend-reconstruct/schema.ts (PAGE_JSON_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "keys.packPageJson",
+    "symbols": [
+      "PACK_PAGE_JSON_KEYS",
+      "FRONTEND_PACK_PAGE_JSON_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/render.cjs (PACK_PAGE_JSON_KEYS)",
+      "scripts/composer/emit.cjs (FRONTEND_PACK_PAGE_JSON_KEYS)",
+      "scripts/composer/resolve.cjs (FRONTEND_PACK_PAGE_JSON_KEYS)",
+      "scripts/composer/schema.cjs (FRONTEND_PACK_PAGE_JSON_KEYS)",
+      "scripts/composer/schema.cjs (PACK_PAGE_JSON_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_PACK_PAGE_JSON_KEYS)",
+      "scripts/frontend-contract.cjs (PACK_PAGE_JSON_KEYS)",
+      "server/test/frontend-reconstruct.parity.test.ts (PACK_PAGE_JSON_KEYS)",
+      "test/frontend-reconstruct.renderer.test.cjs (FRONTEND_PACK_PAGE_JSON_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/render.cjs"
+    ],
+    "other": [
+      "scripts/composer/emit.cjs",
+      "scripts/composer/resolve.cjs",
+      "scripts/composer/schema.cjs",
+      "scripts/composer/schema.cjs",
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/test/frontend-reconstruct.parity.test.ts",
+      "test/frontend-reconstruct.renderer.test.cjs"
+    ]
+  },
+  {
+    "section": "keys.packPageJsonEmitted",
+    "symbols": [
+      "PACK_PAGE_JSON_EMIT_KEYS",
+      "FRONTEND_PACK_PAGE_JSON_EMIT_KEYS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/render.cjs (PACK_PAGE_JSON_EMIT_KEYS)",
+      "scripts/frontend-contract.cjs (FRONTEND_PACK_PAGE_JSON_EMIT_KEYS)",
+      "scripts/frontend-contract.cjs (PACK_PAGE_JSON_EMIT_KEYS)"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/render.cjs"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "policies.requiredActionsByPage",
+    "symbols": [
+      "REQUIRED_ACTIONS_BY_PAGE"
+    ],
+    "users": [
+      "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-contract.cjs"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs"
+    ],
+    "dsl": [],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "inferredForbiddenTokens",
+    "symbols": [
+      "INFERRED_FORBIDDEN_TOKENS"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "forbiddenTextPatterns",
+    "symbols": [
+      "FORBIDDEN_TEXT_PATTERNS"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.requestId",
+    "symbols": [
+      "REQUEST_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+      "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "desktop/frontend-reconstruct/code-loop.cjs",
+      "scripts/frontend-code-edit-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/app-assistant/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/common/request-id.ts",
+      "src/services/agentTurn/agentRunTransport.js",
+      "test/frontend-code-edit-contract.test.cjs",
+      "test/frontend-code-edit.channel.test.cjs"
+    ],
+    "kept": [
+      "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+      "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "desktop/frontend-reconstruct/code-loop.cjs",
+      "scripts/frontend-code-edit-contract.cjs",
+      "test/frontend-code-edit-contract.test.cjs",
+      "test/frontend-code-edit.channel.test.cjs"
+    ],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/app-assistant/schema.ts",
+      "server/src/common/request-id.ts",
+      "src/services/agentTurn/agentRunTransport.js"
+    ]
+  },
+  {
+    "section": "patterns.runId",
+    "symbols": [
+      "RUN_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/agent-tools-ipc.cjs",
+      "desktop/agent-workspace/constants.cjs",
+      "desktop/agent-workspace/export-adopted.cjs",
+      "desktop/agent-workspace/manifest.cjs",
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/agent-workspace/run-coordinator.cjs",
+      "desktop/agent-workspace/transactions.cjs",
+      "desktop/agent-workspace/workspace.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "desktop/frontend-reconstruct/adoption.cjs",
+      "desktop/frontend-reconstruct/base-candidate.cjs",
+      "desktop/frontend-reconstruct/repair.cjs",
+      "desktop/frontend-reconstruct/workspace.cjs",
+      "docs/evidence/workspace-agent/b1-review.md",
+      "docs/evidence/workspace-agent/e0-v1/run-report.json",
+      "docs/evidence/workspace-agent/e0-w1/report.md",
+      "docs/handoff/Workspace-Agent-B阶段接口冻结.md",
+      "scripts/e0-verify/attacks/b1-b2.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/runtime/trace-sink.ts",
+      "src/domain/agentRunProcess.mjs",
+      "src/domain/frontendReconstruct.mjs",
+      "test/agent-workspace.coordinator.test.cjs",
+      "test/agent-workspace.repo-safety.test.cjs",
+      "test/frontend-code-edit.base-candidate.test.cjs",
+      "test/frontend-code-edit.channel.test.cjs",
+      "test/frontend-code-edit.ui.test.cjs",
+      "test/frontend-contract.test.cjs"
+    ],
+    "kept": [
+      "desktop/frontend-reconstruct/base-candidate.cjs",
+      "test/frontend-code-edit.base-candidate.test.cjs",
+      "test/frontend-code-edit.channel.test.cjs",
+      "test/frontend-code-edit.ui.test.cjs"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/repair.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "src/domain/frontendReconstruct.mjs"
+    ],
+    "other": [
+      "desktop/agent-tools-ipc.cjs",
+      "desktop/agent-workspace/constants.cjs",
+      "desktop/agent-workspace/export-adopted.cjs",
+      "desktop/agent-workspace/manifest.cjs",
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/agent-workspace/run-coordinator.cjs",
+      "desktop/agent-workspace/transactions.cjs",
+      "desktop/agent-workspace/workspace.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "desktop/frontend-reconstruct/adoption.cjs",
+      "desktop/frontend-reconstruct/workspace.cjs",
+      "docs/evidence/workspace-agent/b1-review.md",
+      "docs/evidence/workspace-agent/e0-v1/run-report.json",
+      "docs/evidence/workspace-agent/e0-w1/report.md",
+      "docs/handoff/Workspace-Agent-B阶段接口冻结.md",
+      "scripts/e0-verify/attacks/b1-b2.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/runtime/trace-sink.ts",
+      "src/domain/agentRunProcess.mjs",
+      "test/agent-workspace.coordinator.test.cjs",
+      "test/agent-workspace.repo-safety.test.cjs",
+      "test/frontend-contract.test.cjs"
+    ]
+  },
+  {
+    "section": "patterns.projectId",
+    "symbols": [
+      "PROJECT_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/agent-tools-ipc.cjs",
+      "desktop/agent-workspace/README.md",
+      "desktop/agent-workspace/export-adopted.cjs",
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/agent-workspace/run-coordinator.cjs",
+      "desktop/agent-workspace/transactions.cjs",
+      "desktop/agent-workspace/versions.cjs",
+      "desktop/agent-workspace/workspace.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "desktop/frontend-reconstruct/adoption.cjs",
+      "desktop/frontend-reconstruct/base-candidate.cjs",
+      "desktop/frontend-reconstruct/workspace.cjs",
+      "docs/evidence/workspace-agent/b1-review.md",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "test/agent-workspace.repo-safety.test.cjs"
+    ],
+    "kept": [
+      "desktop/frontend-reconstruct/base-candidate.cjs"
+    ],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "desktop/agent-tools-ipc.cjs",
+      "desktop/agent-workspace/README.md",
+      "desktop/agent-workspace/export-adopted.cjs",
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/agent-workspace/run-coordinator.cjs",
+      "desktop/agent-workspace/transactions.cjs",
+      "desktop/agent-workspace/versions.cjs",
+      "desktop/agent-workspace/workspace.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "desktop/frontend-reconstruct/adoption.cjs",
+      "desktop/frontend-reconstruct/workspace.cjs",
+      "docs/evidence/workspace-agent/b1-review.md",
+      "scripts/frontend-contract.cjs",
+      "test/agent-workspace.repo-safety.test.cjs"
+    ]
+  },
+  {
+    "section": "patterns.packId",
+    "symbols": [
+      "PACK_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/render.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/render.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.version",
+    "symbols": [
+      "VERSION_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/registry-overlay.cjs",
+      "desktop/frontend-reconstruct/render.cjs",
+      "scripts/composer/schema.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/render.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "desktop/frontend-reconstruct/registry-overlay.cjs",
+      "scripts/composer/schema.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.regionId",
+    "symbols": [
+      "REGION_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts"
+    ]
+  },
+  {
+    "section": "patterns.lowercaseId",
+    "symbols": [
+      "LOWERCASE_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.propId",
+    "symbols": [
+      "PROP_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.eventId",
+    "symbols": [
+      "EVENT_ID_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.action",
+    "symbols": [
+      "ACTION_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.dataPath",
+    "symbols": [
+      "DATA_PATH_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/materialize.cjs",
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [
+      "scripts/frontend-capabilities.cjs",
+      "server/src/agent/frontend-reconstruct/page-facts.ts"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "desktop/frontend-reconstruct/materialize.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.capability",
+    "symbols": [
+      "CAPABILITY_PATTERN"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.questionField",
+    "symbols": [
+      "QUESTION_FIELD_PATTERN"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/app-assistant/schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/app-assistant/schema.ts"
+    ]
+  },
+  {
+    "section": "patterns.provider",
+    "symbols": [
+      "PROVIDER_PATTERN"
+    ],
+    "users": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.model",
+    "symbols": [
+      "MODEL_PATTERN"
+    ],
+    "users": [
+      "desktop/model-credentials.cjs",
+      "docs/evidence/workspace-agent/e0-r2/fix-max-tools.md",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "kept": [],
+    "dsl": [
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "desktop/model-credentials.cjs",
+      "docs/evidence/workspace-agent/e0-r2/fix-max-tools.md",
+      "scripts/frontend-contract.cjs"
+    ]
+  },
+  {
+    "section": "patterns.hexColor",
+    "symbols": [
+      "HEX_COLOR_PATTERN"
+    ],
+    "users": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "src/composition/planFromSession.mjs"
+    ],
+    "kept": [],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts"
+    ],
+    "other": [
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "src/composition/planFromSession.mjs"
+    ]
+  },
+  {
+    "section": "patterns.controlChar",
+    "symbols": [
+      "CONTROL_CHAR_PATTERN"
+    ],
+    "users": [
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/agent-workspace/run-coordinator.cjs",
+      "desktop/agent-workspace/versions.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+      "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "desktop/frontend-reconstruct/schema.cjs",
+      "scripts/frontend-code-edit-contract.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/presentation/presentation-patch.ts",
+      "src/domain/presentationPatch.mjs",
+      "test/frontend-code-edit-contract.test.cjs"
+    ],
+    "kept": [
+      "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+      "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "scripts/frontend-code-edit-contract.cjs",
+      "test/frontend-code-edit-contract.test.cjs"
+    ],
+    "dsl": [
+      "desktop/frontend-reconstruct/schema.cjs",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/state.ts"
+    ],
+    "other": [
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/agent-workspace/run-coordinator.cjs",
+      "desktop/agent-workspace/versions.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "scripts/frontend-contract.cjs",
+      "server/src/agent/presentation/presentation-patch.ts",
+      "src/domain/presentationPatch.mjs"
+    ]
+  },
+  {
+    "section": "patterns.controlCharNarrow",
+    "symbols": [
+      "CONTROL_CHAR_NARROW_PATTERN"
+    ],
+    "users": [
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "scripts/frontend-contract.cjs"
+    ],
+    "kept": [],
+    "dsl": [],
+    "other": [
+      "desktop/agent-workspace/paths.cjs",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "scripts/frontend-contract.cjs"
+    ]
+  }
+]

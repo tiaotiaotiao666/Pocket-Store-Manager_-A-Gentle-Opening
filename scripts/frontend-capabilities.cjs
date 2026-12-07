@@ -39,6 +39,63 @@ const SNAPSHOT_TS = path.join(SNAPSHOT_DIR, 'capabilities.snapshot.ts');
 const PAGE_SNAPSHOT_JSON = path.join(SNAPSHOT_DIR, 'page-capabilities.snapshot.json');
 const PAGE_SNAPSHOT_TS = path.join(SNAPSHOT_DIR, 'page-capabilities.snapshot.ts');
 
+/** 组件的**唯一真源目录**：Base 里真实存在的组件实现（index.js / index.wxml）。 */
+const COMPONENTS_SRC = path.join(BASE_SRC, 'components');
+const SERVICES_SRC = path.join(BASE_SRC, 'services');
+const DOMAIN_SRC = path.join(BASE_SRC, 'domain');
+const STATE_SRC = path.join(BASE_SRC, 'state');
+const ASSETS_SRC = path.join(BASE_SRC, 'assets');
+const SERVER_SRC = path.join(REPO_ROOT, 'server', 'src');
+const SERVER_MAIN = path.join(SERVER_SRC, 'main.ts');
+
+/**
+ * 快照的两类顶层键必须在这里登记清楚，`buildSnapshot()` 会校验"快照里出现的键都被登记过"：
+ * - `FRONTEND_SNAPSHOT_FACT_KEYS`：P1 的 `FrontendFacts` 本体（服务端 `validateFrontendFacts` 严格校验）；
+ * - `FRONTEND_SNAPSHOT_NON_FACTS_KEYS`：快照额外携带的**只读参考**分区（页面级事实 + 组件库 + 对接事实 + 资源），
+ *   不是 FrontendFacts 的一部分。
+ *
+ * 为什么必须是单一常量：任何"把快照减掉非事实键就当成 FrontendFacts"的消费方
+ * （`scripts/frontend-contract-cases.cjs`、`desktop/frontend-reconstruct/materialize.cjs`）
+ * 一旦漏掉一个新区快照就会 fail closed —— 2026-12-06 那次 DSL 链路 6 个测试变红就是这么来的。
+ * 所以消费方一律 require 这个常量，绝不再各写一份剥离表；新增分区只改这一处。
+ */
+const FRONTEND_SNAPSHOT_FACT_KEYS = Object.freeze([
+  'version',
+  'pageIds',
+  'components',
+  'slots',
+  'actions',
+  'dataPaths',
+  'themeTokens',
+  'sizeKeys',
+]);
+
+const FRONTEND_SNAPSHOT_NON_FACTS_KEYS = Object.freeze([
+  'componentLibrary',
+  'services',
+  'domain',
+  'state',
+  'backendRoutes',
+  'assets',
+  'pageFacts',
+  'keyActions',
+  'requiredActions',
+  'pageBlueprints',
+]);
+
+/** 认可的图片后缀（决定 assets 分区收哪些文件）。 */
+const ASSET_EXTENSIONS = Object.freeze(['.png', '.jpg', '.jpeg', '.svg', '.webp', '.gif']);
+/** usedBy 的扫描范围：只扫这些后缀的文本文件（二进制的 assets 自身不扫）。 */
+const TEXT_SCAN_EXTENSIONS = Object.freeze(['.js', '.json', '.wxml', '.wxss', '.wxs']);
+
+const HTTP_METHODS = new Set(['GET', 'POST', 'PUT', 'DELETE', 'PATCH']);
+const ROUTE_PATH_PATTERN = /^\/[A-Za-z0-9/:._-]*$/;
+/** JS 标识符：service/domain/state 的导出名允许 UPPER_SNAKE 常量，不只是 camelCase。 */
+const JS_IDENTIFIER_PATTERN = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+/** 模块名：base 里既有 kebab（cart-store）也有 camel（errorText），两者都要放行。 */
+const MODULE_ID_PATTERN = /^[A-Za-z][A-Za-z0-9-]{0,63}$/;
+const JSDOC_MAX_CHARS = 160;
+
 /** 契约常量（页面/主题 token/尺寸键/版本/正则）全部来自生成模块，本文件不再复制一份。 */
 const contract = require(path.join(REPO_ROOT, 'desktop', 'frontend-reconstruct', 'contract.generated.cjs'));
 
@@ -250,6 +307,954 @@ function readComponentCatalog(componentId, manifest) {
   };
 }
 
+/**
+ * ------------------------------------------------------------------
+ * 组件库（componentLibrary）：覆盖 Base `src/components/` 下**全部**组件目录
+ * ------------------------------------------------------------------
+ * 与 `components`（页面口径：home/menu 真实使用的组件）不同，这一节是**库口径**：
+ * 模型要知道"我们有哪些可复用组件、怎么调"，少一个就等于让它自己发明组件。
+ *
+ * 事实来源全部是机械提取，不手抄：
+ * - props 名与类型：`index.js` 的 `Component({ properties })`；
+ * - events：`index.js` 里的 `triggerEvent('name', …)`（必须是字面量，否则 fail closed）；
+ * - slot：`index.wxml` 是否含 `<slot`；
+ * - usage：由上面三者拼出的一行 WXML（属性 kebab-case）。
+ * `templates/catalog/components/<id>.json` 只做**交叉校验**：两边不一致即报错，
+ * 避免出现第二份真源。
+ */
+
+/** WXML 属性值占位：Boolean/Number 给字面量，其余按同名数据字段绑定，可直接抄改。 */
+const PROPERTY_TYPE_NAMES = new Set(['String', 'Number', 'Boolean', 'Object', 'Array', 'null']);
+const TRIGGER_EVENT_CALL_PATTERN = /triggerEvent\s*\(/g;
+const TRIGGER_EVENT_LITERAL_PATTERN = /triggerEvent\s*\(\s*(?:'([^']*)'|"([^"]*)")/g;
+const SLOT_TAG_PATTERN = /<slot[\s/>]/;
+
+function kebabCase(name) {
+  return String(name).replace(/[A-Z]/g, (char) => '-' + char.toLowerCase());
+}
+
+/**
+ * 从 `openIndex`（指向 `{`）开始做括号配对，跳过字符串字面量与注释。
+ * @returns {number} 配对 `}` 的下标
+ */
+function matchBraceBlock(text, openIndex, label) {
+  let depth = 0;
+  let quote = '';
+  let index = openIndex;
+  while (index < text.length) {
+    const char = text[index];
+    if (quote) {
+      if (char === '\\') {
+        index += 2;
+        continue;
+      }
+      if (char === quote) quote = '';
+      index += 1;
+      continue;
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char;
+      index += 1;
+      continue;
+    }
+    if (char === '/' && text[index + 1] === '/') {
+      const newline = text.indexOf('\n', index);
+      index = newline === -1 ? text.length : newline + 1;
+      continue;
+    }
+    if (char === '/' && text[index + 1] === '*') {
+      const end = text.indexOf('*/', index + 2);
+      if (end === -1) fail(label + ' 的块注释未闭合');
+      index = end + 2;
+      continue;
+    }
+    if (char === '{') {
+      depth += 1;
+    } else if (char === '}') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return fail(label + ' 的对象字面量未闭合');
+}
+
+/** 按顶层分隔符切分（跳过字符串/括号内的分隔符）。 */
+function splitTopLevel(text, separator) {
+  const parts = [];
+  let current = '';
+  let depth = 0;
+  let quote = '';
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (quote) {
+      current += char;
+      if (char === '\\') {
+        current += text[index + 1] || '';
+        index += 1;
+      } else if (char === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char;
+      current += char;
+      continue;
+    }
+    if (char === '(' || char === '[' || char === '{') depth += 1;
+    if (char === ')' || char === ']' || char === '}') depth -= 1;
+    if (char === separator && depth === 0) {
+      parts.push(current);
+      current = '';
+      continue;
+    }
+    current += char;
+  }
+  parts.push(current);
+  return parts;
+}
+
+/** 取 `source` 中第一个 `properties: { … }` 的内部文本。 */
+function extractPropertiesBlock(source, componentId) {
+  const pattern = /(?:^|[\s{,])(properties)\s*:\s*\{/;
+  const match = pattern.exec(source);
+  if (!match) fail('组件 ' + componentId + ' 的 index.js 找不到 Component({ properties })');
+  const openIndex = match.index + match[0].length - 1;
+  const closeIndex = matchBraceBlock(source, openIndex, '组件 ' + componentId + ' 的 properties');
+  return source.slice(openIndex + 1, closeIndex);
+}
+
+/**
+ * 解析 properties 块 → `{ [propName]: 'String'|'Number'|… }`。
+ * 结构不符合 `name: { type: X, value: … }` 一律报错，不猜。
+ */
+function parseProperties(block, componentId) {
+  const properties = {};
+  const keyPattern = /([A-Za-z_$][A-Za-z0-9_$]*)\s*:\s*\{/g;
+  let match;
+  while ((match = keyPattern.exec(block)) !== null) {
+    const name = match[1];
+    const openIndex = match.index + match[0].length - 1;
+    const closeIndex = matchBraceBlock(block, openIndex, '组件 ' + componentId + ' 的属性 ' + name);
+    const body = block.slice(openIndex + 1, closeIndex);
+    const typeMatch = /(?:^|[\s,])type\s*:\s*([A-Za-z_$][A-Za-z0-9_$]*)/.exec(body);
+    if (!typeMatch) fail('组件 ' + componentId + ' 的属性 ' + name + ' 缺少 type');
+    const type = typeMatch[1];
+    if (!PROPERTY_TYPE_NAMES.has(type)) {
+      fail('组件 ' + componentId + ' 的属性 ' + name + ' 类型不支持：' + type);
+    }
+    assertPattern(name, PROP_ID_PATTERN, 'component:' + componentId + ' property');
+    if (Object.prototype.hasOwnProperty.call(properties, name)) {
+      fail('组件 ' + componentId + ' 的属性重复：' + name);
+    }
+    properties[name] = type;
+    keyPattern.lastIndex = closeIndex;
+  }
+  if (Object.keys(properties).length === 0) {
+    fail('组件 ' + componentId + ' 的 properties 为空，无法机械提取');
+  }
+  return properties;
+}
+
+/** 从 index.js 提取 triggerEvent 事件名；非字面量调用直接 fail closed。 */
+function extractEvents(source, componentId) {
+  TRIGGER_EVENT_CALL_PATTERN.lastIndex = 0;
+  const callCount = (source.match(TRIGGER_EVENT_CALL_PATTERN) || []).length;
+  const events = [];
+  TRIGGER_EVENT_LITERAL_PATTERN.lastIndex = 0;
+  let match;
+  while ((match = TRIGGER_EVENT_LITERAL_PATTERN.exec(source)) !== null) {
+    const name = match[1] !== undefined ? match[1] : match[2];
+    events.push(assertPattern(name, EVENT_ID_PATTERN, 'component:' + componentId + ' event'));
+  }
+  if (callCount !== events.length) {
+    fail('组件 ' + componentId + ' 的 triggerEvent 含非字面量事件名，无法机械提取');
+  }
+  return sortedUnique(events);
+}
+
+/** 依据 properties/events/slot 拼一行可直接抄的 WXML 用法示例（属性 kebab-case）。 */
+function buildUsageExample(componentId, properties, slot) {
+  const attributes = Object.keys(properties).map((name) => {
+    const type = properties[name];
+    const attribute = kebabCase(name);
+    if (type === 'Boolean') return attribute + '="{{false}}"';
+    if (type === 'Number') return attribute + '="{{0}}"';
+    return attribute + '="{{' + name + '}}"';
+  });
+  const head = '<' + componentId + (attributes.length > 0 ? ' ' + attributes.join(' ') : '');
+  if (slot) return head + '>{{插槽内容}}</' + componentId + '>';
+  return head + ' />';
+}
+
+/** 读取 Base 里某个组件的实现，机械提取 props/events/slot/用法。 */
+function readComponentSource(componentId) {
+  assertPattern(componentId, LOWERCASE_ID_PATTERN, 'componentId');
+  const dir = path.join(COMPONENTS_SRC, componentId);
+  const scriptFile = path.join(dir, 'index.js');
+  const templateFile = path.join(dir, 'index.wxml');
+  if (!fs.existsSync(scriptFile) || !fs.existsSync(templateFile)) {
+    fail('组件 ' + componentId + ' 缺少 index.js / index.wxml');
+  }
+  const source = readText(scriptFile);
+  const template = readText(templateFile);
+  const properties = parseProperties(extractPropertiesBlock(source, componentId), componentId);
+  const events = extractEvents(source, componentId);
+  const slot = SLOT_TAG_PATTERN.test(template);
+  return {
+    properties,
+    props: sortedUnique(Object.keys(properties)),
+    events,
+    slot,
+    usage: buildUsageExample(componentId, properties, slot),
+  };
+}
+
+/** Base 里真实存在的组件目录（真源）。 */
+function listComponentDirectories() {
+  if (!fs.existsSync(COMPONENTS_SRC)) fail('Base 缺少 src/components 目录');
+  const dirs = fs
+    .readdirSync(COMPONENTS_SRC, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort();
+  if (dirs.length === 0) fail('Base src/components 下没有任何组件目录');
+  return dirs;
+}
+
+/** 两个字符串集合的差异描述（供 --check 与交叉校验点名到字段）。 */
+function diffLists(expected, actual) {
+  const expectedList = Array.isArray(expected) ? expected : [];
+  const actualList = Array.isArray(actual) ? actual : [];
+  const out = [];
+  const missing = expectedList.filter((item) => !actualList.includes(item));
+  const extra = actualList.filter((item) => !expectedList.includes(item));
+  if (missing.length > 0) out.push('缺少 ' + missing.join('/'));
+  if (extra.length > 0) out.push('多出 ' + extra.join('/'));
+  return out;
+}
+
+/**
+ * 组件库 = 全部组件目录。与 manifest.builtinComponents 双向比对：
+ * 目录多出 → 忘了登记；manifest 多出 → 目录缺失。两向都点名，不允许静默。
+ */
+function buildComponentLibrary(manifest, options) {
+  const opts = options || {};
+  const dirs = listComponentDirectories();
+  const declared = sortedUnique((manifest.builtinComponents || []).map((id) => {
+    assertPattern(id, LOWERCASE_ID_PATTERN, 'manifest builtinComponent');
+    return id;
+  }));
+  const missingInManifest = dirs.filter((id) => !declared.includes(id));
+  const missingInSource = declared.filter((id) => !dirs.includes(id));
+  if (missingInManifest.length > 0) {
+    fail('组件目录未登记进 Base manifest.builtinComponents：' + missingInManifest.join(','));
+  }
+  if (missingInSource.length > 0) {
+    fail('Base manifest 声明了不存在的组件目录：' + missingInSource.join(','));
+  }
+
+  const library = {};
+  for (const componentId of dirs) {
+    library[componentId] = readComponentSource(componentId);
+  }
+
+  if (opts.crossCheck === true) {
+    for (const componentId of Object.keys(library)) {
+      const catalog = readComponentCatalog(componentId, manifest);
+      const entry = library[componentId];
+      const propsDiff = diffLists(catalog.props, entry.props);
+      if (propsDiff.length > 0) {
+        fail('组件 ' + componentId + ' 的 props 与 templates/catalog 不同源：' + propsDiff.join('；'));
+      }
+      const eventsDiff = diffLists(catalog.events, entry.events);
+      if (eventsDiff.length > 0) {
+        fail('组件 ' + componentId + ' 的 events 与 templates/catalog 不同源：' + eventsDiff.join('；'));
+      }
+    }
+  }
+  return library;
+}
+
+/** 组件库形状自检：条目必须自洽（properties 与 props 一致、usage 指向本组件）。 */
+function validateComponentLibraryShape(library) {
+  if (library === null || typeof library !== 'object') fail('snapshot.componentLibrary 缺失');
+  const ids = Object.keys(library).sort();
+  if (ids.length === 0 || ids.length > MAX_FACTS_ENTRIES) fail('snapshot.componentLibrary 数量非法');
+  for (const componentId of ids) {
+    assertPattern(componentId, LOWERCASE_ID_PATTERN, 'componentLibrary key');
+    const entry = library[componentId];
+    if (!entry || typeof entry !== 'object') fail('组件库条目非法：' + componentId);
+    if (typeof entry.slot !== 'boolean') fail('组件库条目缺少 slot 布尔：' + componentId);
+    if (typeof entry.usage !== 'string' || entry.usage.indexOf('<' + componentId) !== 0) {
+      fail('组件库条目 usage 未指向本组件：' + componentId);
+    }
+    const propertyNames = Object.keys(entry.properties || {}).sort();
+    if (propertyNames.length === 0) fail('组件库条目 properties 为空：' + componentId);
+    if (propertyNames.join('|') !== (entry.props || []).join('|')) {
+      fail('组件库条目 properties 与 props 不同源：' + componentId);
+    }
+    for (const prop of entry.props) assertPattern(prop, PROP_ID_PATTERN, 'componentLibrary prop');
+    for (const event of entry.events) assertPattern(event, EVENT_ID_PATTERN, 'componentLibrary event');
+    if (entry.slot === true && entry.usage.indexOf('</' + componentId + '>') === -1) {
+      fail('组件库条目声明了 slot 但用法示例没有子节点：' + componentId);
+    }
+    if (entry.slot === false && !/\/>$/.test(entry.usage)) {
+      fail('组件库条目未声明 slot 但用法示例不是自闭合标签：' + componentId);
+    }
+  }
+}
+
+/**
+ * ------------------------------------------------------------------
+ * 对接事实（services / domain / state / backendRoutes）
+ * ------------------------------------------------------------------
+ * 目的：让模型能**查到**"既有 service 函数怎么调、后端有哪些路由"，
+ * 从而调用 base 已经接好的 services，而不是自己发明 `wx.request`。
+ *
+ * 全部机械提取，禁止手写：
+ * - services：`src/services/*.js` 的导出名、参数名与顺序、`request({ path, method })`
+ *   里包的真实 HTTP method+path（路径拼接里的变量归一成 `{name}`）、可静态推断的返回键；
+ * - domain：`src/domain/*.js` 的导出名 + 文件头 JSDoc 的一句话用途（没有就 null，不编）；
+ * - state：`src/state/*.js` 的导出名、字段（`default*()` 返回的字面量键）、写操作；
+ * - backendRoutes：扫 `server/src/**\/*.controller.ts` 的 `@Controller` 与
+ *   `@Get/@Post/@Put/@Delete/@Patch`，前缀取自 `main.ts` 的 `setGlobalPrefix`。
+ */
+
+/** 紧贴 `beforeIndex` 之前的 JSDoc 首行；不是紧邻就返回 null（不猜）。 */
+function jsDocFirstLine(source, beforeIndex) {
+  const slice = source.slice(0, beforeIndex);
+  const end = slice.lastIndexOf('*/');
+  if (end === -1) return null;
+  if (slice.slice(end + 2).trim() !== '') return null;
+  const start = slice.lastIndexOf('/**', end);
+  if (start === -1) return null;
+  for (const raw of slice.slice(start + 3, end).split('\n')) {
+    const line = raw.replace(/^\s*\*\s?/, '').trim();
+    if (line) return line.slice(0, JSDOC_MAX_CHARS);
+  }
+  return null;
+}
+
+/** 文件开头 JSDoc 的首行（模块级用途）；没有就 null。 */
+function leadingJsDocFirstLine(source) {
+  const start = /^\uFEFF?\s*\/\*\*/.exec(source);
+  if (!start) return null;
+  const openIndex = source.indexOf('/**', start.index);
+  const end = source.indexOf('*/', openIndex);
+  if (openIndex === -1 || end === -1) return null;
+  for (const raw of source.slice(openIndex + 3, end).split('\n')) {
+    const line = raw.replace(/^\s*\*\s?/, '').trim();
+    if (line) return line.slice(0, JSDOC_MAX_CHARS);
+  }
+  return null;
+}
+
+/** CommonJS 导出名（`module.exports = { a, b: c }` / `module.exports.a =` / `exports.a =`）。 */
+function readExportNames(source, file) {
+  const names = new Set();
+  const objectPattern = /module\.exports\s*=\s*\{/g;
+  let match;
+  while ((match = objectPattern.exec(source)) !== null) {
+    const openIndex = match.index + match[0].length - 1;
+    const closeIndex = matchBraceBlock(source, openIndex, file + ' 的 module.exports');
+    for (const part of splitTopLevel(source.slice(openIndex + 1, closeIndex), ',')) {
+      const entry = part.trim();
+      if (!entry) continue;
+      const key = entry.split(':')[0].trim();
+      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)) names.add(key);
+    }
+  }
+  const assigned = /(?:module\.)?exports\.([A-Za-z_$][A-Za-z0-9_$]*)\s*=/g;
+  while ((match = assigned.exec(source)) !== null) names.add(match[1]);
+  return sortedUnique([...names]);
+}
+
+/** 函数参数名与顺序（去默认值/剩余参数，不含类型注解）。 */
+function readFunctionParams(source, name, file) {
+  const patterns = [
+    new RegExp('function\\s+' + name + '\\s*\\('),
+    new RegExp('(?:const|let|var)\\s+' + name + '\\s*=\\s*(?:async\\s*)?\\('),
+  ];
+  for (const pattern of patterns) {
+    const match = pattern.exec(source);
+    if (!match) continue;
+    const openIndex = match.index + match[0].length - 1;
+    const closeIndex = matchParenBlock(source, openIndex, file + ' 的 ' + name + ' 参数表');
+    const params = [];
+    for (const part of splitTopLevel(source.slice(openIndex + 1, closeIndex), ',')) {
+      let token = part.trim();
+      if (!token) continue;
+      token = token.split('=')[0].trim().replace(/^\.\.\./, '');
+      token = token.split(':')[0].trim();
+      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(token)) params.push(token);
+    }
+    return params;
+  }
+  return null;
+}
+
+/** 函数体文本；找不到就返回 null（不猜）。 */
+function readFunctionBody(source, name, file) {
+  const match = new RegExp('function\\s+' + name + '\\s*\\(').exec(source);
+  if (!match) return null;
+  const paramsOpen = match.index + match[0].length - 1;
+  const paramsClose = matchParenBlock(source, paramsOpen, file + ' 的 ' + name + ' 参数表');
+  let index = paramsClose + 1;
+  while (index < source.length && source[index] !== '{') index += 1;
+  if (index >= source.length) return null;
+  const bodyClose = matchBraceBlock(source, index, file + ' 的 ' + name + ' 函数体');
+  return source.slice(index + 1, bodyClose);
+}
+
+/** 路径表达式 → 归一化模板：字面量原样，变量归一成 `{name}`；推不出就 null。 */
+function normalizePathExpression(expression) {
+  const parts = splitTopLevel(expression, '+').map((part) => part.trim()).filter(Boolean);
+  if (parts.length === 0) return null;
+  let out = '';
+  for (const part of parts) {
+    let match;
+    if ((match = /^'([^']*)'$/.exec(part)) !== null) {
+      out += match[1];
+      continue;
+    }
+    if ((match = /^"([^"]*)"$/.exec(part)) !== null) {
+      out += match[1];
+      continue;
+    }
+    if ((match = /^`([^`$]*)`$/.exec(part)) !== null) {
+      out += match[1];
+      continue;
+    }
+    if ((match = /^(?:encodeURIComponent|String)\s*\(\s*([A-Za-z_$][A-Za-z0-9_$]*)\s*\)$/.exec(part)) !== null) {
+      out += '{' + match[1] + '}';
+      continue;
+    }
+    if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(part)) {
+      out += '{' + part + '}';
+      continue;
+    }
+    return null;
+  }
+  return out === '' ? null : out;
+}
+
+/** 从函数体里抓 `request({ path, method })` / `rawRequest({...})` 的真实方法与路径。 */
+function extractServiceCall(body, label) {
+  const callPattern = /\b(?:request|rawRequest)\s*\(\s*\{/;
+  const match = callPattern.exec(body);
+  if (!match) return { httpMethod: null, httpPath: null };
+  const openIndex = match.index + match[0].length - 1;
+  const closeIndex = matchBraceBlock(body, openIndex, label + ' 的 request 调用');
+  const inner = body.slice(openIndex + 1, closeIndex);
+  const methodMatch = /(?:^|[\s,{])method\s*:\s*'([A-Za-z]+)'/.exec(inner);
+  const pathMatch = /(?:^|[\s,{])path\s*:\s*([^,\n]+)/.exec(inner);
+  const httpMethod = methodMatch ? methodMatch[1].toUpperCase() : null;
+  if (httpMethod !== null && !HTTP_METHODS.has(httpMethod)) {
+    fail(label + ' 的 HTTP method 非法：' + httpMethod);
+  }
+  return {
+    httpMethod,
+    httpPath: pathMatch ? normalizePathExpression(pathMatch[1]) : null,
+  };
+}
+
+/** `return { a, b }` 的键；不是字面量就 null。 */
+function inferReturnKeys(body, label) {
+  const match = /\breturn\s*\{/.exec(body);
+  if (!match) return null;
+  const openIndex = match.index + match[0].length - 1;
+  const closeIndex = matchBraceBlock(body, openIndex, label + ' 的 return');
+  const keys = [];
+  for (const part of splitTopLevel(body.slice(openIndex + 1, closeIndex), ',')) {
+    const entry = part.trim();
+    if (!entry) continue;
+    if (entry.startsWith('...')) return null;
+    const key = entry.split(':')[0].trim();
+    if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)) return null;
+    keys.push(key);
+  }
+  return keys.length > 0 ? sortedUnique(keys) : null;
+}
+
+function listJsFiles(dir, label) {
+  if (!fs.existsSync(dir)) fail('缺少真源目录：' + label);
+  return fs
+    .readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.js'))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+/** services 段：每个导出的调用契约（名字/参数顺序/HTTP/返回）。 */
+function buildServiceFacts() {
+  const facts = [];
+  for (const fileName of listJsFiles(SERVICES_SRC, 'src/services')) {
+    const file = 'src/services/' + fileName;
+    const moduleName = path.basename(fileName, '.js');
+    assertPattern(moduleName, MODULE_ID_PATTERN, 'service module');
+    const source = readText(path.join(SERVICES_SRC, fileName));
+    for (const name of readExportNames(source, file)) {
+      assertPattern(name, JS_IDENTIFIER_PATTERN, 'service export:' + moduleName);
+      const body = readFunctionBody(source, name, file);
+      const label = 'services/' + fileName + ' 的 ' + name;
+      const call = body === null ? { httpMethod: null, httpPath: null } : extractServiceCall(body, label);
+      facts.push({
+        module: moduleName,
+        name,
+        kind: body === null ? 'value' : 'function',
+        params: body === null ? null : readFunctionParams(source, name, file),
+        httpMethod: call.httpMethod,
+        httpPath: call.httpPath,
+        returns: body === null ? null : inferReturnKeys(body, label),
+      });
+    }
+  }
+  if (facts.length === 0) fail('services 段为空：base 没有可调用的 service');
+  return facts.sort((left, right) => (left.module + '.' + left.name).localeCompare(right.module + '.' + right.name));
+}
+
+/** domain 段：文件 → 导出名 + 一句话用途（无 JSDoc 即 null，不编造）。 */
+function buildDomainFacts() {
+  const facts = [];
+  for (const fileName of listJsFiles(DOMAIN_SRC, 'src/domain')) {
+    const file = 'src/domain/' + fileName;
+    const moduleName = path.basename(fileName, '.js');
+    assertPattern(moduleName, MODULE_ID_PATTERN, 'domain module');
+    const source = readText(path.join(DOMAIN_SRC, fileName));
+    facts.push({
+      module: moduleName,
+      exports: readExportNames(source, file),
+      purpose: leadingJsDocFirstLine(source),
+    });
+  }
+  if (facts.length === 0) fail('domain 段为空');
+  return facts.sort((left, right) => left.module.localeCompare(right.module));
+}
+
+/** state 段：字段（`default*()` 返回的字面量键）+ 写操作（函数体里真的落存储）。 */
+function buildStateFacts() {
+  const facts = [];
+  for (const fileName of listJsFiles(STATE_SRC, 'src/state')) {
+    const file = 'src/state/' + fileName;
+    const moduleName = path.basename(fileName, '.js');
+    assertPattern(moduleName, MODULE_ID_PATTERN, 'state module');
+    const source = readText(path.join(STATE_SRC, fileName));
+    const exports = readExportNames(source, file);
+    const actions = exports.filter((name) => {
+      const body = readFunctionBody(source, name, file);
+      return body !== null && /\bsave\s*\(|\bstorage\.set\s*\(|\bstorage\.remove\s*\(/.test(body);
+    });
+    facts.push({
+      module: moduleName,
+      fields: inferDefaultFields(source),
+      actions: sortedUnique(actions),
+      exports,
+      purpose: leadingJsDocFirstLine(source),
+    });
+  }
+  if (facts.length === 0) fail('state 段为空');
+  return facts.sort((left, right) => left.module.localeCompare(right.module));
+}
+
+/** `function defaultXxx() { return { a: … } }` 的键；没有就空数组。 */
+function inferDefaultFields(source) {
+  const match = /function\s+default[A-Za-z0-9_$]*\s*\(\s*\)\s*\{/.exec(source);
+  if (!match) return [];
+  const bodyOpen = match.index + match[0].length - 1;
+  const bodyClose = matchBraceBlock(source, bodyOpen, 'state default()');
+  const body = source.slice(bodyOpen + 1, bodyClose);
+  const returned = /\breturn\s*\{/.exec(body);
+  if (!returned) return [];
+  const objectOpen = returned.index + returned[0].length - 1;
+  const objectClose = matchBraceBlock(body, objectOpen, 'state default() 返回值');
+  const fields = [];
+  for (const part of splitTopLevel(body.slice(objectOpen + 1, objectClose), ',')) {
+    const entry = part.trim();
+    if (!entry) continue;
+    const key = entry.split(':')[0].trim();
+    if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(key)) fields.push(key);
+  }
+  return sortedUnique(fields);
+}
+
+/** `app.setGlobalPrefix('api/v1')` —— 路由前缀也机械读取，不手写。 */
+function readGlobalPrefix() {
+  if (!fs.existsSync(SERVER_MAIN)) fail('缺少 server/src/main.ts，无法确定路由前缀');
+  const source = readText(SERVER_MAIN);
+  const match = /setGlobalPrefix\s*\(\s*'([^']*)'/.exec(source);
+  if (!match) fail('server/src/main.ts 找不到 setGlobalPrefix，无法确定路由前缀');
+  return match[1];
+}
+
+function listFilesRecursive(dir, predicate) {
+  const out = [];
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === 'node_modules' || entry.name === 'dist') continue;
+      out.push(...listFilesRecursive(full, predicate));
+    } else if (predicate(entry.name)) {
+      out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+function joinRoutePath(prefix, controllerPath, methodPath) {
+  const segments = [prefix, controllerPath, methodPath]
+    .map((segment) => String(segment || '').replace(/^\/+|\/+$/g, ''))
+    .filter((segment) => segment !== '');
+  return '/' + segments.join('/');
+}
+
+/** 从 `openIndex`（指向 `(`）开始做圆括号配对，跳过字符串与注释。 */
+function matchParenBlock(text, openIndex, label) {
+  let depth = 0;
+  let quote = '';
+  let index = openIndex;
+  while (index < text.length) {
+    const char = text[index];
+    if (quote) {
+      if (char === '\\') {
+        index += 2;
+        continue;
+      }
+      if (char === quote) quote = '';
+      index += 1;
+      continue;
+    }
+    if (char === '\'' || char === '"' || char === '`') {
+      quote = char;
+      index += 1;
+      continue;
+    }
+    if (char === '(') {
+      depth += 1;
+    } else if (char === ')') {
+      depth -= 1;
+      if (depth === 0) return index;
+    }
+    index += 1;
+  }
+  return fail(label + ' 的圆括号未闭合');
+}
+
+/**
+ * 从路由装饰器之后找出处理方法名：中间可能还夹着 `@UseGuards(...)`、
+ * `@UseInterceptors(FileInterceptor('file', { … }))` 这类嵌套装饰器，必须整体跳过。
+ */
+function readRouteHandlerName(source, index, label) {
+  let cursor = index;
+  for (;;) {
+    while (cursor < source.length && /\s/.test(source[cursor])) cursor += 1;
+    if (source[cursor] !== '@') break;
+    const decorator = /^@[A-Za-z_.]+/.exec(source.slice(cursor));
+    if (!decorator) fail(label + ' 的装饰器无法解析');
+    cursor += decorator[0].length;
+    while (cursor < source.length && /\s/.test(source[cursor])) cursor += 1;
+    if (source[cursor] === '(') cursor = matchParenBlock(source, cursor, label) + 1;
+  }
+  const handler = /^(?:async\s+)?([A-Za-z_$][A-Za-z0-9_$]*)\s*\(/.exec(source.slice(cursor));
+  return handler ? handler[1] : null;
+}
+
+/** backendRoutes 段：扫 NestJS 控制器装饰器，禁用任何手写路由清单。 */
+function buildBackendRoutes() {
+  const prefix = readGlobalPrefix();
+  const files = listFilesRecursive(SERVER_SRC, (name) => name.endsWith('.controller.ts'));
+  if (files.length === 0) fail('server/src 下没有任何 *.controller.ts');
+  const routes = [];
+  for (const file of files) {
+    const source = readText(file);
+    const controllerMatch = /@Controller\s*\(\s*(?:'([^']*)'|"([^"]*)"|)\s*\)/.exec(source);
+    if (!controllerMatch) continue;
+    const controllerPath = controllerMatch[1] !== undefined ? controllerMatch[1] : controllerMatch[2] || '';
+    const controller = path.basename(file).replace(/\.controller\.ts$/, '');
+    const routePattern = /@(Get|Post|Put|Delete|Patch)\s*\(\s*(?:'([^']*)'|"([^"]*)"|)\s*\)/g;
+    let match;
+    while ((match = routePattern.exec(source)) !== null) {
+      const method = match[1].toUpperCase();
+      const methodPath = match[2] !== undefined ? match[2] : match[3] || '';
+      const handler = readRouteHandlerName(source, match.index + match[0].length, '控制器 ' + controller + ' 的 @' + match[1].toUpperCase());
+      if (handler === null) fail('控制器 ' + controller + ' 的 @' + method + ' 找不到处理方法名');
+      const routePath = joinRoutePath(prefix, controllerPath, methodPath);
+      if (!ROUTE_PATH_PATTERN.test(routePath)) fail('路由路径非法：' + routePath);
+      routes.push({
+        method,
+        path: routePath,
+        controller,
+        handler,
+        purpose: jsDocFirstLine(source, match.index),
+      });
+    }
+  }
+  if (routes.length === 0) fail('backendRoutes 段为空：没有扫到任何路由');
+  return routes.sort((left, right) => (left.path + ' ' + left.method).localeCompare(right.path + ' ' + right.method));
+}
+
+/**
+ * assets 段：Base `src/assets/**` 下**真实存在**的图片清单。
+ *
+ * 为什么需要：模型不知道 base 里有哪些图，就会自造 `<image src="assets/xxx.png">`。
+ *
+ * 口径（硬约束，别改）：
+ * - 只扫真源 `templates/base/ordering-base/1.0.0/src/assets/**`；
+ * - `miniprogram/` 是只读镜像，里面的 `assets/tabbar/*.svg` 与 `components/poster-carousel/*`
+ *   属于用户资产、不存在于真源，**绝不进快照**（镜像不是真源，进了就会让"base 有什么"说谎）；
+ * - `usedBy` 只做机械子串扫描（扫 `src/**` 的文本文件里是否出现该路径），不猜用途。
+ */
+function listAssetFiles(dir) {
+  if (!fs.existsSync(dir)) return [];
+  const out = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...listAssetFiles(full));
+    } else if (ASSET_EXTENSIONS.includes(path.extname(entry.name).toLowerCase())) {
+      out.push(full);
+    }
+  }
+  return out.sort();
+}
+
+function listBaseTextFiles() {
+  const out = [];
+  for (const file of listFilesRecursive(BASE_SRC, (name) => TEXT_SCAN_EXTENSIONS.includes(path.extname(name).toLowerCase()))) {
+    const relativeToBase = toPosixPath(path.relative(BASE_SRC, file));
+    if (relativeToBase.startsWith('assets/')) continue;
+    out.push({ file, relativeToBase });
+  }
+  return out;
+}
+
+function toPosixPath(value) {
+  return String(value).split(path.sep).join('/');
+}
+
+function buildAssetFacts() {
+  const files = listAssetFiles(ASSETS_SRC);
+  if (files.length === 0) fail('Base src/assets 下没有任何图片，assets 段不能凭空造');
+  const textFiles = listBaseTextFiles();
+  const facts = [];
+  for (const file of files) {
+    const assetPath = toPosixPath(path.relative(BASE_SRC, file));
+    if (!assetPath.startsWith('assets/')) fail('资源路径必须位于 assets/ 下：' + assetPath);
+    const usedBy = [];
+    for (const text of textFiles) {
+      if (readText(text.file).includes(assetPath)) usedBy.push(text.relativeToBase);
+    }
+    facts.push({
+      path: assetPath,
+      kind: path.extname(assetPath).slice(1).toLowerCase(),
+      bytes: fs.statSync(file).size,
+      usedBy: sortedUnique(usedBy),
+    });
+  }
+  return facts.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/**
+ * assets 段自检：条目必须落在真源 assets/ 下、字段类型必须正确；
+ * 镜像独有资产（svg / poster-carousel）出现即失败，防止有人把 `miniprogram/` 当真源。
+ */
+function validateAssetFacts(assets) {
+  if (!Array.isArray(assets) || assets.length === 0) fail('snapshot.assets 缺失或为空');
+  if (assets.length > MAX_FACTS_ENTRIES * 8) fail('snapshot.assets 超过上限');
+  const seen = new Set();
+  for (const entry of assets) {
+    if (!/^assets\/[A-Za-z0-9._/-]+$/.test(entry.path)) fail('assets.path 非法：' + entry.path);
+    if (!ASSET_EXTENSIONS.includes('.' + entry.kind)) fail('assets.kind 非法：' + entry.path);
+    if (!Number.isInteger(entry.bytes) || entry.bytes <= 0) fail('assets.bytes 非法：' + entry.path);
+    if (!Array.isArray(entry.usedBy)) fail('assets.usedBy 必须是数组：' + entry.path);
+    if (seen.has(entry.path)) fail('assets.path 重复：' + entry.path);
+    seen.add(entry.path);
+    if (entry.path.includes('poster-carousel')) fail('镜像独有资产不得进快照：' + entry.path);
+    if (entry.kind === 'svg') fail('镜像独有 svg 不得进快照（真源只有 png）：' + entry.path);
+    if (!fs.existsSync(path.join(BASE_SRC, entry.path))) fail('assets.path 在真源里不存在：' + entry.path);
+    for (const user of entry.usedBy) {
+      if (typeof user !== 'string' || user === '') fail('assets.usedBy 条目非法：' + entry.path);
+      if (user.startsWith('assets/')) fail('assets.usedBy 不应指向 assets 自身：' + user);
+      if (!fs.existsSync(path.join(BASE_SRC, user))) fail('assets.usedBy 指向的文件不存在：' + user);
+    }
+  }
+}
+
+/**
+ * 顶层键登记自检：快照出现的每个键都必须在 FACT_KEYS/NON_FACT_KEYS 里登记过。
+ * 这条就是"加分区忘了同步剥离表"的结构性拦截 —— 生成时就 fail closed，
+ * 而不是等到 DSL 链路 6 个测试变红才发现。
+ */
+function validateSnapshotKeyRegistry(snapshot) {
+  const declared = new Set([...FRONTEND_SNAPSHOT_FACT_KEYS, ...FRONTEND_SNAPSHOT_NON_FACTS_KEYS]);
+  for (const key of Object.keys(snapshot)) {
+    if (!declared.has(key)) {
+      fail(
+        '快照顶层键未登记：' +
+          key +
+          '（新分区必须同时登记进 FRONTEND_SNAPSHOT_NON_FACTS_KEYS，否则 DSL 链路会因未知键 fail closed）',
+      );
+    }
+  }
+  for (const key of FRONTEND_SNAPSHOT_FACT_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(snapshot, key)) fail('快照缺少事实键：' + key);
+  }
+}
+
+function validateIntegrationFacts(snapshot) {
+  const groups = [
+    ['services', snapshot.services],
+    ['domain', snapshot.domain],
+    ['state', snapshot.state],
+    ['backendRoutes', snapshot.backendRoutes],
+    ['assets', snapshot.assets],
+  ];
+  for (const [key, value] of groups) {
+    if (!Array.isArray(value) || value.length === 0) fail('snapshot.' + key + ' 缺失或为空');
+    if (value.length > MAX_FACTS_ENTRIES * 8) fail('snapshot.' + key + ' 超过上限');
+  }
+  for (const fact of snapshot.services) {
+    assertPattern(fact.module, MODULE_ID_PATTERN, 'services.module');
+    assertPattern(fact.name, JS_IDENTIFIER_PATTERN, 'services.name');
+    if (fact.kind !== 'function' && fact.kind !== 'value') fail('services.kind 非法：' + fact.name);
+    if (fact.params !== null && !Array.isArray(fact.params)) fail('services.params 必须是数组或 null');
+    if (fact.httpMethod !== null && !HTTP_METHODS.has(fact.httpMethod)) fail('services.httpMethod 非法：' + fact.httpMethod);
+    if (fact.httpPath !== null && !/^\//.test(fact.httpPath)) fail('services.httpPath 必须以 / 开头：' + fact.httpPath);
+  }
+  for (const fact of snapshot.domain) {
+    assertPattern(fact.module, MODULE_ID_PATTERN, 'domain.module');
+    if (!Array.isArray(fact.exports) || fact.exports.length === 0) fail('domain.exports 为空：' + fact.module);
+    for (const name of fact.exports) assertPattern(name, JS_IDENTIFIER_PATTERN, 'domain export');
+  }
+  for (const fact of snapshot.state) {
+    assertPattern(fact.module, MODULE_ID_PATTERN, 'state.module');
+    if (!Array.isArray(fact.fields) || !Array.isArray(fact.actions) || !Array.isArray(fact.exports)) {
+      fail('state 条目字段不全：' + fact.module);
+    }
+    for (const field of fact.fields) assertPattern(field, PROP_ID_PATTERN, 'state field');
+    for (const action of fact.actions) assertPattern(action, JS_IDENTIFIER_PATTERN, 'state action');
+    for (const name of fact.exports) assertPattern(name, JS_IDENTIFIER_PATTERN, 'state export');
+  }
+  for (const route of snapshot.backendRoutes) {
+    if (!HTTP_METHODS.has(route.method)) fail('backendRoutes.method 非法：' + route.method);
+    if (!ROUTE_PATH_PATTERN.test(route.path)) fail('backendRoutes.path 非法：' + route.path);
+    if (typeof route.handler !== 'string' || route.handler === '') fail('backendRoutes.handler 为空：' + route.path);
+    if (route.purpose !== null && typeof route.purpose !== 'string') fail('backendRoutes.purpose 必须是字符串或 null');
+  }
+  validateAssetFacts(snapshot.assets);
+}
+
+/**
+ * 快照漂移的**字段级**说明：组件增删、props/events 变化、类型/插槽/用法变化、
+ * service 导出与 HTTP 变化、domain/state 导出变化、后端路由增删，全部点名到
+ * `对象 + 字段`，而不只报"文件不一致"。
+ * @param {string} actualText 磁盘上的快照 JSON 文本
+ * @param {object} expected buildSnapshot() 的结果
+ * @returns {string[]}
+ */
+function describeSnapshotDrift(actualText, expected) {
+  let actual;
+  try {
+    actual = JSON.parse(normalizeSnapshotText(actualText));
+  } catch (error) {
+    return ['快照 JSON 无法解析：' + (error && error.message ? error.message : String(error))];
+  }
+  const drift = [];
+
+  // 1) 组件（页面口径 + 库口径）
+  for (const [key, label] of [['components', 'components'], ['componentLibrary', '组件库']]) {
+    const expectedGroup = (expected && expected[key]) || {};
+    const actualGroup = (actual && actual[key]) || {};
+    for (const id of Object.keys(expectedGroup).sort()) {
+      if (!actualGroup[id]) {
+        drift.push(label + '组件缺失：' + id);
+        continue;
+      }
+      const expectedEntry = expectedGroup[id];
+      const actualEntry = actualGroup[id] || {};
+      for (const field of ['props', 'events']) {
+        if (!Array.isArray(expectedEntry[field])) continue;
+        const fieldDiff = diffLists(expectedEntry[field], actualEntry[field]);
+        if (fieldDiff.length > 0) drift.push(label + ' ' + id + '.' + field + '：' + fieldDiff.join('；'));
+      }
+      if (expectedEntry.properties !== undefined) {
+        const expectedProps = expectedEntry.properties || {};
+        const actualProps = actualEntry.properties || {};
+        for (const name of Object.keys(expectedProps)) {
+          if (!Object.prototype.hasOwnProperty.call(actualProps, name)) {
+            drift.push(label + ' ' + id + '.properties：缺少 ' + name);
+          } else if (actualProps[name] !== expectedProps[name]) {
+            drift.push(label + ' ' + id + '.properties.' + name + '：类型 ' + actualProps[name] + ' ≠ ' + expectedProps[name]);
+          }
+        }
+        for (const name of Object.keys(actualProps)) {
+          if (!Object.prototype.hasOwnProperty.call(expectedProps, name)) {
+            drift.push(label + ' ' + id + '.properties：多出 ' + name);
+          }
+        }
+      }
+      for (const field of ['slot', 'usage']) {
+        if (expectedEntry[field] === undefined) continue;
+        if (actualEntry[field] !== expectedEntry[field]) {
+          drift.push(label + ' ' + id + '.' + field + '：' + JSON.stringify(actualEntry[field]) + ' ≠ ' + JSON.stringify(expectedEntry[field]));
+        }
+      }
+    }
+    for (const id of Object.keys(actualGroup).sort()) {
+      if (!expectedGroup[id]) drift.push(label + '组件多余：' + id);
+    }
+  }
+
+  // 2) 对接事实（services / domain / state / backendRoutes）：按稳定键逐条点名
+  const arrayGroups = [
+    ['services', (entry) => entry.module + '.' + entry.name, ['params', 'httpMethod', 'httpPath', 'returns']],
+    ['domain', (entry) => entry.module, ['exports', 'purpose']],
+    ['state', (entry) => entry.module, ['exports', 'fields', 'actions', 'purpose']],
+    ['backendRoutes', (entry) => entry.method + ' ' + entry.path, ['controller', 'handler', 'purpose']],
+    ['assets', (entry) => entry.path, ['kind', 'bytes', 'usedBy']],
+  ];
+  for (const [key, keyOf, fields] of arrayGroups) {
+    if (!Array.isArray(expected[key])) continue;
+    const actualList = Array.isArray(actual[key]) ? actual[key] : [];
+    const actualByKey = new Map();
+    for (const entry of actualList) actualByKey.set(keyOf(entry), entry);
+    const expectedKeys = new Set();
+    for (const expectedEntry of expected[key]) {
+      const id = keyOf(expectedEntry);
+      expectedKeys.add(id);
+      const actualEntry = actualByKey.get(id);
+      if (!actualEntry) {
+        drift.push(key + ' 缺少：' + id);
+        continue;
+      }
+      for (const field of fields) {
+        const wanted = expectedEntry[field];
+        const got = actualEntry[field];
+        if (Array.isArray(wanted)) {
+          const fieldDiff = diffLists(wanted, got);
+          if (fieldDiff.length > 0) drift.push(key + ' ' + id + '.' + field + '：' + fieldDiff.join('；'));
+        } else if (JSON.stringify(wanted) !== JSON.stringify(got)) {
+          drift.push(key + ' ' + id + '.' + field + '：' + JSON.stringify(got) + ' ≠ ' + JSON.stringify(wanted));
+        }
+      }
+    }
+    for (const entry of actualList) {
+      const id = keyOf(entry);
+      if (!expectedKeys.has(id)) drift.push(key + ' 多余：' + id);
+    }
+  }
+
+  // 3) 其余顶层集合
+  for (const field of ['slots', 'actions', 'dataPaths']) {
+    if (!Array.isArray(expected[field]) || !Array.isArray(actual[field])) continue;
+    const fieldDiff = diffLists(expected[field], actual[field]);
+    if (fieldDiff.length > 0) drift.push(field + '：' + fieldDiff.join('；'));
+  }
+  return drift;
+}
+
 function collectUsedComponents(pageCatalog) {
   const used = [];
   for (const component of pageCatalog.components) {
@@ -437,10 +1442,25 @@ function buildSnapshot() {
     components[componentId] = readComponentCatalog(componentId, manifest);
   }
 
+  // 组件库（库口径）：Base `src/components` 下**全部**组件目录，而不是只有目标页用到的。
+  // props/events 从 index.js 机械提取，并与 templates/catalog 交叉校验（两处不一致立即失败）。
+  const componentLibrary = buildComponentLibrary(manifest, { crossCheck: true });
+  for (const componentId of Object.keys(components)) {
+    if (componentLibrary[componentId] === undefined) {
+      fail('页面使用的组件不在组件库中：' + componentId);
+    }
+  }
+
   const snapshot = {
     version: FACTS_VERSION,
     pageIds,
     components,
+    componentLibrary,
+    services: buildServiceFacts(),
+    domain: buildDomainFacts(),
+    state: buildStateFacts(),
+    backendRoutes: buildBackendRoutes(),
+    assets: buildAssetFacts(),
     slots: sortedUnique(slots),
     actions: sortedUnique(actions),
     dataPaths: sortedUnique(dataPaths),
@@ -533,6 +1553,9 @@ function validateSnapshotShape(snapshot) {
   for (const dataPath of snapshot.dataPaths) assertPattern(dataPath, DATA_PATH_PATTERN, 'data path');
   if (snapshot.themeTokens.length !== THEME_TOKEN_KEYS.length) fail('snapshot.themeTokens 数量非法');
   if (snapshot.sizeKeys.length !== SIZE_KEYS.length) fail('snapshot.sizeKeys 数量非法');
+  validateComponentLibraryShape(snapshot.componentLibrary);
+  validateIntegrationFacts(snapshot);
+  validateSnapshotKeyRegistry(snapshot);
 }
 
 function validatePageSnapshotShape(pageSnapshot) {
@@ -624,6 +1647,14 @@ function checkSnapshot(options) {
     if (!result.ok) {
       const label = result.error === 'missing' ? '缺少能力快照文件' : '能力快照与真源不一致';
       errors.push(label + '（' + key + '）：' + relative(file));
+      if (result.error !== 'missing' && key === 'json') {
+        // 字段级点名：组件增删 / props / properties 类型 / service 导出与 HTTP /
+        // domain·state 导出 / 后端路由增删，逐项列出，让漂移定位到"哪个对象哪个字段"。
+        const actualText = fs.readFileSync(file, 'utf8');
+        for (const detail of describeSnapshotDrift(actualText, built)) {
+          errors.push('  ↳ ' + detail);
+        }
+      }
     }
   }
   return { ok: errors.length === 0, errors };
@@ -658,7 +1689,19 @@ function main(argv) {
         built.pageIds.length +
         ' 页、' +
         Object.keys(built.components).length +
-        ' 组件、' +
+        ' 页面组件、' +
+        Object.keys(built.componentLibrary).length +
+        ' 组件库、' +
+        built.services.length +
+        ' service 导出、' +
+        built.domain.length +
+        ' domain 模块、' +
+        built.state.length +
+        ' state 模块、' +
+        built.backendRoutes.length +
+        ' 后端路由、' +
+        built.assets.length +
+        ' 资源、' +
         built.actions.length +
         ' 动作、' +
         built.dataPaths.length +
@@ -690,8 +1733,25 @@ module.exports = {
   SIZE_KEYS,
   FACTS_VERSION,
   PAGE_FACTS_VERSION,
+  COMPONENTS_SRC,
+  ASSETS_SRC,
+  FRONTEND_SNAPSHOT_FACT_KEYS,
+  FRONTEND_SNAPSHOT_NON_FACTS_KEYS,
   buildSnapshot,
   buildPageFacts,
+  buildComponentLibrary,
+  buildServiceFacts,
+  buildDomainFacts,
+  buildStateFacts,
+  buildBackendRoutes,
+  buildAssetFacts,
+  validateSnapshotKeyRegistry,
+  readComponentSource,
+  readExportNames,
+  listComponentDirectories,
+  describeSnapshotDrift,
+  diffLists,
+  validateComponentLibraryShape,
   checkSnapshot,
   compareSnapshotFile,
   normalizeSnapshotText,

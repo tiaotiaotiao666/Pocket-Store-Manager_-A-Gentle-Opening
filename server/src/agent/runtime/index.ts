@@ -65,6 +65,80 @@ export type {
   AgentStopReason,
 } from './agent-loop';
 
+// ── 统一 runtime 零件（H2 落地的三个单点实现）：预算 / 词汇表 / 失败反馈 / trace ──
+// 注意：H2 还曾产出一个「单轮执行骨架」文件，它零生产调用者，已于 H7 删除
+// （H3 实际走的是 agent-loop 的 runAgent 工具循环，那份骨架是重复语义）。不要把它加回来；
+// 删除理由与抢救过程见 docs/agent-runtime-turn-runner.md §3。
+export {
+  AGENT_RUN_LIMIT_KEYS,
+  agentRunLimitBounds,
+  assertWithinAgentRunLimitBounds,
+  isWithinAgentRunLimitBounds,
+  resolveTurnBudget,
+} from './turn-budget';
+export type {
+  AgentRunLimitBound,
+  AgentRunLimitBounds,
+  AgentRunLimitKey,
+} from './turn-budget';
+
+export {
+  TURN_STOP_REASONS,
+  TURN_STOP_REASONS_COVER_RUNTIME,
+  assertTurnStopReason,
+  isBudgetStopReason,
+  isDegradedStopReason,
+  isTurnStopReason,
+} from './turn-stop-reasons';
+export type { TurnStopReason } from './turn-stop-reasons';
+
+export {
+  TURN_ISSUE_FALLBACK_ACTUAL,
+  TURN_ISSUE_FALLBACK_CODE,
+  TURN_ISSUE_FALLBACK_EXPECTED,
+  TURN_ISSUE_FALLBACK_PATH,
+  TURN_ISSUE_LIMITS,
+  composeTurnIssueMessage,
+  createTurnIssueTracker,
+  formatTurnIssuesForModel,
+  normalizeTurnIssue,
+  normalizeTurnIssueMessage,
+  normalizeTurnIssuePath,
+  normalizeTurnIssues,
+  repeatPrefix,
+  repeatSuffix,
+  sanitizeTurnIssueText,
+} from './turn-issue';
+export type {
+  NormalizeTurnIssueOptions,
+  TurnIssue,
+  TurnIssueInput,
+  TurnIssueSeverity,
+  TurnIssueTracker,
+} from './turn-issue';
+
+export {
+  DEFAULT_TRACE_MAX_BYTES_PER_RUN,
+  MAX_TRACE_TEXT_CHARS,
+  TURN_TRACE_KEYS,
+  createCompositeTraceSink,
+  createFileTraceSink,
+  createMemoryTraceSink,
+  createNestTraceSink,
+  projectTurnTraceEvent,
+  sanitizeTraceRunId,
+  sanitizeTraceText,
+  traceSinkToAgentLogSink,
+} from './trace-sink';
+export type {
+  FileTraceSink,
+  FileTraceSinkOptions,
+  MemoryTraceSink,
+  TurnTraceEvent,
+  TurnTraceEventName,
+  TurnTraceSink,
+} from './trace-sink';
+
 export { DeepseekChatModel, readDeepseekChatSettings } from './adapters/deepseek-chat-model';
 export type {
   ConfigReader,

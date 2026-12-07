@@ -1,0 +1,3188 @@
+{
+  "generatedAt": "2026-12-06T18:03:33.830Z",
+  "entry": [
+    "desktop/frontend-reconstruct/code-loop.cjs",
+    "desktop/frontend-reconstruct/code-edit.cjs",
+    "desktop/frontend-reconstruct/base-candidate.cjs",
+    "desktop/frontend-reconstruct-ipc.cjs",
+    "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+    "server/src/agent/frontend-reconstruct/code-turn.tools.ts"
+  ],
+  "reachableFromNewChain": [
+    "desktop/agent-workspace/constants.cjs",
+    "desktop/agent-workspace/manifest.cjs",
+    "desktop/agent-workspace/paths.cjs",
+    "desktop/agent-workspace/transactions.cjs",
+    "desktop/agent-workspace/versions.cjs",
+    "desktop/agent-workspace/workspace.cjs",
+    "desktop/appid-postprocess.cjs",
+    "desktop/composer-ipc.cjs",
+    "desktop/desktop-session.cjs",
+    "desktop/devtools-cli.cjs",
+    "desktop/frontend-reconstruct-ipc.cjs",
+    "desktop/frontend-reconstruct/adoption.cjs",
+    "desktop/frontend-reconstruct/base-candidate.cjs",
+    "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+    "desktop/frontend-reconstruct/code-edit-policy.cjs",
+    "desktop/frontend-reconstruct/code-edit.cjs",
+    "desktop/frontend-reconstruct/code-loop.cjs",
+    "desktop/frontend-reconstruct/compare.cjs",
+    "desktop/frontend-reconstruct/contract.generated.cjs",
+    "desktop/frontend-reconstruct/dry-run.cjs",
+    "desktop/frontend-reconstruct/index.cjs",
+    "desktop/frontend-reconstruct/materialize.cjs",
+    "desktop/frontend-reconstruct/registry-overlay.cjs",
+    "desktop/frontend-reconstruct/render.cjs",
+    "desktop/frontend-reconstruct/repair.cjs",
+    "desktop/frontend-reconstruct/schema.cjs",
+    "desktop/frontend-reconstruct/static-preview.cjs",
+    "desktop/frontend-reconstruct/verification-status.cjs",
+    "desktop/frontend-reconstruct/verify-runtime.cjs",
+    "desktop/frontend-reconstruct/workspace.cjs",
+    "desktop/output-consistency.cjs",
+    "scripts/composer/atomic.cjs",
+    "scripts/composer/digest.cjs",
+    "scripts/composer/emit.cjs",
+    "scripts/composer/index.cjs",
+    "scripts/composer/lock.cjs",
+    "scripts/composer/media.cjs",
+    "scripts/composer/registry.cjs",
+    "scripts/composer/report.cjs",
+    "scripts/composer/resolve.cjs",
+    "scripts/composer/safety.cjs",
+    "scripts/composer/schema.cjs",
+    "scripts/composer/source-overlay.cjs",
+    "scripts/composer/verify.cjs",
+    "scripts/composer/version.cjs",
+    "scripts/frontend-capabilities.cjs",
+    "scripts/frontend-source/parse.cjs",
+    "scripts/sync-miniprogram-mirror.cjs",
+    "scripts/validate-miniprogram.cjs",
+    "server/src/agent/agent-image.validator.ts",
+    "server/src/agent/agent-runtime.logger.ts",
+    "server/src/agent/agent.types.ts",
+    "server/src/agent/frontend-reconstruct/capabilities.snapshot.ts",
+    "server/src/agent/frontend-reconstruct/capabilities.ts",
+    "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+    "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+    "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+    "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+    "server/src/agent/frontend-reconstruct/contract.generated.ts",
+    "server/src/agent/frontend-reconstruct/errors.ts",
+    "server/src/agent/frontend-reconstruct/page-facts.ts",
+    "server/src/agent/frontend-reconstruct/schema.ts",
+    "server/src/agent/frontend-reconstruct/types.ts",
+    "server/src/agent/runtime",
+    "server/src/agent/runtime/json-schema.ts",
+    "server/src/agent/runtime/runtime.types.ts"
+  ],
+  "sharedReachability": [
+    {
+      "path": "desktop/frontend-reconstruct/dry-run.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/verify-runtime.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/compare.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/registry-overlay.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/agent-workspace/versions.cjs",
+        "desktop/frontend-reconstruct/adoption.cjs",
+        "desktop/frontend-reconstruct/code-loop.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/adoption.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/agent-workspace/versions.cjs",
+        "desktop/composer-ipc.cjs",
+        "desktop/project-ipc.cjs",
+        "desktop/project-store.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/workspace.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct/adoption.cjs",
+        "desktop/frontend-reconstruct/base-candidate.cjs",
+        "desktop/frontend-reconstruct/code-edit.cjs",
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/registry-overlay.cjs",
+        "desktop/frontend-reconstruct/verify-runtime.cjs",
+        "test/frontend-code-edit.base-candidate.test.cjs",
+        "test/frontend-code-edit.channel.test.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/base-candidate.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct-ipc.cjs",
+        "test/frontend-code-edit.base-candidate.test.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/materialize.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct/base-candidate.cjs",
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "test/frontend-reconstruct.visual-style.test.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/index.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct-ipc.cjs",
+        "test/frontend-code-edit.base-candidate.test.cjs",
+        "test/frontend-code-edit.channel.test.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/render.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct/compare.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/registry-overlay.cjs",
+        "desktop/frontend-reconstruct/repair.cjs",
+        "test/frontend-reconstruct.visual-style.test.cjs"
+      ]
+    },
+    {
+      "path": "desktop/frontend-reconstruct/schema.cjs",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/render.cjs",
+        "desktop/frontend-reconstruct/repair.cjs",
+        "test/frontend-contract.test.cjs",
+        "test/frontend-reconstruct.visual-style.test.cjs"
+      ]
+    },
+    {
+      "path": "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts",
+        "server/test/frontend-reconstruct.capabilities.test.ts",
+        "server/test/frontend-reconstruct.code-turn.test.ts",
+        "server/test/frontend-reconstruct.service.test.ts",
+        "server/test/frontend-reconstruct.visual-style.test.ts"
+      ]
+    },
+    {
+      "path": "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts",
+        "server/test/frontend-reconstruct.capabilities.test.ts",
+        "server/test/frontend-reconstruct.code-turn.test.ts",
+        "server/test/frontend-reconstruct.service.test.ts",
+        "server/test/frontend-reconstruct.visual-style.test.ts"
+      ]
+    },
+    {
+      "path": "server/src/agent/frontend-reconstruct/capabilities.snapshot.ts",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/test/frontend-reconstruct.capabilities-script.test.ts",
+        "server/test/frontend-reconstruct.capabilities.test.ts",
+        "server/test/frontend-reconstruct.code-turn.test.ts"
+      ]
+    },
+    {
+      "path": "server/src/agent/frontend-reconstruct/schema.ts",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts",
+        "server/test/frontend-reconstruct.capabilities.test.ts",
+        "server/test/frontend-reconstruct.contract.test.ts",
+        "server/test/frontend-reconstruct.parity.test.ts",
+        "server/test/frontend-reconstruct.service.test.ts",
+        "server/test/frontend-reconstruct.visual-style.test.ts"
+      ]
+    },
+    {
+      "path": "server/src/agent/frontend-reconstruct/errors.ts",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/state.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts",
+        "server/test/frontend-reconstruct.contract.test.ts"
+      ]
+    },
+    {
+      "path": "server/src/agent/frontend-reconstruct/types.ts",
+      "reachableFromNewChain": true,
+      "directReferrers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/controller.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/prompt.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/state.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts",
+        "server/test/frontend-reconstruct.capabilities-script.test.ts",
+        "server/test/frontend-reconstruct.capabilities.test.ts",
+        "server/test/frontend-reconstruct.contract.test.ts",
+        "server/test/frontend-reconstruct.service.test.ts"
+      ]
+    }
+  ],
+  "injection": [
+    {
+      "needle": "listFiles",
+      "line": 2179
+    },
+    {
+      "needle": "dryRun",
+      "line": 866
+    },
+    {
+      "needle": "verifyRuntime",
+      "line": 866
+    },
+    {
+      "needle": "compare",
+      "line": 2216
+    },
+    {
+      "needle": "materialize",
+      "line": 195
+    }
+  ],
+  "dslContractKeys": [
+    "$comment",
+    "contractVersion",
+    "draftSchemaVersion",
+    "factsVersion",
+    "pageFactsVersion",
+    "enums",
+    "limits",
+    "patterns",
+    "forbiddenTextPatterns",
+    "inferredForbiddenTokens",
+    "keys",
+    "policies"
+  ],
+  "codeEditContractKeys": [
+    "$comment",
+    "contractVersion",
+    "proposalSchemaVersion",
+    "enums",
+    "limits",
+    "limitNotes",
+    "patterns",
+    "forbiddenContentPatterns",
+    "keys",
+    "policies"
+  ],
+  "codeEditPatternsKeys": [
+    "requestId",
+    "operationPath",
+    "fileExtension",
+    "absolutePath",
+    "dotSegment",
+    "backslash",
+    "controlChar",
+    "checkId",
+    "diffHunkHeader",
+    "diffBodyLine",
+    "errorCode"
+  ],
+  "codeEditEnumsKeys": [
+    "operations",
+    "allowedExtensions",
+    "turnOutcomes",
+    "turnErrorCodes",
+    "issueCodes"
+  ],
+  "enumReport": {
+    "targetPages": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "home",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 65
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 43
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 142
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 145
+            }
+          ]
+        },
+        {
+          "value": "menu",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 147
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 195
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 338
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 338
+            }
+          ]
+        }
+      ]
+    },
+    "clientSurfaces": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "desktop",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 21
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 24
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_frontendReconstructService_a122d6fca6ac.original.js",
+              "line": 99
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_frontendReconstructService_a122d6fca6ac.original.js",
+              "line": 133
+            }
+          ]
+        }
+      ]
+    },
+    "clientPhases": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "template-pick",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/project-store.cjs",
+              "line": 29
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/project-store.cjs",
+              "line": 29
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 16
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/presentation/template-candidates.service.ts",
+              "line": 40
+            }
+          ]
+        },
+        {
+          "value": "frontend-reconstruct",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 21
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 75
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 24
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 2
+            }
+          ]
+        }
+      ]
+    },
+    "themeTokenKeys": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "pageBackground",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 37
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 48
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 55
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 7
+            }
+          ]
+        },
+        {
+          "value": "primaryColor",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 55
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 8
+            },
+            {
+              "file": ".resultverify/t15/gen-plan.mjs",
+              "line": 21
+            },
+            {
+              "file": ".resultverify/t15/gen-plan.mjs",
+              "line": 43
+            }
+          ]
+        },
+        {
+          "value": "accentColor",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 55
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 9
+            },
+            {
+              "file": ".resultverify/t15/gen-plan.mjs",
+              "line": 21
+            },
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 1811
+            }
+          ]
+        },
+        {
+          "value": "textColor",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 38
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 48
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 55
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 10
+            }
+          ]
+        },
+        {
+          "value": "tabBarBackground",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 1813
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.checkout.ts",
+              "line": 8
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.home.ts",
+              "line": 8
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.menu.ts",
+              "line": 8
+            }
+          ]
+        },
+        {
+          "value": "tabBarColor",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 1814
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.checkout.ts",
+              "line": 8
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.home.ts",
+              "line": 8
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.menu.ts",
+              "line": 8
+            }
+          ]
+        },
+        {
+          "value": "tabBarSelectedColor",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 1815
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.checkout.ts",
+              "line": 8
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.home.ts",
+              "line": 8
+            },
+            {
+              "file": ".tmp/c1-facts/source-facts.pages.menu.ts",
+              "line": 8
+            }
+          ]
+        }
+      ]
+    },
+    "sizeSteps": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "sm",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 236
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-imports.test_d32c000cf481.original.ts",
+              "line": 12
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-imports.test_d32c000cf481.original.ts",
+              "line": 65
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-imports.test_d32c000cf481.original.ts",
+              "line": 65
+            }
+          ]
+        },
+        {
+          "value": "md",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 30
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 42
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 47
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_digest_aec684391606.original.cjs",
+              "line": 96
+            }
+          ]
+        },
+        {
+          "value": "lg",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 31
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 32
+            },
+            {
+              "file": ".resultverify/t15/gen-plan.mjs",
+              "line": 22
+            },
+            {
+              "file": ".resultverify/t15/gen-plan.mjs",
+              "line": 22
+            }
+          ]
+        }
+      ]
+    },
+    "sizeKeys": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "homeHero",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 38
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 70
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 88
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5f5ab271ffey6mYYe56BNWVQv_preview-blocks.test_f81ee793c8b6.original.cjs",
+              "line": 182
+            }
+          ]
+        },
+        {
+          "value": "productCard",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/t15/gen-plan.mjs",
+              "line": 22
+            },
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 1819
+            },
+            {
+              "file": ".tmp/capabilities.snapshot.ts",
+              "line": 199
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 44
+            }
+          ]
+        },
+        {
+          "value": "carousel",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 50
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 161
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 161
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 194
+            }
+          ]
+        }
+      ]
+    },
+    "layoutWrapModes": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "nowrap",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/test/p2-layout.test.cjs",
+              "line": 233
+            },
+            {
+              "file": ".tmp/wt-exec/test/ui-layout-interaction.test.cjs",
+              "line": 145
+            },
+            {
+              "file": ".tmp/wt-exec/test/ui-layout-interaction.test.cjs",
+              "line": 181
+            },
+            {
+              "file": ".tmp/wt-exec/test/ui-layout-interaction.test.cjs",
+              "line": 184
+            }
+          ]
+        },
+        {
+          "value": "wrap",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 129
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 130
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 131
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 131
+            }
+          ]
+        }
+      ]
+    },
+    "shadowStyles": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "none",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".npm-logs/mini-capture-copy-1/services/platform.js",
+              "line": 158
+            },
+            {
+              "file": ".resultverify/cdp-runtime-recheck.mjs",
+              "line": 61
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "value": "soft",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 2093
+            },
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 2345
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/devtools-probe.cjs",
+              "line": 15
+            }
+          ]
+        },
+        {
+          "value": "card",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 33
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 65
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 117
+            }
+          ]
+        },
+        {
+          "value": "float",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".tmp/wt-exec/server/test/agent-draft.validator.test.ts",
+              "line": 141
+            },
+            {
+              "file": ".tmp/wt-exec/server/test/agent-draft.validator.test.ts",
+              "line": 142
+            },
+            {
+              "file": ".tmp/wt-exec/server/test/agent-draft.validator.test.ts",
+              "line": 143
+            }
+          ]
+        }
+      ]
+    },
+    "borderWidths": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "none",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".npm-logs/mini-capture-copy-1/services/platform.js",
+              "line": 158
+            },
+            {
+              "file": ".resultverify/cdp-runtime-recheck.mjs",
+              "line": 61
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "value": "hairline",
+          "inCodeEdit": false,
+          "hits": 11,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 34
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 66
+            },
+            {
+              "file": ".tools/refs/bee-master/miniprogram_npm/@vant/weapp/button/index.js",
+              "line": 28
+            },
+            {
+              "file": ".tools/refs/bee-master/miniprogram_npm/@vant/weapp/divider/index.js",
+              "line": 7
+            }
+          ]
+        },
+        {
+          "value": "strong",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/src/domain/markdownView.mjs",
+              "line": 142
+            },
+            {
+              "file": ".tmp/wt-exec/test/markdown-and-input.test.cjs",
+              "line": 60
+            },
+            {
+              "file": ".tmp/wt-exec/test/markdown-and-input.test.cjs",
+              "line": 63
+            },
+            {
+              "file": ".tmp/wt-exec/test/markdown-and-input.test.cjs",
+              "line": 63
+            }
+          ]
+        }
+      ]
+    },
+    "alignSelfValues": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "auto",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 96
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 108
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 164
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 165
+            }
+          ]
+        },
+        {
+          "value": "start",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 278
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 285
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_app-assistant-attachments.test_ca538ce64636.original.cjs",
+              "line": 54
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_app-assistant-attachments.test_ca538ce64636.original.cjs",
+              "line": 55
+            }
+          ]
+        },
+        {
+          "value": "center",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 35
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 42
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 47
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 67
+            }
+          ]
+        },
+        {
+          "value": "end",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 6
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 21
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 23
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 44
+            }
+          ]
+        },
+        {
+          "value": "stretch",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/render.cjs",
+              "line": 67
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/render.cjs",
+              "line": 67
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 390
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/render.cjs",
+              "line": 69
+            }
+          ]
+        }
+      ]
+    },
+    "overflowValues": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "visible",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 229
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 230
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 231
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e6eca0d44ffepUsCKcxkFyiRxj_index_392ecea40fe1.original.js",
+              "line": 5
+            }
+          ]
+        },
+        {
+          "value": "hidden",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 36
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 68
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 43
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 43
+            }
+          ]
+        }
+      ]
+    },
+    "textAlignValues": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "left",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "value": "center",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 35
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 42
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 47
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 67
+            }
+          ]
+        },
+        {
+          "value": "right",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/runtime-dom.esm-bundler-90e72f46.js",
+              "line": 2
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/stat-e9139785.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/util-ff1b650c.js",
+              "line": 1
+            }
+          ]
+        }
+      ]
+    },
+    "lineHeightSteps": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "tight",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 112
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 247
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 258
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 259
+            }
+          ]
+        },
+        {
+          "value": "normal",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 42
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 72
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 112
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_frontendReconstructService_a122d6fca6ac.original.js",
+              "line": 18
+            }
+          ]
+        },
+        {
+          "value": "loose",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 112
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/stat-e9139785.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/stat-e9139785.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/stat-e9139785.js",
+              "line": 1
+            }
+          ]
+        }
+      ]
+    },
+    "letterSpacingSteps": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "none",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".npm-logs/mini-capture-copy-1/services/platform.js",
+              "line": 158
+            },
+            {
+              "file": ".resultverify/cdp-runtime-recheck.mjs",
+              "line": 61
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "value": "tight",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 112
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 247
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 258
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 259
+            }
+          ]
+        },
+        {
+          "value": "wide",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 42
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 72
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 236
+            },
+            {
+              "file": ".tmp/wt-exec/scripts/e-all-verify/probes/input.cjs",
+              "line": 244
+            }
+          ]
+        }
+      ]
+    },
+    "layoutDisplayModes": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "flex",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-recheck/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/render.cjs",
+              "line": 67
+            }
+          ]
+        },
+        {
+          "value": "grid",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 115
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 121
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 139
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 167
+            }
+          ]
+        },
+        {
+          "value": "stack",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 121
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 123
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 150
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 203
+            }
+          ]
+        }
+      ]
+    },
+    "buttonVariants": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "solid",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/xl-images-67baeda0.js",
+              "line": 6
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/xl-images-67baeda0.js",
+              "line": 6
+            },
+            {
+              "file": ".resultverify/chrome-profile-recheck/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/xl-images-67baeda0.js",
+              "line": 6
+            },
+            {
+              "file": ".resultverify/chrome-profile-recheck/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/xl-images-67baeda0.js",
+              "line": 6
+            }
+          ]
+        },
+        {
+          "value": "outline",
+          "inCodeEdit": false,
+          "hits": 5,
+          "sample": [
+            {
+              "file": "desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 30
+            },
+            {
+              "file": "desktop/frontend-reconstruct/render.cjs",
+              "line": 395
+            },
+            {
+              "file": "desktop/frontend-reconstruct/render.cjs",
+              "line": 397
+            },
+            {
+              "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 30
+            }
+          ]
+        },
+        {
+          "value": "ghost",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 1978
+            },
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 2184
+            },
+            {
+              "file": ".resultverify/t5/electron-uia-probe.mjs",
+              "line": 329
+            },
+            {
+              "file": ".resultverify/t5/electron-uia-probe.mjs",
+              "line": 333
+            }
+          ]
+        },
+        {
+          "value": "pill",
+          "inCodeEdit": false,
+          "hits": 13,
+          "sample": [
+            {
+              "file": "cloud-demo/app.js",
+              "line": 133
+            },
+            {
+              "file": "cloud-demo/app.js",
+              "line": 133
+            },
+            {
+              "file": "cloud-demo/app.js",
+              "line": 134
+            },
+            {
+              "file": "cloud-demo/app.js",
+              "line": 135
+            }
+          ]
+        },
+        {
+          "value": "card",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 33
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 65
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 117
+            }
+          ]
+        }
+      ]
+    },
+    "gradientDirections": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "0"
+        },
+        {
+          "value": "90"
+        },
+        {
+          "value": "180"
+        },
+        {
+          "value": "270"
+        }
+      ]
+    },
+    "regionTypes": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "header",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 97
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 169
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 87
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 162
+            }
+          ]
+        },
+        {
+          "value": "hero",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 131
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 132
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 151
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 152
+            }
+          ]
+        },
+        {
+          "value": "nav",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 125
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e6e29aefdffew1h9555jFNc1s0_miniprogram-pages-smoke_6e0f6749a36a.original.cjs",
+              "line": 22
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e6e29aefdffew1h9555jFNc1s0_miniprogram-pages-smoke_6e0f6749a36a.original.cjs",
+              "line": 33
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e6e29aefdffew1h9555jFNc1s0_miniprogram-pages-smoke_6e0f6749a36a.original.cjs",
+              "line": 35
+            }
+          ]
+        },
+        {
+          "value": "list",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 31
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_app-assistant-attachments.test_ca538ce64636.original.cjs",
+              "line": 62
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-import-diff.test_ac830bfe2181.original.ts",
+              "line": 132
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-import-diff.test_ac830bfe2181.original.ts",
+              "line": 140
+            }
+          ]
+        },
+        {
+          "value": "grid",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 115
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 121
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 139
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 167
+            }
+          ]
+        },
+        {
+          "value": "card",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 33
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 65
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 111
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 117
+            }
+          ]
+        },
+        {
+          "value": "form",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 213
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 213
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 214
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 91
+            }
+          ]
+        },
+        {
+          "value": "banner",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e5db2e4b1ffegpi2YQeO3yJzPo_composer-assets.test_bdadc75d10b4.original.cjs",
+              "line": 94
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e6eca0d44ffepUsCKcxkFyiRxj_miniprogram-components.test_c09fc4c4ba78.original.cjs",
+              "line": 191
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e6eca0d44ffepUsCKcxkFyiRxj_miniprogram-components.test_c09fc4c4ba78.original.cjs",
+              "line": 192
+            },
+            {
+              "file": ".resultverify/t28/backup/capabilities.snapshot.ts",
+              "line": 47
+            }
+          ]
+        },
+        {
+          "value": "footer",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/Jsq-4d01198b.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/background.js-22906370.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/background.js-22906370.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/background.js-22906370.js",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "value": "other",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 207
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-imports.test_d32c000cf481.original.ts",
+              "line": 22
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-imports.test_d32c000cf481.original.ts",
+              "line": 84
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-imports.test_d32c000cf481.original.ts",
+              "line": 230
+            }
+          ]
+        }
+      ]
+    },
+    "layoutKinds": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "single-column",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 208
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 211
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 214
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 21
+            }
+          ]
+        },
+        {
+          "value": "two-column",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 21
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 51
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 65
+            },
+            {
+              "file": ".tmp/wt-exec/src/domain/frontendReconstruct.mjs",
+              "line": 112
+            }
+          ]
+        },
+        {
+          "value": "grid",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 115
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 121
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 139
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 167
+            }
+          ]
+        },
+        {
+          "value": "list",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 31
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_app-assistant-attachments.test_ca538ce64636.original.cjs",
+              "line": 62
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-import-diff.test_ac830bfe2181.original.ts",
+              "line": 132
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_b3-import-diff.test_ac830bfe2181.original.ts",
+              "line": 140
+            }
+          ]
+        },
+        {
+          "value": "poster",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 182
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 201
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 202
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 203
+            }
+          ]
+        }
+      ]
+    },
+    "draftNodeTypes": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "component",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 97
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 98
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 102
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 102
+            }
+          ]
+        },
+        {
+          "value": "slot",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 103
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 103
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 103
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 226
+            }
+          ]
+        },
+        {
+          "value": "container",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 26
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 60
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 61
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 62
+            }
+          ]
+        },
+        {
+          "value": "text",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 18
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 38
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 42
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 42
+            }
+          ]
+        },
+        {
+          "value": "button",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 44
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 141
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 155
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.visual-style.test_ba3a2190fe23.original.ts",
+              "line": 174
+            }
+          ]
+        }
+      ]
+    },
+    "toolNames": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "get_frontend_capabilities",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 23
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 19
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 29
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/tools.ts",
+              "line": 5
+            }
+          ]
+        },
+        {
+          "value": "check_frontend_coverage",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 23
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 20
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 31
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 34
+            }
+          ]
+        },
+        {
+          "value": "propose_frontend_draft",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 23
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 21
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 32
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 67
+            }
+          ]
+        },
+        {
+          "value": "repair_frontend_draft",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 18
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/repair.cjs",
+              "line": 18
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 23
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/prompt.ts",
+              "line": 22
+            }
+          ]
+        }
+      ]
+    },
+    "stopReasons": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "final_answer",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/constants.cjs",
+              "line": 60
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 701
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 885
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 987
+            }
+          ]
+        },
+        {
+          "value": "model_error",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+              "line": 15
+            },
+            {
+              "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+              "line": 14
+            },
+            {
+              "file": "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+              "line": 62
+            },
+            {
+              "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 36
+            }
+          ]
+        },
+        {
+          "value": "needs_input",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 455
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 474
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 504
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 534
+            }
+          ]
+        },
+        {
+          "value": "rejected",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/coord-append.cjs",
+              "line": 59
+            },
+            {
+              "file": ".tmp/coord-append.cjs",
+              "line": 60
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/editor-policy.cjs",
+              "line": 259
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/editor-policy.cjs",
+              "line": 297
+            }
+          ]
+        },
+        {
+          "value": "max_model_calls",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/anchor-check.cjs",
+              "line": 70
+            },
+            {
+              "file": ".tmp/anchor-check.cjs",
+              "line": 130
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/constants.cjs",
+              "line": 62
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 878
+            }
+          ]
+        },
+        {
+          "value": "max_tool_calls",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/constants.cjs",
+              "line": 63
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 723
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 987
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/app-assistant/types.ts",
+              "line": 38
+            }
+          ]
+        },
+        {
+          "value": "loop_detected",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/constants.cjs",
+              "line": 64
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 737
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 987
+            },
+            {
+              "file": ".tmp/wt-exec/docs/evidence/workspace-agent/reviews/t6-probe.cjs",
+              "line": 277
+            }
+          ]
+        },
+        {
+          "value": "time_limit",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/constants.cjs",
+              "line": 65
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 878
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/workspace-runtime.cjs",
+              "line": 987
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/app-assistant/types.ts",
+              "line": 40
+            }
+          ]
+        },
+        {
+          "value": "aborted",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct-analyze-timeout.test_2a3dee96fb14.original.cjs",
+              "line": 100
+            },
+            {
+              "file": ".npm-logs/mini-capture-copy-1/services/platform.js",
+              "line": 90
+            },
+            {
+              "file": ".npm-logs/mini-capture-copy-1/services/platform.js",
+              "line": 93
+            },
+            {
+              "file": ".npm-logs/mini-capture-copy-1/services/platform.js",
+              "line": 94
+            }
+          ]
+        }
+      ]
+    },
+    "responseStatuses": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "planned",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".npm-logs/frontend-real-acceptance.cjs",
+              "line": 75
+            },
+            {
+              "file": ".npm-logs/frontend-retry-real.cjs",
+              "line": 63
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 25
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/page-facts.ts",
+              "line": 10
+            }
+          ]
+        },
+        {
+          "value": "needs-input",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/app-assistant/schema.ts",
+              "line": 1235
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/app-assistant/service.ts",
+              "line": 62
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/app-assistant/service.ts",
+              "line": 92
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/app-assistant/types.ts",
+              "line": 7
+            }
+          ]
+        },
+        {
+          "value": "rejected",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/coord-append.cjs",
+              "line": 59
+            },
+            {
+              "file": ".tmp/coord-append.cjs",
+              "line": 60
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/editor-policy.cjs",
+              "line": 259
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/editor-policy.cjs",
+              "line": 297
+            }
+          ]
+        }
+      ]
+    },
+    "states": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "idle",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/content.js-e4490f5d.js",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "value": "analyzing",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 26
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 18
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 32
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 33
+            }
+          ]
+        },
+        {
+          "value": "planning",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 26
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 33
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 34
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/tools.ts",
+              "line": 104
+            }
+          ]
+        },
+        {
+          "value": "awaiting-capability-confirmation",
+          "inCodeEdit": false,
+          "hits": 18,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 26
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 34
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 35
+            },
+            {
+              "file": ".tmp/wt-verify-E-ALL-FIX-lead/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 26
+            }
+          ]
+        },
+        {
+          "value": "generating",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 26
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 16
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 34
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 35
+            }
+          ]
+        },
+        {
+          "value": "validating",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 26
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 16
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 36
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 37
+            }
+          ]
+        },
+        {
+          "value": "verifying-runtime",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/contract.generated.ts",
+              "line": 26
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 37
+            },
+            {
+              "file": ".tmp/wt-exec/server/src/agent/frontend-reconstruct/state.ts",
+              "line": 38
+            },
+            {
+              "file": ".tmp/wt-exec/server/test/frontend-reconstruct.capabilities.test.ts",
+              "line": 599
+            }
+          ]
+        },
+        {
+          "value": "ready",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".npm-logs/mini-capture-copy-1/pages/merchant-orders/index.js",
+              "line": 17
+            },
+            {
+              "file": ".resultverify/cdp-poster-check.mjs",
+              "line": 66
+            },
+            {
+              "file": ".resultverify/cdp-runtime-check.mjs",
+              "line": 67
+            },
+            {
+              "file": ".resultverify/cdp-runtime-recheck.mjs",
+              "line": 119
+            }
+          ]
+        },
+        {
+          "value": "partial",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 75
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 77
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 77
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 78
+            }
+          ]
+        },
+        {
+          "value": "rejected",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/coord-append.cjs",
+              "line": 59
+            },
+            {
+              "file": ".tmp/coord-append.cjs",
+              "line": 60
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/editor-policy.cjs",
+              "line": 259
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/agent-runtime/editor-policy.cjs",
+              "line": 297
+            }
+          ]
+        },
+        {
+          "value": "failed",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 137
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_agent-sidebar-panel.test_1c15f3cde0b4.original.cjs",
+              "line": 140
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_e08293fc4ffeqbGVvwmuJYnXLS_frontendReconstructService_a122d6fca6ac.original.js",
+              "line": 108
+            },
+            {
+              "file": ".resultverify/chrome-profile-poster/Default/Extensions/ncennffkjdiamlpmcbajkmaiiiddgioo/3.52.14_0/assets/background.js-22906370.js",
+              "line": 1
+            }
+          ]
+        },
+        {
+          "value": "adopted",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".npm-logs/frontend-fixed-runtime.cjs",
+              "line": 35
+            },
+            {
+              "file": ".npm-logs/frontend-fixed-runtime.cjs",
+              "line": 45
+            },
+            {
+              "file": ".npm-logs/frontend-fixed-runtime.cjs",
+              "line": 63
+            },
+            {
+              "file": ".npm-logs/frontend-fixed-runtime.cjs",
+              "line": 63
+            }
+          ]
+        },
+        {
+          "value": "cancelled",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 254
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 261
+            },
+            {
+              "file": ".codeartsdoer/temp/accept/ses_dd3ba2603ffeA0hB6ayVVU17F1_frontend-reconstruct.verify-runtime.test_4a09aef49659.original.cjs",
+              "line": 263
+            },
+            {
+              "file": ".npm-logs/mini-capture-copy-1/domain/orderStatus.js",
+              "line": 130
+            }
+          ]
+        }
+      ]
+    },
+    "repairIssueCodes": {
+      "kind": "array",
+      "inCodeEdit": false,
+      "items": [
+        {
+          "value": "DRAFT_SCHEMA_INVALID",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 26
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 66
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 20
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 64
+            }
+          ]
+        },
+        {
+          "value": "DRAFT_UNKNOWN_COMPONENT",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 27
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 67
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 20
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 65
+            }
+          ]
+        },
+        {
+          "value": "DRAFT_UNKNOWN_EVENT",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 28
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 68
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 20
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 66
+            }
+          ]
+        },
+        {
+          "value": "DRAFT_UNKNOWN_DATA_PATH",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 29
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 69
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 20
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 67
+            }
+          ]
+        },
+        {
+          "value": "DRAFT_STYLE_INVALID",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 30
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 70
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 20
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 68
+            }
+          ]
+        },
+        {
+          "value": "DRAFT_PAGE_JSON_INVALID",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 31
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/schema.cjs",
+              "line": 71
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 20
+            },
+            {
+              "file": ".tmp/wt-exec/desktop/frontend-reconstruct/contract.generated.cjs",
+              "line": 69
+            }
+          ]
+        },
+        {
+          "value": "SLOT_ANCHOR_MISSING",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/compare.cjs",
+              "line": 46
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/compare.cjs",
+              "line": 46
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/compare.cjs",
+              "line": 115
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/compare.cjs",
+              "line": 263
+            }
+          ]
+        },
+        {
+          "value": "DRY_RUN_FAILED",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 47
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 129
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 33
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/repair.cjs",
+              "line": 62
+            }
+          ]
+        },
+        {
+          "value": "MINI_CHECK_FAILED",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 48
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 48
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 133
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 215
+            }
+          ]
+        },
+        {
+          "value": "CONSISTENCY_FAILED",
+          "inCodeEdit": false,
+          "hits": 20,
+          "sample": [
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 49
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 49
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 134
+            },
+            {
+              "file": ".tmp/p0-install2/resources/app/desktop/frontend-reconstruct/dry-run.cjs",
+              "line": 226
+            }
+          ]
+        }
+      ]
+    },
+    "draftErrorCodes": {
+      "kind": "object",
+      "inCodeEdit": false
+    }
+  },
+  "patternReport": {
+    "requestId": {
+      "value": "^fr-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$",
+      "inCodeEdit": true,
+      "hits": 15
+    },
+    "runId": {
+      "value": "^frun-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "projectId": {
+      "value": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "packId": {
+      "value": "^[a-z][a-z0-9-]{1,63}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "version": {
+      "value": "^\\d+\\.\\d+\\.\\d+$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "regionId": {
+      "value": "^[a-z][a-z0-9-]{0,31}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "lowercaseId": {
+      "value": "^[a-z][a-z0-9-]{0,63}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "propId": {
+      "value": "^[A-Za-z][A-Za-z0-9-]{0,63}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "eventId": {
+      "value": "^[A-Za-z][A-Za-z0-9-]{0,31}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "action": {
+      "value": "^[a-z][a-z0-9-]*\\.[A-Za-z][A-Za-z0-9]{0,31}$",
+      "inCodeEdit": false,
+      "hits": 4
+    },
+    "dataPath": {
+      "value": "^[A-Za-z][A-Za-z0-9]*(?:\\.[A-Za-z][A-Za-z0-9]*){1,7}$",
+      "inCodeEdit": true,
+      "hits": 20
+    },
+    "capability": {
+      "value": "^(page|component|slot|action|data):[A-Za-z0-9][A-Za-z0-9._-]{0,63}$",
+      "inCodeEdit": false,
+      "hits": 18
+    },
+    "questionField": {
+      "value": "^[a-z][A-Za-z0-9.]{0,63}$",
+      "inCodeEdit": false,
+      "hits": 12
+    },
+    "provider": {
+      "value": "^[a-z][a-z0-9-]{0,39}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "model": {
+      "value": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "hexColor": {
+      "value": "^#[0-9A-Fa-f]{6}$",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "controlChar": {
+      "value": "[\\u0000-\\u001f\\u007f-\\u009f]",
+      "inCodeEdit": false,
+      "hits": 20
+    },
+    "controlCharNarrow": {
+      "value": "[\\u0000-\\u001f\\u007f]",
+      "inCodeEdit": false,
+      "hits": 20
+    }
+  },
+  "limitReport": {
+    "maxBodyBytes": 2097152,
+    "maxUtteranceChars": 500,
+    "maxPresentationPatchBytes": 16384,
+    "maxPages": 2,
+    "maxRegionsPerPage": 32,
+    "maxRegionDepth": 3,
+    "maxRegionChildren": 12,
+    "maxMustKeep": 32,
+    "maxBindings": 64,
+    "maxUnknownRegions": 24,
+    "maxLowConfidence": 24,
+    "maxInferredInteractions": 16,
+    "maxUnsupported": 16,
+    "maxDegradations": 16,
+    "maxQuestions": 8,
+    "maxQuestionChars": 200,
+    "maxSummaryChars": 240,
+    "maxReasonChars": 200,
+    "maxLabelChars": 64,
+    "maxDraftPages": 2,
+    "maxDraftNodesPerPage": 48,
+    "maxDraftDepth": 4,
+    "maxContainerChildren": 12,
+    "maxComponentProps": 8,
+    "maxComponentEvents": 8,
+    "maxDraftStringChars": 120,
+    "maxDisplayNameChars": 40,
+    "maxButtonLabelChars": 16,
+    "maxNavTitleChars": 20,
+    "maxRepairRounds": 2,
+    "maxRepairIssues": 8,
+    "maxModelCalls": 8,
+    "maxToolCalls": 16,
+    "maxWallClockMs": 120000,
+    "maxTraceToolCalls": 16,
+    "maxRequiredCapabilities": 32,
+    "maxCoverageRisks": 16,
+    "maxFactsEntries": 128,
+    "maxVisualRefs": 8,
+    "maxButtonDescriptionChars": 60,
+    "minFontSizeRpx": 20,
+    "maxFontSizeRpx": 96,
+    "maxGapRpx": 96,
+    "maxPaddingRpx": 128,
+    "maxRadiusRpx": 64,
+    "maxGridColumns": 4
+  }
+}

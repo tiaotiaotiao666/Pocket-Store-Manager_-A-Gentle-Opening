@@ -26,16 +26,27 @@ function readJson(relative) {
   return JSON.parse(fs.readFileSync(path.join(REPO, relative), 'utf8'));
 }
 
-/** 事实与页面事实来自同一份随包快照；缺失即失败，绝不兜底造数据。 */
+/**
+ * 事实与页面事实来自同一份随包快照；缺失即失败，绝不兜底造数据。
+ *
+ * 注意：`capabilities.snapshot.json` 同时携带**只读参考**分区（页面级事实、组件库、对接事实、资源）。
+ * 它们的清单**不在本文件里手写**，而是 require 生成器导出的单一常量
+ * `FRONTEND_SNAPSHOT_NON_FACTS_KEYS` —— 快照新增分区只改生成器一处，
+ * 不会再出现"快照先落、DSL 链路因未知顶层键 fail closed"这类连锁故障。
+ */
+const { FRONTEND_SNAPSHOT_NON_FACTS_KEYS } = require('./frontend-capabilities.cjs');
+
 function loadFacts(snapshotRelative) {
   const snapshot = readJson(snapshotRelative);
-  const { pageFacts, keyActions, requiredActions, pageBlueprints, ...facts } = snapshot;
-  void requiredActions;
-  void pageBlueprints;
+  const facts = {};
+  for (const [key, value] of Object.entries(snapshot)) {
+    if (FRONTEND_SNAPSHOT_NON_FACTS_KEYS.includes(key)) continue;
+    facts[key] = value;
+  }
+  const pageFacts = snapshot.pageFacts;
   if (!pageFacts || typeof pageFacts !== 'object') {
     throw new Error(snapshotRelative + ' 缺少 pageFacts');
   }
-  void keyActions;
   return { facts, pageFacts };
 }
 

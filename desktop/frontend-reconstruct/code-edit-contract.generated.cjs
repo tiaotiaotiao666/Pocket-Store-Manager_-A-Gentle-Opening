@@ -1,0 +1,169 @@
+/**
+ * 本文件由 `scripts/frontend-code-edit-contract.cjs` 从 `contracts/frontend-code-edit.v1.json` 自动生成，请勿手改。
+ * 使用者：desktop/frontend-reconstruct（Electron 主进程：提案校验 / 沙箱应用 / 回滚）
+ * 契约版本：frontend-code-edit.v1 / proposal：code-edit.v1
+ * 契约摘要：sha256:2fdb2be4649ed49832f9fd251d9c90e8aca3247b8812eab2103e5828c1746366
+ * 重新生成：node scripts/frontend-code-edit-contract.cjs --write
+ */
+'use strict';
+
+const CONTRACT_VERSION = "frontend-code-edit.v1";
+const PROPOSAL_SCHEMA_VERSION = "code-edit.v1";
+
+const OPERATIONS = Object.freeze(["write", "patch", "delete"]);
+const ALLOWED_EXTENSIONS = Object.freeze([".wxml", ".wxss", ".js", ".json", ".wxs"]);
+const TURN_OUTCOMES = Object.freeze(["proposal", "needs-input", "rejected", "model_error", "truncated", "time_limit", "aborted"]);
+const SUCCESS_OUTCOME = "proposal";
+const ISSUE_CODES = Object.freeze(["CODE_EDIT_SCHEMA_INVALID", "CODE_EDIT_OPERATION_UNKNOWN", "CODE_EDIT_OPERATION_FIELDS_INVALID", "CODE_EDIT_PATH_ABSOLUTE", "CODE_EDIT_PATH_TRAVERSAL", "CODE_EDIT_PATH_BACKSLASH", "CODE_EDIT_PATH_OUT_OF_SCOPE", "CODE_EDIT_PATH_FORBIDDEN", "CODE_EDIT_EXTENSION_UNSUPPORTED", "CODE_EDIT_TOO_MANY_OPERATIONS", "CODE_EDIT_CONTENT_TOO_LARGE", "CODE_EDIT_TURN_BUDGET_EXCEEDED", "CODE_EDIT_DIFF_TOO_LARGE", "CODE_EDIT_DIFF_MALFORMED", "CODE_EDIT_FORBIDDEN_CONTENT", "CODE_EDIT_SUMMARY_TOO_LONG", "CODE_EDIT_ENCODING_INVALID"]);
+/** 端点级错误码（语义键 → 稳定 code）；桌面只认这一份，不再手写字符串。 */
+const TURN_ERROR_CODES = Object.freeze({
+  requestInvalid: "CODE_TURN_REQUEST_INVALID",
+  contractMismatch: "CODE_TURN_CONTRACT_MISMATCH",
+  targetPagesUnsupported: "CODE_TURN_TARGET_PAGES_UNSUPPORTED",
+  imageRequired: "CODE_TURN_IMAGE_REQUIRED",
+  imageInvalid: "CODE_TURN_IMAGE_INVALID",
+  imageTooLarge: "CODE_TURN_IMAGE_TOO_LARGE",
+  imageTypeUnsupported: "CODE_TURN_IMAGE_TYPE_UNSUPPORTED",
+  modelUnavailable: "CODE_TURN_MODEL_UNAVAILABLE",
+  modelTruncated: "CODE_TURN_MODEL_TRUNCATED",
+  timeLimit: "CODE_TURN_TIME_LIMIT",
+  aborted: "CODE_TURN_ABORTED",
+  responseInvalid: "CODE_TURN_RESPONSE_INVALID",
+});
+const TURN_ERROR_CODE_VALUES = Object.freeze(["CODE_TURN_REQUEST_INVALID", "CODE_TURN_CONTRACT_MISMATCH", "CODE_TURN_TARGET_PAGES_UNSUPPORTED", "CODE_TURN_IMAGE_REQUIRED", "CODE_TURN_IMAGE_INVALID", "CODE_TURN_IMAGE_TOO_LARGE", "CODE_TURN_IMAGE_TYPE_UNSUPPORTED", "CODE_TURN_MODEL_UNAVAILABLE", "CODE_TURN_MODEL_TRUNCATED", "CODE_TURN_TIME_LIMIT", "CODE_TURN_ABORTED", "CODE_TURN_RESPONSE_INVALID"]);
+
+/** 所有硬边界集中在这里；任何一侧都不得再自己写数字。 */
+const LIMITS = Object.freeze({
+  maxOperationsPerTurn: 8, // 单轮补丁操作数上限：8。超出即整份提案拒收（CODE_EDIT_TOO_MANY_OPERATIONS），大改动必须拆多轮。
+  maxContentBytesPerFile: 16384, // 单文件 content 字节上限：16384。超出即拒收（CODE_EDIT_CONTENT_TOO_LARGE），不允许截断后落盘。
+  maxTotalContentBytesPerTurn: 49152, // 单轮全部操作载荷总字节上限：49152。超出一律拒收（CODE_EDIT_TURN_BUDGET_EXCEEDED）。
+  maxUnifiedDiffLinesPerFile: 400, // 单个 unifiedDiff 行数上限：400。超出即拒收（CODE_EDIT_DIFF_TOO_LARGE）。
+  maxUnifiedDiffBytesPerFile: 16384, // 单个 unifiedDiff 字节上限：16384，与单文件 content 上限同量级。
+  maxProposalBytes: 65536, // 整份 proposal JSON 字节上限：65536（含结构开销），超出按截断/超限处理。
+  maxPathChars: 160, // 单个文件路径字符上限：160。
+  maxSummaryChars: 240, // 提案 summary 字符上限：240，只写人话摘要，不写源码。
+  maxExpectedChecks: 16, // expectedChecks 条数上限：16，只登记可观察项 id。
+  maxRequestIdChars: 64, // requestId 字符上限：64。
+  roundsDefault: 3, // 编辑-验证循环默认轮次：3。
+  roundsLimit: 5, // 编辑-验证循环轮次上限：5（不得突破）。
+  requestLimits: Object.freeze({
+    maxRequestBytes: 2097152, // code-turn 请求体字节上限：2097152（2MiB），超出按请求非法拒收。
+    maxTargetPages: 8, // 单次请求声明的目标页上限：8 个页面 id。
+    maxCandidateFiles: 32, // 候选文件清单条数上限：32（只送路径与有界摘要，不送整份源码）。
+    maxIssues: 16, // 上一轮 issues 条数上限：16。
+    maxExcerptChars: 600, // 单个候选文件 excerpt 字符上限：600（有界摘录，不是全文）。
+    maxFileSummaryChars: 160, // 单个候选文件 summary 字符上限：160。
+    maxInstructionChars: 600, // 用户补充要求字符上限：600。
+    maxIssueMessageChars: 240, // 单条 issue message 字符上限：240。
+    maxDigestChars: 71, // 候选文件 sha256 摘要字符串上限：71（'sha256:' + 64 位十六进制）。
+    maxUserTextChars: 20000, // 发给模型的 user 文本总字符上限：20000（防提示词无限膨胀，超长按边界裁剪）。
+  }),
+});
+
+/** code-turn 请求上限（= LIMITS.requestLimits，同源投影）。 */
+const REQUEST_LIMITS = LIMITS.requestLimits;
+
+/** 每个上限的人话说明（与 limitNotes 同源）。 */
+const LIMIT_NOTES = Object.freeze({
+  maxOperationsPerTurn: "单轮补丁操作数上限：8。超出即整份提案拒收（CODE_EDIT_TOO_MANY_OPERATIONS），大改动必须拆多轮。",
+  maxContentBytesPerFile: "单文件 content 字节上限：16384。超出即拒收（CODE_EDIT_CONTENT_TOO_LARGE），不允许截断后落盘。",
+  maxTotalContentBytesPerTurn: "单轮全部操作载荷总字节上限：49152。超出一律拒收（CODE_EDIT_TURN_BUDGET_EXCEEDED）。",
+  maxUnifiedDiffLinesPerFile: "单个 unifiedDiff 行数上限：400。超出即拒收（CODE_EDIT_DIFF_TOO_LARGE）。",
+  maxUnifiedDiffBytesPerFile: "单个 unifiedDiff 字节上限：16384，与单文件 content 上限同量级。",
+  maxProposalBytes: "整份 proposal JSON 字节上限：65536（含结构开销），超出按截断/超限处理。",
+  maxPathChars: "单个文件路径字符上限：160。",
+  maxSummaryChars: "提案 summary 字符上限：240，只写人话摘要，不写源码。",
+  maxExpectedChecks: "expectedChecks 条数上限：16，只登记可观察项 id。",
+  maxRequestIdChars: "requestId 字符上限：64。",
+  roundsDefault: "编辑-验证循环默认轮次：3。",
+  roundsLimit: "编辑-验证循环轮次上限：5（不得突破）。",
+  requestLimits: Object.freeze({
+    maxRequestBytes: "code-turn 请求体字节上限：2097152（2MiB），超出按请求非法拒收。",
+    maxTargetPages: "单次请求声明的目标页上限：8 个页面 id。",
+    maxCandidateFiles: "候选文件清单条数上限：32（只送路径与有界摘要，不送整份源码）。",
+    maxIssues: "上一轮 issues 条数上限：16。",
+    maxExcerptChars: "单个候选文件 excerpt 字符上限：600（有界摘录，不是全文）。",
+    maxFileSummaryChars: "单个候选文件 summary 字符上限：160。",
+    maxInstructionChars: "用户补充要求字符上限：600。",
+    maxIssueMessageChars: "单条 issue message 字符上限：240。",
+    maxDigestChars: "候选文件 sha256 摘要字符串上限：71（'sha256:' + 64 位十六进制）。",
+    maxUserTextChars: "发给模型的 user 文本总字符上限：20000（防提示词无限膨胀，超长按边界裁剪）。",
+  }),
+});
+
+const EXECUTION_BOUNDARY = Object.freeze({"proposalOnly":true,"serverWritesDisk":false,"desktopMainProcessApplies":true,"adoptRequiresRuntimePass":true,"runtimeUnavailableMeansBlocked":true});
+const TURN_DISCIPLINE = Object.freeze({"splitLargeEditsAcrossTurns":true,"truncatedTurnDiscardedWhole":true,"neverAutoExpandLimits":true,"networkAllowlistOwnedByHost":true});
+const PAYLOAD_FIELD_BY_OPERATION = Object.freeze({"write":"content","patch":"unifiedDiff"});
+const WRITE_SCOPE_ROOTS = Object.freeze(["src/pages/", "src/components/"]);
+const FORBIDDEN_ABSOLUTE_PATHS = Object.freeze(["app.json", "app.js", "app.wxss", "project.config.json", "project.private.config.json", "env.js", "sitemap.json"]);
+const FORBIDDEN_PATH_PREFIXES = Object.freeze(["templates/", "miniprogram/", "node_modules/", ".git/"]);
+
+const PROPOSAL_KEYS = Object.freeze(["contractVersion", "requestId", "baseTurn", "operations", "summary", "expectedChecks"]);
+const WRITE_OPERATION_KEYS = Object.freeze(["op", "path", "content"]);
+const PATCH_OPERATION_KEYS = Object.freeze(["op", "path", "unifiedDiff"]);
+const DELETE_OPERATION_KEYS = Object.freeze(["op", "path"]);
+const OPERATION_KEYS_BY_OPERATION = Object.freeze({
+  write: WRITE_OPERATION_KEYS,
+  patch: PATCH_OPERATION_KEYS,
+  delete: DELETE_OPERATION_KEYS,
+});
+
+const REQUEST_ID_PATTERN = new RegExp("^fr-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$");
+const OPERATION_PATH_PATTERN = new RegExp("^(?![A-Za-z]:)(?![~/\\\\])(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))[A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*$");
+const FILE_EXTENSION_PATTERN = new RegExp("\\.(?:wxml|wxss|js|json|wxs)$");
+const ABSOLUTE_PATH_PATTERN = new RegExp("^(?:[A-Za-z]:|[/~\\\\])");
+const DOT_SEGMENT_PATTERN = new RegExp("(?:^|/)\\.{1,2}(?:/|$)");
+const BACKSLASH_PATTERN = new RegExp("\\\\");
+const CONTROL_CHAR_PATTERN = new RegExp("[\\u0000-\\u001f\\u007f]");
+const CHECK_ID_PATTERN = new RegExp("^[A-Za-z][A-Za-z0-9]*(?:\\.[A-Za-z][A-Za-z0-9]*){0,3}$");
+const DIFF_HUNK_HEADER_PATTERN = new RegExp("^@@ -\\d+(?:,\\d+)? \\+\\d+(?:,\\d+)? @@(?: .*)?$");
+const DIFF_BODY_LINE_PATTERN = new RegExp("^[-+ ]");
+const ERROR_CODE_PATTERN = new RegExp("^[A-Z][A-Z0-9_]{2,63}$");
+
+const FORBIDDEN_CONTENT_PATTERNS = Object.freeze([
+  Object.freeze({ code: "CODE_EDIT_FORBIDDEN_CONTENT", note: "动态执行：eval / new Function / Function( 一律拒收。", pattern: new RegExp("\\b(?:eval|new\\s+Function|Function\\s*\\()") }),
+  Object.freeze({ code: "CODE_EDIT_FORBIDDEN_CONTENT", note: "外部包 require：只允许相对路径且解析后仍在候选目录内，禁止第三方依赖。", pattern: new RegExp("\\brequire\\s*\\(\\s*['\"](?!\\.)") }),
+  Object.freeze({ code: "CODE_EDIT_FORBIDDEN_CONTENT", note: "系统命令执行：child_process / exec 一律拒收。", pattern: new RegExp("child_process|\\bexec(?:Sync)?\\s*\\(") }),
+  Object.freeze({ code: "CODE_EDIT_FORBIDDEN_CONTENT", note: "支付/登录/用户信息接口：候选代码不得调用。", pattern: new RegExp("wx\\.(?:requestPayment|login|getUserProfile)\\b") }),
+  Object.freeze({ code: "CODE_EDIT_FORBIDDEN_CONTENT", note: "明文密钥模式：禁止把密钥/口令写进候选代码。", pattern: new RegExp("(?:secret|password|passwd|api[_-]?key|access[_-]?token)\\s*[:=]", "i") }),
+  Object.freeze({ code: "CODE_EDIT_FORBIDDEN_CONTENT", note: "超大 dataURL：图片必须走既有素材链，不得内联 base64。", pattern: new RegExp("data:[^,\\s]{0,64};base64,", "i") }),
+]);
+
+module.exports = {
+  CONTRACT_VERSION,
+  PROPOSAL_SCHEMA_VERSION,
+  OPERATIONS,
+  ALLOWED_EXTENSIONS,
+  TURN_OUTCOMES,
+  SUCCESS_OUTCOME,
+  ISSUE_CODES,
+  TURN_ERROR_CODES,
+  TURN_ERROR_CODE_VALUES,
+  LIMITS,
+  REQUEST_LIMITS,
+  LIMIT_NOTES,
+  EXECUTION_BOUNDARY,
+  TURN_DISCIPLINE,
+  PAYLOAD_FIELD_BY_OPERATION,
+  WRITE_SCOPE_ROOTS,
+  FORBIDDEN_ABSOLUTE_PATHS,
+  FORBIDDEN_PATH_PREFIXES,
+  FORBIDDEN_CONTENT_PATTERNS,
+  OPERATION_KEYS_BY_OPERATION,
+  PROPOSAL_KEYS,
+  WRITE_OPERATION_KEYS,
+  PATCH_OPERATION_KEYS,
+  DELETE_OPERATION_KEYS,
+  REQUEST_ID_PATTERN,
+  OPERATION_PATH_PATTERN,
+  FILE_EXTENSION_PATTERN,
+  ABSOLUTE_PATH_PATTERN,
+  DOT_SEGMENT_PATTERN,
+  BACKSLASH_PATTERN,
+  CONTROL_CHAR_PATTERN,
+  CHECK_ID_PATTERN,
+  DIFF_HUNK_HEADER_PATTERN,
+  DIFF_BODY_LINE_PATTERN,
+  ERROR_CODE_PATTERN,
+  CONTRACT_HASH: "sha256:2fdb2be4649ed49832f9fd251d9c90e8aca3247b8812eab2103e5828c1746366",
+};

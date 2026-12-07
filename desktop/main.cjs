@@ -371,6 +371,11 @@ registerFrontendReconstructIpc(ipcMain, {
   userDataDir,
   // 设置里的 baseUrl / 超时 / 模拟模式由主进程读取；不信任渲染进程。
   loadSettings: () => settingsStore.loadConfig(),
+  // T3b：显式开启「AI 直接改代码」的编辑—验证循环通道（frontend:run-code-loop）。
+  // 开启前该通道不存在（createCodeLoopHandlers 返回空表），所以这里是端到端唯一开关；
+  // 通道自身仍要求真实 projectId/runId/attempt + 本应用创建的会话，且默认走真实 HTTP
+  // 到 /agent/frontend-reconstruct/code-turn，mock 模式下如实返回不可用而不是伪造 PASS。
+  enableCodeLoop: true,
 });
 
 /**

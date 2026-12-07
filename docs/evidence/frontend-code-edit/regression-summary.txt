@@ -1,0 +1,35 @@
+﻿# T5 全量回归原始摘要（由 scripts 直接抽取，未手抄）
+# 生成时间：2026-12-07 00:34:10 +08:00
+# 机器：XINCELL / node v24.14.0
+
+## 各命令退出码
+EXITCODE[npm test]=0
+EXITCODE[npm run build]=0
+EXITCODE[server vitest]=0
+EXITCODE[server tsc]=0
+EXITCODE[v1 contract check]=0
+EXITCODE[code-edit contract check]=0
+EXITCODE[mini check]=0
+EXITCODE[app capabilities check]=0
+EXITCODE[frontend capabilities check]=0
+
+## node:test 根仓库全量
+ℹ tests 1754
+ℹ pass 1752
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 2
+
+## 服务端 vitest 全量
+Test Files  54 passed (54)
+Tests  858 passed (858)
+
+## 构建与契约漂移
+✔ 接线：save → project.json → PROJECT_OPEN_SUCCESS 后侧栏会话消息与快照一致 (3.6561ms)
+✔ dry-run 全绿：统一结构、Composer 产物、mini:check、一致性、可观察项 (9135.1781ms)
+✔ Composer / mini:check / 一致性失败映射：稳定 code + 文件/页定位 (1.6485ms)
+✓ built in 3.75s
+契约无漂移：sha256:33b503d8eb1b27e388950520ab6cc5918aef786dd65c073da2c60b1a8e989eed
+契约无漂移：sha256:2fdb2be4649ed49832f9fd251d9c90e8aca3247b8812eab2103e5828c1746366
+> smart-store-generator@0.2.0 mini:check
+[app-capabilities] 快照一致（digest=3b590eed）

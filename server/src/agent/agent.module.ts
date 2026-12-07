@@ -10,6 +10,8 @@ import { createAgentLogSink } from './agent-runtime.logger';
 import { AGENT_CHAT_MODEL, AGENT_FETCH, AGENT_PROVIDER } from './agent.types';
 import { FrontendReconstructController } from './frontend-reconstruct/controller';
 import { FrontendReconstructService } from './frontend-reconstruct/service';
+import { CodeTurnController } from './frontend-reconstruct/code-turn.controller';
+import { CodeTurnService } from './frontend-reconstruct/code-turn.service';
 import { TemplateCandidatesController } from './presentation/template-candidates.controller';
 import { TemplateCandidatesService } from './presentation/template-candidates.service';
 import { TemplateReviseController } from './presentation/template-revise.controller';
@@ -36,6 +38,7 @@ const agentModelLogger = new Logger('AgentModel');
     TemplateReviseController,
     TemplateCandidatesController,
     FrontendReconstructController,
+    CodeTurnController,
   ],
   providers: [
     AgentService,
@@ -44,6 +47,7 @@ const agentModelLogger = new Logger('AgentModel');
     TemplateReviseService,
     TemplateCandidatesService,
     FrontendReconstructService,
+    CodeTurnService,
     DeepseekAgentProvider,
     DeepseekPresentationProvider,
     SessionAuthGuard,

@@ -1,0 +1,203 @@
+{
+  "$comment": [
+    "frontend-code-edit.v1 的唯一机器可读契约源：只描述「模型可以提出的有界代码补丁提案」（code-edit.v1）。",
+    "本契约不含任何写盘执行语义——落盘、编译、微信真实截图、可观察项对照、回滚全部由桌面主进程执行；",
+    "服务端只允许返回 proposal / needs-input / rejected，永远不会返回 applied（与 app-assistant.v1 同一架构）。",
+    "生成物：desktop/frontend-reconstruct/code-edit-contract.generated.cjs 与",
+    "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts；两份都是生成物，不要手改。",
+    "改这里之后必须跑 `node scripts/frontend-code-edit-contract.cjs --write`，并用 `--check` 确认没有漂移。",
+    "版本升级规则：不兼容变更必须升 contractVersion / proposalSchemaVersion，不得静默改语义。",
+    "端点级事实也在这里：enums.turnErrorCodes（code-turn 端点错误码，服务端与桌面共用）、",
+    "limits.requestLimits（code-turn 请求上限）、policies.successOutcome（唯一成功 outcome）；",
+    "服务端不得再在本地写同义错误码或上限字面量。",
+    "本项目既有契约 contracts/frontend-reconstruct.v1.json 保持独立、不受本契约影响（DSL 链路不被破坏）。"
+  ],
+  "contractVersion": "frontend-code-edit.v1",
+  "proposalSchemaVersion": "code-edit.v1",
+  "enums": {
+    "operations": ["write", "patch", "delete"],
+    "allowedExtensions": [".wxml", ".wxss", ".js", ".json", ".wxs"],
+    "turnOutcomes": [
+      "proposal",
+      "needs-input",
+      "rejected",
+      "model_error",
+      "truncated",
+      "time_limit",
+      "aborted"
+    ],
+    "turnErrorCodes": {
+      "requestInvalid": "CODE_TURN_REQUEST_INVALID",
+      "contractMismatch": "CODE_TURN_CONTRACT_MISMATCH",
+      "targetPagesUnsupported": "CODE_TURN_TARGET_PAGES_UNSUPPORTED",
+      "imageRequired": "CODE_TURN_IMAGE_REQUIRED",
+      "imageInvalid": "CODE_TURN_IMAGE_INVALID",
+      "imageTooLarge": "CODE_TURN_IMAGE_TOO_LARGE",
+      "imageTypeUnsupported": "CODE_TURN_IMAGE_TYPE_UNSUPPORTED",
+      "modelUnavailable": "CODE_TURN_MODEL_UNAVAILABLE",
+      "modelTruncated": "CODE_TURN_MODEL_TRUNCATED",
+      "timeLimit": "CODE_TURN_TIME_LIMIT",
+      "aborted": "CODE_TURN_ABORTED",
+      "responseInvalid": "CODE_TURN_RESPONSE_INVALID"
+    },
+    "issueCodes": [
+      "CODE_EDIT_SCHEMA_INVALID",
+      "CODE_EDIT_OPERATION_UNKNOWN",
+      "CODE_EDIT_OPERATION_FIELDS_INVALID",
+      "CODE_EDIT_PATH_ABSOLUTE",
+      "CODE_EDIT_PATH_TRAVERSAL",
+      "CODE_EDIT_PATH_BACKSLASH",
+      "CODE_EDIT_PATH_OUT_OF_SCOPE",
+      "CODE_EDIT_PATH_FORBIDDEN",
+      "CODE_EDIT_EXTENSION_UNSUPPORTED",
+      "CODE_EDIT_TOO_MANY_OPERATIONS",
+      "CODE_EDIT_CONTENT_TOO_LARGE",
+      "CODE_EDIT_TURN_BUDGET_EXCEEDED",
+      "CODE_EDIT_DIFF_TOO_LARGE",
+      "CODE_EDIT_DIFF_MALFORMED",
+      "CODE_EDIT_FORBIDDEN_CONTENT",
+      "CODE_EDIT_SUMMARY_TOO_LONG",
+      "CODE_EDIT_ENCODING_INVALID"
+    ]
+  },
+  "limits": {
+    "maxOperationsPerTurn": 8,
+    "maxContentBytesPerFile": 16384,
+    "maxTotalContentBytesPerTurn": 49152,
+    "maxUnifiedDiffLinesPerFile": 400,
+    "maxUnifiedDiffBytesPerFile": 16384,
+    "maxProposalBytes": 65536,
+    "maxPathChars": 160,
+    "maxSummaryChars": 240,
+    "maxExpectedChecks": 16,
+    "maxRequestIdChars": 64,
+    "roundsDefault": 3,
+    "roundsLimit": 5,
+    "requestLimits": {
+      "maxRequestBytes": 2097152,
+      "maxTargetPages": 8,
+      "maxCandidateFiles": 32,
+      "maxIssues": 16,
+      "maxExcerptChars": 600,
+      "maxFileSummaryChars": 160,
+      "maxInstructionChars": 600,
+      "maxIssueMessageChars": 240,
+      "maxDigestChars": 71,
+      "maxUserTextChars": 20000
+    }
+  },
+  "limitNotes": {
+    "maxOperationsPerTurn": "单轮补丁操作数上限：8。超出即整份提案拒收（CODE_EDIT_TOO_MANY_OPERATIONS），大改动必须拆多轮。",
+    "maxContentBytesPerFile": "单文件 content 字节上限：16384。超出即拒收（CODE_EDIT_CONTENT_TOO_LARGE），不允许截断后落盘。",
+    "maxTotalContentBytesPerTurn": "单轮全部操作载荷总字节上限：49152。超出一律拒收（CODE_EDIT_TURN_BUDGET_EXCEEDED）。",
+    "maxUnifiedDiffLinesPerFile": "单个 unifiedDiff 行数上限：400。超出即拒收（CODE_EDIT_DIFF_TOO_LARGE）。",
+    "maxUnifiedDiffBytesPerFile": "单个 unifiedDiff 字节上限：16384，与单文件 content 上限同量级。",
+    "maxProposalBytes": "整份 proposal JSON 字节上限：65536（含结构开销），超出按截断/超限处理。",
+    "maxPathChars": "单个文件路径字符上限：160。",
+    "maxSummaryChars": "提案 summary 字符上限：240，只写人话摘要，不写源码。",
+    "maxExpectedChecks": "expectedChecks 条数上限：16，只登记可观察项 id。",
+    "maxRequestIdChars": "requestId 字符上限：64。",
+    "roundsDefault": "编辑-验证循环默认轮次：3。",
+    "roundsLimit": "编辑-验证循环轮次上限：5（不得突破）。",
+    "requestLimits": {
+      "maxRequestBytes": "code-turn 请求体字节上限：2097152（2MiB），超出按请求非法拒收。",
+      "maxTargetPages": "单次请求声明的目标页上限：8 个页面 id。",
+      "maxCandidateFiles": "候选文件清单条数上限：32（只送路径与有界摘要，不送整份源码）。",
+      "maxIssues": "上一轮 issues 条数上限：16。",
+      "maxExcerptChars": "单个候选文件 excerpt 字符上限：600（有界摘录，不是全文）。",
+      "maxFileSummaryChars": "单个候选文件 summary 字符上限：160。",
+      "maxInstructionChars": "用户补充要求字符上限：600。",
+      "maxIssueMessageChars": "单条 issue message 字符上限：240。",
+      "maxDigestChars": "候选文件 sha256 摘要字符串上限：71（'sha256:' + 64 位十六进制）。",
+      "maxUserTextChars": "发给模型的 user 文本总字符上限：20000（防提示词无限膨胀，超长按边界裁剪）。"
+    }
+  },
+  "patterns": {
+    "requestId": "^fr-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$",
+    "operationPath": "^(?![A-Za-z]:)(?![~/\\\\])(?!.*\\\\)(?!.*(?:^|/)\\.{1,2}(?:/|$))[A-Za-z0-9._@+-]+(?:/[A-Za-z0-9._@+-]+)*$",
+    "fileExtension": "\\.(?:wxml|wxss|js|json|wxs)$",
+    "absolutePath": "^(?:[A-Za-z]:|[/~\\\\])",
+    "dotSegment": "(?:^|/)\\.{1,2}(?:/|$)",
+    "backslash": "\\\\",
+    "controlChar": "[\\u0000-\\u001f\\u007f]",
+    "checkId": "^[A-Za-z][A-Za-z0-9]*(?:\\.[A-Za-z][A-Za-z0-9]*){0,3}$",
+    "diffHunkHeader": "^@@ -\\d+(?:,\\d+)? \\+\\d+(?:,\\d+)? @@(?: .*)?$",
+    "diffBodyLine": "^[-+ ]",
+    "errorCode": "^[A-Z][A-Z0-9_]{2,63}$"
+  },
+  "forbiddenContentPatterns": [
+    {
+      "code": "CODE_EDIT_FORBIDDEN_CONTENT",
+      "source": "\\b(?:eval|new\\s+Function|Function\\s*\\()",
+      "flags": "",
+      "note": "动态执行：eval / new Function / Function( 一律拒收。"
+    },
+    {
+      "code": "CODE_EDIT_FORBIDDEN_CONTENT",
+      "source": "\\brequire\\s*\\(\\s*['\"](?!\\.)",
+      "flags": "",
+      "note": "外部包 require：只允许相对路径且解析后仍在候选目录内，禁止第三方依赖。"
+    },
+    {
+      "code": "CODE_EDIT_FORBIDDEN_CONTENT",
+      "source": "child_process|\\bexec(?:Sync)?\\s*\\(",
+      "flags": "",
+      "note": "系统命令执行：child_process / exec 一律拒收。"
+    },
+    {
+      "code": "CODE_EDIT_FORBIDDEN_CONTENT",
+      "source": "wx\\.(?:requestPayment|login|getUserProfile)\\b",
+      "flags": "",
+      "note": "支付/登录/用户信息接口：候选代码不得调用。"
+    },
+    {
+      "code": "CODE_EDIT_FORBIDDEN_CONTENT",
+      "source": "(?:secret|password|passwd|api[_-]?key|access[_-]?token)\\s*[:=]",
+      "flags": "i",
+      "note": "明文密钥模式：禁止把密钥/口令写进候选代码。"
+    },
+    {
+      "code": "CODE_EDIT_FORBIDDEN_CONTENT",
+      "source": "data:[^,\\s]{0,64};base64,",
+      "flags": "i",
+      "note": "超大 dataURL：图片必须走既有素材链，不得内联 base64。"
+    }
+  ],
+  "keys": {
+    "proposal": ["contractVersion", "requestId", "baseTurn", "operations", "summary", "expectedChecks"],
+    "writeOperation": ["op", "path", "content"],
+    "patchOperation": ["op", "path", "unifiedDiff"],
+    "deleteOperation": ["op", "path"]
+  },
+  "policies": {
+    "executionBoundary": {
+      "proposalOnly": true,
+      "serverWritesDisk": false,
+      "desktopMainProcessApplies": true,
+      "adoptRequiresRuntimePass": true,
+      "runtimeUnavailableMeansBlocked": true
+    },
+    "successOutcome": "proposal",
+    "payloadFieldByOperation": {
+      "write": "content",
+      "patch": "unifiedDiff"
+    },
+    "writeScopeRoots": ["src/pages/", "src/components/"],
+    "forbiddenAbsolutePaths": [
+      "app.json",
+      "app.js",
+      "app.wxss",
+      "project.config.json",
+      "project.private.config.json",
+      "env.js",
+      "sitemap.json"
+    ],
+    "forbiddenPathPrefixes": ["templates/", "miniprogram/", "node_modules/", ".git/"],
+    "turnDiscipline": {
+      "splitLargeEditsAcrossTurns": true,
+      "truncatedTurnDiscardedWhole": true,
+      "neverAutoExpandLimits": true,
+      "networkAllowlistOwnedByHost": true
+    }
+  }
+}

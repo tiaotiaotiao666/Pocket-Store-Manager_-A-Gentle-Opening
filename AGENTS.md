@@ -44,7 +44,12 @@ npm run app:assistant:smoke       # 统一会话 UIA 走查（需先 npm run age
 [`desktop/frontend-reconstruct/README.md`](desktop/frontend-reconstruct/README.md)，操作规范见
 [`.codeartsdoer/skills/README.md`](.codeartsdoer/skills/README.md)。
 
-- 模型只产出有界 JSON DSL（`frontend-pack-draft.v1`）；不产出任意 WXML/WXSS/JS/WXS/命令，
+- **DSL 链路已于 2026-12-07 下线**（入口单一常量 `src/domain/frontendReconstructSession.mjs` 的
+  `FRONTEND_DSL_ENABLED = false`，改回 `true` 可整条恢复，代码一行未删）。下线原因：DSL 是对用户意图的
+  误解（"模型不可信所以要限制表达形式"），实际代价是模型无法按参考图自由布局。删除前置见
+  [`docs/frontend-dsl-retirement.md`](docs/frontend-dsl-retirement.md)（逐文件清单 + 三条必须齐全的删除证据）。
+  删除执行要等用户那张真实参考图跑通之后，由 captain 另派任务；**任何人不得提前 `git rm`**。
+- 下线前它的口径是：模型只产出有界 JSON DSL（`frontend-pack-draft.v1`），不产出任意 WXML/WXSS/JS/WXS/命令，
   不接受外部 URL、绝对路径或模型提供的输出目录。
 - 候选只写应用私有 `<userData>/projects/<projectId>/frontend-runs/<runId>/attempts/attempt-<n>/`，
   **不写正式 `templates/**`、不改 `miniprogram/`、不重冻结全局 Registry**；正式资产入库仍走
@@ -57,6 +62,45 @@ npm run app:assistant:smoke       # 统一会话 UIA 走查（需先 npm run age
   完整 prompt 或密钥；没有真实证据时写 `BLOCKED`/`NOT_RUN`。
 - 参考图重构入口在「页面骨架 → 参考图重构」；`project.json.frontendReconstruct` 只存识别/草稿/
   候选摘要和证据，不存图片正文。重开项目只回读资产并只读复核候选，**不自动重新识别/构建/验证**。
+
+## 参考图重构「AI 直接改代码」（`frontend-code-edit.v1`，实验模式）
+
+说明见 [`docs/frontend-code-edit.md`](docs/frontend-code-edit.md)，方案见
+[`.codeartsdoer/plans/frontend-code-edit/plan.md`](.codeartsdoer/plans/frontend-code-edit/plan.md)。
+
+- **2026-12-07 转向**：入口收敛为「上传参考图 → 用 AI 重构前端（实验）」单按钮；起点不再依赖 DSL 草稿，
+  由 `desktop/frontend-reconstruct/base-candidate.cjs` 从 Base 骨架直接物化（137 文件 + 逐字节校验）；
+  模型改为**工具循环**（7 个只读契约工具，见下），不再靠提示词猜我们有什么。
+
+- 契约唯一事实源 `contracts/frontend-code-edit.v1.json`，生成 `desktop/frontend-reconstruct/code-edit-contract.generated.cjs`
+  与 `server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts`；改契约后必须
+  `node scripts/frontend-code-edit-contract.cjs --write` 再 `--check`，不要手改生成物，也不要另写同义常量。
+- 服务端 `POST /api/v1/agent/frontend-reconstruct/code-turn` **只返回** `code-edit.v1` 提案（`outcome` 只有
+  `proposal/needs-input/rejected/model_error/truncated/time_limit/aborted`，**永不返回 applied**），
+  **绝不写用户磁盘**；截断/超时/不可用一律 fail-closed（502），截断当步整体作废、残片不解析。
+- 落盘只发生一次：桌面主进程 `desktop/frontend-reconstruct/code-edit.cjs` 全或无应用提案（路径白名单
+  `src/pages/**`、`src/components/**`，禁改 `app.*`/`project.config.json`/`env.js`/`sitemap.json`/`templates/**`/`miniprogram/**`），
+  写前快照、失败可字节级回滚；拒绝一律返回契约 `CODE_EDIT_*` 码 + 更细 `reason`。
+- 循环 `code-loop.cjs`：每轮 `code-turn → 落盘 → 投影刷新 → dryRun → 微信 verifyRuntime → compareObservable`；
+  **投影刷新不能省**（`candidate/` 改了必须重建 Composer 读的 overlay，否则会拿旧副本验出假 PASS）。
+  `PASS` 只能来自真实 `verifyRuntime` + 可观察项；微信不可用 → `BLOCKED`（证据 `NOT_RUN`）。
+  轮次默认 3、硬上限 5（契约 `roundsDefault/roundsLimit`，越界拒绝不夹取）。
+- IPC 通道 `frontend:run-code-loop` **默认不注册**，由 `desktop/main.cjs` 的 `enableCodeLoop: true` 打开；
+  payload 只认 9 个键（`projectId/runId/attempt/mode/targetPages/image/instructions/maxRounds/wallClockMs`；
+  `attempt` 缺省或 `null` 且 `mode:'base'` 时从 Base 骨架起跑，`mode:'attempt'` 必须带 `attempt`），
+  返回体回传 `runId`+`attempt`（UI 重跑同一 attempt 用它，不要自己从前缀抠值），
+  返回 `ok = (status === 'PASS')`，**BLOCKED/FAIL 不得以 ok:true 交给 UI**；回灌 issues 只送契约合法大写码。
+- 模型侧能力：7 个**只读**契约工具（`list_components / get_component_contract / list_services /
+  get_service_contract / get_backend_routes / get_store_shape / list_data_paths`），全部从能力快照读、零 IO；
+  预算走统一 `turn-budget`（模型调用 ≤6 / 工具调用 ≤6），**预算耗尽必须 5xx + 明确 `CODE_TURN_*`，
+  禁止映射成 429**（429 会被读成"被限流"，实际是模型打转）；失败回灌只走 `runtime/turn-issue.ts`
+  归一器，message 必须非空、带「期望/实际」、同点重复带「第 N 次」；`trace` 只写不读、永不回灌 messages。
+- 请求域名白名单由宿主配置：`<userData>/frontend-code-edit/request-domains.json`
+  （`schemaVersion=frontend-code-edit-request-domains.v1`，只收域名与 `*.父域`，不收 IP）。缺失即 **fail-closed**。
+- 边界诚实：文件级 symlink 检测在 Windows 需特权、本机为 `BLOCKED`（只有目录 junction 真实验过）；
+  白名单只挡字面量绝对 URL，挡不住 `'https://'+host` 拼接；内容扫描是启发式，不是沙箱级隔离。
+- 全过程**不许**声称"真实 DeepSeek / 真实微信运行时已验收"——那需要一张真实参考图跑通编译 + 微信截图 +
+  采用 + 撤销，并由用户确认视觉。
 
 ## 小程序目录的身份：`miniprogram/` 是只读镜像，不是交付物
 

@@ -893,7 +893,10 @@ test('P4 agent:smoke 增加参考图重构工作区 UIA 断言（不伪造通过
   assert.match(source, /FRONTEND_PANEL_TEXTS/);
   assert.match(source, /'参考图重构工作区'/);
   assert.match(source, /'上传截图'/);
-  assert.match(source, /'识别并生成候选方案'/);
+  // 2026-12-07：DSL 控件默认下线（FRONTEND_DSL_ENABLED=false），主流程只剩
+  // 「上传参考图 → 用 AI 重构前端（实验）→ 过程卡 → 采用」。此处必须跟着断言新主按钮；
+  // 不要再断言「识别并生成候选方案」——那个按钮现在根本不渲染，真机走查会在它上面超时。
+  assert.match(source, /'用 AI 重构前端（实验）'/);
   assert.match(source, /'补充要求'/);
   assert.match(source, /'目标页（首页或菜单页）'/);
   assert.match(source, /'返回模板库匹配'/);

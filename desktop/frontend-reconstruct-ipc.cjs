@@ -185,6 +185,9 @@ const CODES = Object.freeze({
   CONSENT_EXPIRED: 'FRONTEND_CONSENT_EXPIRED',
   CONSENT_SCOPE_MISMATCH: 'FRONTEND_CONSENT_SCOPE_MISMATCH',
   CONSENT_UNRECORDED: 'FRONTEND_CONSENT_UNRECORDED',
+  // T3：编辑—验证循环（通道默认不注册，需主进程显式开启 code-loop 运行时）
+  CODE_LOOP_UNAVAILABLE: 'FRONTEND_CODE_LOOP_UNAVAILABLE',
+  CODE_LOOP_FAILED: 'FRONTEND_CODE_LOOP_FAILED',
 });
 
 const STAGE_LABELS = Object.freeze({
@@ -201,6 +204,10 @@ const STAGE_LABELS = Object.freeze({
   consistency: '产物一致性检查',
   observable: '可观察项对照',
   done: '完成',
+  // T3：编辑—验证循环用的阶段（沿用渲染进程既有 stage 白名单里的名字）
+  plan: '编排编辑轮次',
+  edit: '应用代码补丁',
+  wechat: '微信真实运行验证',
 });
 
 const RUNTIME_PASS = 'PASS';
@@ -218,6 +225,10 @@ const ALLOWED_KEYS = Object.freeze({
   'frontend:adopt-candidate': Object.freeze(['projectId', 'runId', 'attempt', 'partialConfirmed', 'requestId', 'revision', 'candidateId']),
   'frontend:discard-candidate': Object.freeze(['projectId', 'runId', 'attempt']),
   'frontend:cancel-run': Object.freeze(['projectId', 'runId']),
+  // T3：编辑—验证循环（渲染进程只能给 id、目标页、可选的参考图与已确认的补充要求）
+  'frontend:run-code-loop': Object.freeze([
+    'projectId', 'runId', 'attempt', 'mode', 'targetPages', 'image', 'instructions', 'maxRounds', 'wallClockMs',
+  ]),
 });
 
 function ok(extra) {
@@ -1642,8 +1653,629 @@ function createFrontendReconstructIpc(options) {
     'frontend:cancel-run': cancelRun,
   };
 
-  /** 视图层只通过这里拿状态（测试用；主进程本身不需要暴露）。 */
-  return { handlers, state, getActive: state.getActive };
+  /**
+   * 视图层只通过这里拿状态（测试用；主进程本身不需要暴露）。
+   * `codeLoopHandlers` 默认是空对象：只有主进程开启 code-loop 运行时才会多出该通道。
+   * `handlers` = 既有 8 个语义通道（顺序不变）+ 显式开启时追加的 code-loop 通道。
+   */
+  const codeLoopHandlers = createCodeLoopHandlers(state, opts, reconstruct);
+  return {
+    handlers: Object.assign({}, handlers, codeLoopHandlers),
+    codeLoopHandlers,
+    state,
+    getActive: state.getActive,
+  };
+}
+
+/* ------------------------------------------------------------------ *
+ * T3：编辑—验证循环（code-loop）通道
+ * ------------------------------------------------------------------ */
+
+/**
+ * 契约 issues[].code 只接受 `patterns.errorCode`（`^[A-Z][A-Z0-9_]{2,63}$`）。
+ *
+ * 服务端 `parseIssues` 用 `assertExactKeys` + 该正则严格校验，一旦透传
+ * 'invalid' / 'missing' 这类小写码（adoption 侧口径），整轮会被 400 拒并误标成
+ * REQUEST_INVALID。所以在把 dry-run / 运行验证的证据交回循环前，这里统一归一：
+ * 能匹配原样保留；不能匹配就映射成稳定的 `CODE_LOOP_*` 大写码，原文只留在脱敏后的
+ * message 里（issues 只允许 code/path/message 三个键）。
+ */
+function normalizeCodeLoopCodeValue(raw) {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (text !== '' && FRONTEND_CODE_EDIT_ERROR_CODE_PATTERN.test(text)) {
+    return { code: text, mappedFrom: null };
+  }
+  const upper = text.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+  const derived = ('CODE_LOOP_' + upper).slice(0, 64);
+  if (upper !== '' && FRONTEND_CODE_EDIT_ERROR_CODE_PATTERN.test(derived)) {
+    return { code: derived, mappedFrom: text };
+  }
+  return { code: 'CODE_LOOP_ISSUE_UNCLASSIFIED', mappedFrom: text === '' ? null : text };
+}
+
+function normalizeCodeLoopIssues(list) {
+  const out = [];
+  for (const item of Array.isArray(list) ? list : []) {
+    if (!isPlainObject(item)) continue;
+    const normalized = normalizeCodeLoopCodeValue(item.code);
+    const entry = { code: normalized.code };
+    if (typeof item.path === 'string' && item.path !== '') entry.path = bounded(item.path, 160);
+    const message = typeof item.message === 'string' ? sanitizeCodeLoopText(item.message, 120) : '';
+    const prefix = normalized.mappedFrom ? '原码 ' + sanitizeCodeLoopText(normalized.mappedFrom, 40) + '：' : '';
+    if (prefix || message) entry.message = bounded(prefix + message, 160);
+    out.push(entry);
+  }
+  return out;
+}
+
+/** 只擦控制字符与绝对路径/dataURL，不尝试理解内容。 */
+function sanitizeCodeLoopText(value, max) {
+  const text = String(value)
+    .replace(/data:[a-z0-9/+.-]+;base64,[A-Za-z0-9+/=]+/gi, '<redacted-data-url>')
+    .replace(/\b[A-Za-z]:[\\/][^\s"']*/g, '<local-path>')
+    .replace(/[\u0000-\u001f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.length > max ? text.slice(0, max) : text;
+}
+
+/** 把一份 dry-run / 运行验证 / 对照结果里的 code 类字段全部归一后再交给循环。 */
+function normalizeCodeLoopResult(result) {
+  if (!isPlainObject(result)) return result;
+  const out = Object.assign({}, result);
+  if (typeof out.code === 'string') out.code = normalizeCodeLoopCodeValue(out.code).code;
+  if (Array.isArray(out.issues)) out.issues = normalizeCodeLoopIssues(out.issues);
+  for (const key of ['pages', 'interactions']) {
+    if (!Array.isArray(out[key])) continue;
+    out[key] = out[key].map((item) => (isPlainObject(item) && typeof item.code === 'string'
+      ? Object.assign({}, item, { code: normalizeCodeLoopCodeValue(item.code).code })
+      : item));
+  }
+  return out;
+}
+
+const CODE_LOOP_CHANNEL = 'frontend:run-code-loop';
+// T7：Base 真源 → 新 attempt 的物化入口（逻辑在该模块内，IPC 只注入成 start）。
+const baseCandidate = require('./frontend-reconstruct/base-candidate.cjs');
+// 契约事实源（不手写正则）：issues[].code 只接受 patterns.errorCode。
+const CODE_EDIT_CONTRACT = require('./frontend-reconstruct/code-edit-contract.generated.cjs');
+const FRONTEND_CODE_EDIT_ERROR_CODE_PATTERN = CODE_EDIT_CONTRACT.ERROR_CODE_PATTERN instanceof RegExp
+  ? CODE_EDIT_CONTRACT.ERROR_CODE_PATTERN
+  : /^[A-Z][A-Z0-9_]{2,63}$/;
+/** 服务端一轮最多认这么多候选文件（契约 `limits.requestLimits.maxCandidateFiles`）。 */
+const CODE_EDIT_MAX_CANDIDATE_FILES = Number.isInteger(
+  CODE_EDIT_CONTRACT.LIMITS
+  && CODE_EDIT_CONTRACT.LIMITS.requestLimits
+  && CODE_EDIT_CONTRACT.LIMITS.requestLimits.maxCandidateFiles,
+)
+  ? CODE_EDIT_CONTRACT.LIMITS.requestLimits.maxCandidateFiles
+  : 32;
+/** 单轮清单里给静态资源预留的席位：宁可少送几个源码文件，也不让模型「看不见图」。 */
+const CODE_EDIT_ASSET_SLOTS = 8;
+const CODE_EDIT_PAGE_SLOTS = 14;
+const CODE_EDIT_COMPONENT_SLOTS = 6;
+const CODE_EDIT_SCAN_BYTES = 64 * 1024;
+const CODE_EDIT_COMPONENT_REF = /components\/([A-Za-z0-9._-]{1,64})\//g;
+
+/**
+ * 候选文件清单（送服务端的 `candidateFiles`）。
+ *
+ * 模型看不到候选里的静态资源，只能从这份清单知道「有哪些图」，所以顺序是有意的：
+ *   目标页文件 → 目标页真正引用到的组件 → `assets/**` 静态资源 → 其余文件。
+ * `assets/**` 有固定席位（`CODE_EDIT_ASSET_SLOTS`），不会被前面的源码文件挤光。
+ * 只读路径与字节数，**不读正文**（组件引用扫描只读目标页的 wxml/json，读后即弃）。
+ */
+function buildCodeLoopCandidateFiles(input) {
+  const source = isPlainObject(input) ? input : {};
+  const root = typeof source.root === 'string' ? source.root : '';
+  const pageIds = Array.isArray(source.pageIds)
+    ? source.pageIds.filter((page) => typeof page === 'string' && page !== '').slice(0, CONTRACT_LIMITS.maxTargetPages)
+    : [];
+  if (root === '' || !path.isAbsolute(root)) {
+    return { ok: false, code: CODES.CODE_LOOP_FAILED, message: '候选目录不可用' };
+  }
+  const listed = require('./frontend-reconstruct/code-edit.cjs').listTree(root);
+  if (!listed.ok) {
+    return { ok: false, code: CODES.CODE_LOOP_FAILED, message: '候选文件清单不可用' };
+  }
+  const all = listed.files.map((relative) => relative.replace(/\\/g, '/')).sort();
+  const bytesOf = (relative) => {
+    try {
+      return fs.statSync(path.join(root, relative)).size;
+    } catch (error) {
+      return 0;
+    }
+  };
+  const entryOf = (relative) => ({ path: relative, bytes: bytesOf(relative) });
+
+  const isPageFile = (relative) => pageIds.some((page) => relative.startsWith('pages/' + page + '/'));
+  const isAsset = (relative) => relative.startsWith('assets/');
+  const isComponent = (relative) => relative.startsWith('components/');
+
+  const pageFiles = all.filter(isPageFile);
+  // 目标页引用到的组件：只扫目标页的 wxml/json，扫不到就当没有（不猜）。
+  const referenced = new Set();
+  for (const relative of pageFiles) {
+    if (!/\.(?:wxml|json)$/.test(relative)) continue;
+    let text = '';
+    try {
+      const size = bytesOf(relative);
+      if (size > CODE_EDIT_SCAN_BYTES) continue;
+      text = fs.readFileSync(path.join(root, relative), 'utf8');
+    } catch (error) {
+      continue;
+    }
+    CODE_EDIT_COMPONENT_REF.lastIndex = 0;
+    let match = CODE_EDIT_COMPONENT_REF.exec(text);
+    while (match) {
+      referenced.add(match[1]);
+      match = CODE_EDIT_COMPONENT_REF.exec(text);
+    }
+  }
+  const componentFiles = all.filter((relative) => isComponent(relative)
+    && Array.from(referenced).some((name) => relative.startsWith('components/' + name + '/')));
+  const assetFiles = all.filter(isAsset);
+
+  const picked = [];
+  const push = (list, limit) => {
+    let added = 0;
+    for (const relative of list) {
+      if (added >= limit) break;
+      if (picked.length >= CODE_EDIT_MAX_CANDIDATE_FILES) break;
+      if (picked.some((entry) => entry.path === relative)) continue;
+      picked.push(entryOf(relative));
+      added += 1;
+    }
+  };
+  push(pageFiles, CODE_EDIT_PAGE_SLOTS);
+  push(componentFiles, CODE_EDIT_COMPONENT_SLOTS);
+  // 静态资源：先占满自己的席位（不参与「其余」竞争），保证不会被静默丢光。
+  push(assetFiles, CODE_EDIT_ASSET_SLOTS);
+  // 剩余预算：按 path 顺序补满（含未被引用的组件、超出租目标页席位的页面文件等）。
+  push(all, CODE_EDIT_MAX_CANDIDATE_FILES);
+  return {
+    ok: true,
+    files: picked.slice(0, CODE_EDIT_MAX_CANDIDATE_FILES),
+    // 便于测试/诊断：清单里到底有没有静态资源。
+    counts: {
+      total: all.length,
+      pages: pageFiles.length,
+      components: componentFiles.length,
+      assets: assetFiles.length,
+      assetsIncluded: picked.filter((entry) => entry.path.startsWith('assets/')).length,
+    },
+  };
+}
+// 单轮 code-turn 在服务端是「一次模型调用」，实测 20–70 秒；这里给足 120 秒，
+// 超时按端点级错误码回到循环里处理（不在这里假装成功）。
+const CODE_LOOP_TURN_TIMEOUT_MS = 120 * 1000;
+
+/** code-loop 内部阶段 → 渲染进程既有 stage 白名单（`e0UiContract.mjs`）里的名字。 */
+const CODE_LOOP_PROGRESS_STAGE = Object.freeze({
+  start: 'materialize',
+  round: 'plan',
+  apply: 'edit',
+  project: 'write',
+  'dry-run': 'compose',
+  verify: 'wechat',
+  observable: 'observable',
+  'round-pass': 'done',
+  done: 'done',
+});
+
+/**
+ * 构造 code-loop 通道处理器。
+ *
+ * **默认不注册**：只有主进程显式开启（`enableCodeLoop: true`）或注入自己的传输层
+ * （`codeLoopTransport`）时才存在该通道 —— 不凭空给出一个跑不起来的通道，
+ * 也让既有 8 个语义 channel 的冻结断言保持不变。
+ *
+ * 渲染进程能给的只有 projectId/runId/attempt、目标页、可选的 1 张参考图、
+ * 已确认的补充要求与轮次/墙钟上限；目录、通道串、命令一律给不了。
+ */
+function createCodeLoopHandlers(state, opts, reconstruct) {
+  const options = isPlainObject(opts) ? opts : {};
+  const enabled = options.enableCodeLoop === true || typeof options.codeLoopTransport === 'function';
+  if (!enabled) return {};
+  const codeLoop = require('./frontend-reconstruct/code-loop.cjs');
+
+  /** 服务端上下文：与 analyze 同一条取配置 / 取会话凭证的路径，不新增网络能力。 */
+  async function resolveServerContext() {
+    let config = {};
+    try {
+      config = await state.resolveConfig(state);
+    } catch (error) {
+      config = {};
+    }
+    if (config && config.agentTransport === 'mock') {
+      return {
+        error: fail(CODES.CODE_LOOP_UNAVAILABLE, '当前是本地模拟模式，没有真实代码补丁能力；请先在设置里接入后端'),
+      };
+    }
+    if (typeof state.fetchImpl !== 'function') {
+      return { error: fail(CODES.CODE_LOOP_UNAVAILABLE, '主进程没有可用的 HTTP 客户端') };
+    }
+    const baseUrl = typeof config.apiBaseUrl === 'string' && /^https?:\/\//.test(config.apiBaseUrl)
+      ? config.apiBaseUrl.replace(/\/+$/, '')
+      : 'http://127.0.0.1:3000/api/v1';
+    let authorization = null;
+    if (state.credentials && typeof state.credentials.getAuthorization === 'function') {
+      const credential = await state.credentials.getAuthorization(baseUrl);
+      if (!credential || credential.ok !== true) {
+        return { error: fail(CODES.CODE_LOOP_UNAVAILABLE, '本地会话不可用（可能已过期或后端未启动），请重新连接后重试') };
+      }
+      authorization = credential.authorization;
+    }
+    if (typeof authorization !== 'string' || !authorization) {
+      return { error: fail(CODES.CODE_LOOP_UNAVAILABLE, '缺少本地会话凭证，请重新连接本地服务后重试') };
+    }
+    return { baseUrl, authorization };
+  }
+
+  /** code-turn 传输：只发契约字段，错误码原样交回循环分类（不在这里改语义）。 */
+  function createCodeTurnTransport(context, session) {
+    const url = context.baseUrl + '/agent/frontend-reconstruct/code-turn';
+    return async (request) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => {
+        try {
+          controller.abort();
+        } catch (error) {
+          /* 中止失败由下面的 catch 兜住 */
+        }
+      }, CODE_LOOP_TURN_TIMEOUT_MS);
+      const watcher = setInterval(() => {
+        if (session.signal.cancelled) {
+          try {
+            controller.abort();
+          } catch (error) {
+            /* 同上 */
+          }
+        }
+      }, 100);
+      try {
+        const response = await state.fetchImpl(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json; charset=utf-8',
+            Accept: 'application/json',
+            'X-Agent-Contract': CODE_EDIT_CONTRACT.CONTRACT_VERSION,
+            Authorization: context.authorization,
+          },
+          body: JSON.stringify(request),
+          signal: controller.signal,
+        });
+        const status = Number(response && response.status) || 0;
+        let text = '';
+        if (response && typeof response.text === 'function') text = await response.text();
+        else if (response && typeof response.json === 'function') text = JSON.stringify(await response.json());
+        if (typeof text !== 'string' || text.length > MAX_RESPONSE_BYTES) {
+          return { ok: false, code: CODES.CODE_LOOP_FAILED };
+        }
+        let parsed = null;
+        if (text) {
+          try {
+            parsed = JSON.parse(text);
+          } catch (error) {
+            parsed = null;
+          }
+        }
+        if (status >= 200 && status < 300) {
+          const proposal = isPlainObject(parsed) && isPlainObject(parsed.proposal) ? parsed.proposal : null;
+          if (!proposal) return { ok: false, code: CODES.CODE_LOOP_FAILED };
+          return { ok: true, proposal, requestId: parsed.requestId || null, turn: parsed.turn || null };
+        }
+        const upstream = isPlainObject(parsed) && typeof parsed.code === 'string' && /^[A-Z0-9_]{3,60}$/.test(parsed.code)
+          ? parsed.code
+          : null;
+        if (session.signal.cancelled || status === 499) {
+          return { ok: false, code: upstream || codeLoop.TURN_ERROR_CODES.ABORTED };
+        }
+        return {
+          ok: false,
+          code: upstream || CODES.CODE_LOOP_FAILED,
+          message: isPlainObject(parsed) && typeof parsed.message === 'string' ? bounded(parsed.message, MAX_MESSAGE_CHARS) : null,
+          status,
+        };
+      } catch (error) {
+        if (session.signal.cancelled) return { ok: false, code: codeLoop.TURN_ERROR_CODES.ABORTED };
+        if (error && (error.name === 'AbortError' || error.code === 'ABORT_ERR')) {
+          return { ok: false, code: codeLoop.TURN_ERROR_CODES.TIME_LIMIT };
+        }
+        return { ok: false, code: CODES.CODE_LOOP_FAILED, message: boundedDetail(error) };
+      } finally {
+        clearTimeout(timer);
+        clearInterval(watcher);
+      }
+    };
+  }
+
+  async function runCodeLoopChannel(event, payload) {
+    const unknown = checkUnknownKeys(payload, ALLOWED_KEYS[CODE_LOOP_CHANNEL]);
+    if (unknown.length) return fail(CODES.PAYLOAD_INVALID, '不认识的参数：' + unknown.join(','));
+    const projectId = payload.projectId;
+
+    // ---- 起点模式：既有 attempt，或直接按 Base 真源物化一个新 attempt ----
+    const requestedAttempt = payload.attempt;
+    const hasAttempt = Number.isInteger(requestedAttempt);
+    if (requestedAttempt !== undefined && requestedAttempt !== null && !hasAttempt) {
+      return fail(CODES.ATTEMPT_INVALID, 'attempt 必须是 1–9999 的整数；要从 Base 起跑请留空');
+    }
+    const requestedMode = typeof payload.mode === 'string' ? payload.mode : null;
+    if (requestedMode !== null && requestedMode !== 'base' && requestedMode !== 'attempt') {
+      return fail(CODES.PAYLOAD_INVALID, "mode 只支持 'base' 或 'attempt'");
+    }
+    const mode = requestedMode || (hasAttempt ? 'attempt' : 'base');
+    if (mode === 'attempt' && !hasAttempt) {
+      return fail(CODES.ATTEMPT_INVALID, 'mode=attempt 时必须给出 attempt');
+    }
+    if (mode === 'base' && hasAttempt) {
+      return fail(CODES.PAYLOAD_INVALID, 'mode=base 不接受 attempt（attempt 由主进程分配）');
+    }
+
+    let runId = typeof payload.runId === 'string' && payload.runId !== '' ? payload.runId : null;
+    let context = null;
+    if (mode === 'attempt') {
+      const resolved = resolveAttempt(state, payload);
+      if (resolved.error) return resolved.error;
+      runId = resolved.paths.runId;
+      context = {
+        mode,
+        attemptDir: resolved.attemptDir,
+        attempt: resolved.attempt,
+        meta: resolved.meta,
+        candidate: { id: resolved.meta.candidate.id, version: resolved.meta.candidate.version },
+      };
+    } else {
+      // Base 起跑：projectId/runId 的形态仍按既有白名单校验，不放松；
+      // runId 缺省时由主进程分配（与物化函数同一个生成器）。
+      if (!PROJECT_ID_PATTERN.test(projectId)) {
+        return fail(CODES.WORKSPACE_INVALID, 'projectId 形态不合法');
+      }
+      if (runId === null) runId = baseCandidate.defaultRunId(() => state.now());
+      if (!state.workspace.RUN_ID_PATTERN.test(runId)) {
+        return fail(CODES.WORKSPACE_INVALID, 'runId 形态不合法');
+      }
+      context = {
+        mode,
+        attemptDir: null,
+        attempt: null,
+        meta: null,
+        candidate: { id: '', version: '' },
+      };
+    }
+
+    const rounds = codeLoop.resolveRounds(payload.maxRounds);
+    if (!rounds.ok) return fail(CODES.PAYLOAD_INVALID, rounds.message);
+    const wallClock = codeLoop.resolveWallClock(payload.wallClockMs);
+    if (!wallClock.ok) return fail(CODES.PAYLOAD_INVALID, wallClock.message);
+    const pages = normalizeTargetPages(payload.targetPages === undefined ? ['home'] : payload.targetPages);
+    if (!pages.ok) return pages;
+    let image = null;
+    if (payload.image !== undefined) {
+      const normalized = normalizeImage(payload.image);
+      if (!normalized.ok) return normalized;
+      image = normalized.value;
+    }
+    if (payload.instructions !== undefined && typeof payload.instructions !== 'string') {
+      return fail(CODES.PAYLOAD_INVALID, 'instructions 必须是字符串');
+    }
+
+    const slot = acquireSlot(state, event, projectId, runId);
+    if (slot.error) return slot.error;
+    const session = slot.session;
+    emitProgress(state, session, CODE_LOOP_PROGRESS_STAGE.start);
+    let startFailure = null;
+    try {
+      let transport = null;
+      if (typeof options.codeLoopTransport === 'function') {
+        transport = options.codeLoopTransport;
+      } else {
+        const context = await resolveServerContext();
+        if (context.error) return context.error;
+        transport = createCodeTurnTransport(context, session);
+      }
+
+      // 起点物化（只在 Base 模式注入）：逻辑留在 base-candidate.cjs，
+      // code-loop.cjs 只认识 `start()` 这个依赖，不知道 Base 是什么。
+      // 循环保证 start 在一次运行里只调用一次（见 code-loop.cjs 的起点分支）。
+      const start = mode === 'base'
+        ? async () => {
+          const materialized = baseCandidate.materializeBaseCandidate({
+            userDataDir: state.userDataDir,
+            projectId,
+            runId,
+            now: () => state.now(),
+            ...(typeof options.baseSrcDir === 'string' ? { baseSrcDir: options.baseSrcDir } : {}),
+            ...(typeof options.baseVersion === 'string' ? { baseVersion: options.baseVersion } : {}),
+          });
+          if (!materialized || materialized.ok !== true) {
+            startFailure = {
+              code: (materialized && materialized.code) || CODES.CODE_LOOP_FAILED,
+              message: (materialized && materialized.message) || 'Base 骨架物化失败',
+            };
+            return { ok: false, code: startFailure.code, message: startFailure.message };
+          }
+          // 物化后立刻过一遍既有归属/路径校验：run.json 刚登记，必须能解析成「本应用创建」，
+          // 且 attempt 目录不得逃逸出本 run 的 attempts 目录。
+          const owned = resolveAttempt(state, { projectId, runId, attempt: materialized.attempt });
+          if (owned.error) {
+            startFailure = { code: owned.error.code, message: owned.error.message };
+            return { ok: false, code: owned.error.code, message: owned.error.message };
+          }
+          context.attemptDir = owned.attemptDir;
+          context.attempt = owned.attempt;
+          context.meta = owned.meta;
+          context.candidate.id = owned.meta.candidate.id;
+          context.candidate.version = owned.meta.candidate.version;
+          return { ok: true, attempt: owned.attempt, attemptDir: owned.attemptDir };
+        }
+        : null;
+
+      const candidate = context.candidate;
+
+      const dryRunFor = async (input) => {
+        const projection = isPlainObject(input && input.projection) ? input.projection : {};
+        const overlayDir = typeof projection.overlayDir === 'string' && path.isAbsolute(projection.overlayDir)
+          ? projection.overlayDir
+          : path.join(input.attemptDir, 'overlay');
+        const materialized = {
+          ok: true,
+          attemptDir: input.attemptDir,
+          attempt: input.attempt,
+          candidateDir: path.join(input.attemptDir, 'candidate'),
+          overlayDir,
+          overlayRegistryRoot: overlayDir,
+          assetRoots: Array.isArray(projection.assetRoots) && projection.assetRoots.length > 0
+            ? projection.assetRoots
+            : [overlayDir],
+          candidate,
+          files: Array.isArray(context.meta && context.meta.files) ? context.meta.files : [],
+        };
+        const dryRunResult = await reconstruct.dryRunCandidate({
+          materialized,
+          userDataDir: state.userDataDir,
+          projectId,
+          runId,
+          revision: input.attempt,
+          // round 只用于证据/日志区分轮次（dry-run 自身不认识它，会忽略）。
+          round: input.round,
+          signal: session.signal,
+          ...(state.planFile ? { planFile: state.planFile } : {}),
+          onStage: (stage, detail) => emitProgress(state, session, stage, input.round),
+        });
+        // 回灌前归一 code（服务端只认契约 errorCode 正则）。
+        return normalizeCodeLoopResult(dryRunResult);
+      };
+
+      const verifyFor = async (input) => {
+        const dry = isPlainObject(input && input.dryRun) ? input.dryRun : {};
+        const artifacts = isPlainObject(dry.artifacts) ? dry.artifacts : {};
+        const projectDir = typeof artifacts.outputDir === 'string' && artifacts.outputDir
+          ? artifacts.outputDir
+          : path.join(input.attemptDir, 'candidate');
+        const evidenceDir = typeof input.evidenceDir === 'string' && input.evidenceDir
+          ? input.evidenceDir
+          : path.join(input.attemptDir, 'verification', 'runtime');
+        const verifyResult = await reconstruct.verifyRuntimeCandidate({
+          projectDir,
+          privateRoot: input.attemptDir,
+          evidenceDir,
+          shotsDir: path.join(evidenceDir, 'shots'),
+          signal: session.signal,
+          candidate: {
+            id: context.meta.candidate.id,
+            version: context.meta.candidate.version,
+            integrity: context.meta.candidate.integrity,
+          },
+        });
+        // 验证证据里的 code 同样先归一：终态语义（PASS/FAIL/BLOCKED/NOT_RUN）不变，
+        // 只是保证任何回灌码都能被服务端契约接受。
+        return normalizeCodeLoopResult(verifyResult);
+      };
+
+      // 服务端看不到候选里的静态资源，只能靠 `candidateFiles` 知道有哪些图：
+      // 默认清单只送源码后缀，所以这里换成「目标页 → 组件 → assets → 其余」的有序清单。
+      const listFilesFor = (input) => {
+        const attemptDir = isPlainObject(input) && typeof input.attemptDir === 'string'
+          ? input.attemptDir
+          : context.attemptDir;
+        if (typeof attemptDir !== 'string') {
+          return { ok: false, code: CODES.CODE_LOOP_FAILED, message: '缺少候选目录' };
+        }
+        const rootRelative = isPlainObject(input) && typeof input.rootRelative === 'string'
+          ? input.rootRelative
+          : 'candidate';
+        const built = buildCodeLoopCandidateFiles({
+          root: path.resolve(attemptDir, rootRelative),
+          pageIds: pages.value,
+        });
+        return built.ok ? { ok: true, files: built.files } : built;
+      };
+
+      const result = await codeLoop.runCodeLoop({
+        // 仅测试/诊断注入：dry-run 之外的落盘/投影/回滚替身只能这样进来，
+        // 显式键在后面覆盖，生产路径（main.cjs）不会传这个字段。
+        ...(isPlainObject(options.codeLoopDeps) ? options.codeLoopDeps : {}),
+        // 测试替换了 listFiles 就尊重它；否则用上面这份「带静态资源」的清单。
+        ...(isPlainObject(options.codeLoopDeps) && typeof options.codeLoopDeps.listFiles === 'function'
+          ? {}
+          : { listFiles: listFilesFor }),
+        ...(context.attemptDir ? { attemptDir: context.attemptDir, attempt: context.attempt } : {}),
+        ...(start ? { start } : {}),
+        candidate,
+        targetPages: pages.value,
+        images: image ? [image] : [],
+        instructions: typeof payload.instructions === 'string' ? payload.instructions.slice(0, 500) : '',
+        maxRounds: rounds.rounds,
+        wallClockMs: wallClock.wallClockMs,
+        signal: session.signal,
+        transport,
+        dryRun: dryRunFor,
+        verify: verifyFor,
+        compare: (input) => codeLoop.defaultCompare(input),
+        onEvent: (roundEvent) => {
+          const stage = roundEvent && CODE_LOOP_PROGRESS_STAGE[roundEvent.stage];
+          if (stage) emitProgress(state, session, stage, roundEvent.round);
+        },
+      });
+
+      const status = RUNTIME_STATUSES.includes(result && result.status) ? result.status : 'NOT_RUN';
+      const resultAttempt = Number.isInteger(result && result.attempt) ? result.attempt : context.attempt;
+      const resultAttemptDir = typeof (result && result.attemptDir) === 'string' && result.attemptDir !== ''
+        ? result.attemptDir
+        : context.attemptDir;
+      const attemptRelativePath = resultAttemptDir ? attemptRelative(state, resultAttemptDir) : null;
+      const evidenceRelative = attemptRelativePath && result && result.evidence && typeof result.evidence.relative === 'string'
+        ? attemptRelativePath + '/' + result.evidence.relative
+        : null;
+      // 起点物化本身失败时，如实回传 base-candidate 的结构化码（而不是笼统的 CODE_LOOP_*）。
+      const startFailed = status === 'NOT_RUN' && startFailure !== null;
+      // runId 只来自主进程：base 模式用本次生成（已在入口按 RUN_ID_PATTERN 校验）的值，
+      // attempt 模式用 workspace 解析出来的值。渲染进程给不了任意串。
+      const resultRunId = typeof runId === 'string' && RUN_ID_PATTERN.test(runId) ? runId : null;
+      return ok({
+        // `ok` 只代表「真实 PASS」：非 PASS 一律 false，避免 UI 把 BLOCKED/FAIL 当成功。
+        ok: status === RUNTIME_PASS,
+        status,
+        mode,
+        // UI 回填过程卡要用：本次真正跑的 attempt 号（Base 模式下由主进程新分配）。
+        attempt: resultAttempt,
+        // UI 要「重跑同一 attempt」必须知道 runId（Base 模式下是主进程新生成的 frun-base-*）。
+        runId: resultRunId,
+        code: startFailed
+          ? startFailure.code
+          : (bounded(result && result.code, 60) || CODES.CODE_LOOP_FAILED),
+        summary: startFailed ? bounded(startFailure.message, MAX_MESSAGE_CHARS) : bounded(result && result.summary, MAX_MESSAGE_CHARS),
+        rounds: Number.isInteger(result && result.rounds) ? result.rounds : 0,
+        turns: Number.isInteger(result && result.turns) ? result.turns : 0,
+        runtimeStatus: status,
+        // PASS 只来自真实 verifyRuntime；其它状态一律如实回传，不提供"部分通过"字段。
+        message: status === RUNTIME_PASS
+          ? '微信真实运行验证 PASS，可观察项对照通过'
+          : '未取得微信真实运行 PASS（' + status + '），不构成验收通过',
+        issues: (Array.isArray(result && result.issues) ? result.issues : []).slice(0, MAX_ISSUES).map((issue) => ({
+          code: bounded(issue && issue.code, 60) || CODES.CODE_LOOP_FAILED,
+          path: issue && typeof issue.path === 'string' ? bounded(issue.path, 160) : null,
+          message: issue && typeof issue.message === 'string' ? bounded(issue.message, MAX_MESSAGE_CHARS) : null,
+        })),
+        rollback: result && result.rollback
+          ? {
+            ok: result.rollback.ok === true,
+            round: Number.isInteger(result.rollback.round) ? result.rollback.round : null,
+            snapshotId: bounded(result.rollback.snapshotId, 60) || null,
+          }
+          : null,
+        evidenceRelative,
+      });
+    } catch (error) {
+      return fail(CODES.CODE_LOOP_FAILED, '编辑—验证循环异常：' + boundedDetail(error));
+    } finally {
+      releaseSlot(state, session);
+    }
+  }
+
+  return { [CODE_LOOP_CHANNEL]: runCodeLoopChannel };
 }
 
 function registerFrontendReconstructIpc(ipcMain, options) {
@@ -1659,6 +2291,8 @@ function registerFrontendReconstructIpc(ipcMain, options) {
       return handler(event, payload);
     });
   });
+  // T3：编辑—验证循环通道已合并进 handlers（同上同一道 sender/体积闸），
+  // 未开启 code-loop 运行时它根本不在表里，所以这里不需要第二段注册。
   return created;
 }
 
@@ -1681,4 +2315,12 @@ module.exports = {
   TARGET_PAGES,
   ALLOWED_KEYS,
   STAGE_LABELS,
+  // T3：编辑—验证循环（默认不注册，需主进程 enableCodeLoop 或注入 codeLoopTransport）
+  CODE_LOOP_CHANNEL,
+  createCodeLoopHandlers,
+  // 回灌前把证据里的 code 归一成契约 errorCode（服务端只认大写码）
+  normalizeCodeLoopIssues,
+  normalizeCodeLoopResult,
+  // T7：送服务端的候选清单（含 assets 静态资源，固定优先级）
+  buildCodeLoopCandidateFiles,
 };

@@ -2,7 +2,7 @@
  * 由 `scripts/frontend-contract.cjs` 从 `contracts/frontend-reconstruct.v1.json` 生成，**不要手改**。
  * 使用者：server/src/agent/frontend-reconstruct（NestJS 契约与校验）
  * 契约版本：frontend-reconstruct.v1 / draft：frontend-pack-draft.v1
- * 契约摘要：sha256:33b503d8eb1b27e388950520ab6cc5918aef786dd65c073da2c60b1a8e989eed
+ * 契约摘要：sha256:6ee7aa8c8fa5575d53864d3341fcd9ce02d712e63a582c719019983f1b7809df
  * 重新生成：node scripts/frontend-contract.cjs --write
  */
 

@@ -4,7 +4,11 @@
     "server（TS 校验器）、desktop（CJS 执行侧校验器）、scripts（Composer/能力快照）都从这里生成常量，",
     "任何一侧都不得再自己维护同义常量。改这里之后必须跑 `node scripts/frontend-contract.cjs --write`",
     "重新生成，并用 `node scripts/frontend-contract.cjs --check` 确认没有漂移。",
-    "版本升级规则：不兼容变更必须升 contractVersion / draftSchemaVersion，不得静默改语义。"
+    "版本升级规则：不兼容变更必须升 contractVersion / draftSchemaVersion，不得静默改语义。",
+    "定位（2026-12-07）：本契约不是「DSL 契约」，而是「FrontendPack 数据契约 + 共享 patterns/keys + 草稿 DSL 语法」的混合体。",
+    "目标态：草稿 DSL 语法段（draft* / layout* / theme 档位 / repairIssueCodes / draftErrorCodes / policies.requiredActionsByPage / inferredForbiddenTokens）随 DSL 链路退役移除；",
+    "数据契约与共享 patterns/keys（contractVersion / factsVersion / pageFactsVersion / patterns / enums.targetPages / enums.themeTokenKeys / enums.sizeKeys / keys.packPageJson / limits 的事实体量项 / forbiddenTextPatterns）永久保留。",
+    "删除分批与依据见 docs/frontend-dsl-retirement.md（§4.3.1 四档：T1 现在可删 31 段 / T2 随桌面草稿分支 44 段 / T3 需先切边 2 段 / T4 必留 9 段）。"
   ],
   "contractVersion": "frontend-reconstruct.v1",
   "draftSchemaVersion": "frontend-pack-draft.v1",

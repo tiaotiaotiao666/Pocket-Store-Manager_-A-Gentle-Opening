@@ -25,6 +25,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const { treeSha256 } = require('../../scripts/composer/digest.cjs');
+// 单一事实源：快照里"哪些顶层键不是 FrontendFacts"由生成器导出，本模块不再自维护剥离表。
+const { FRONTEND_SNAPSHOT_NON_FACTS_KEYS } = require('../../scripts/frontend-capabilities.cjs');
 const { validateFacts, DRAFT_ERROR_CODES } = require('./schema.cjs');
 const { renderFrontendPack } = require('./render.cjs');
 const {
@@ -186,10 +188,15 @@ function loadPackagedFacts(options) {
   const embeddedPages = rawFacts.pageFacts !== undefined
     ? rawFacts.pageFacts
     : (rawFacts.pages !== undefined ? rawFacts.pages : undefined);
-  // P1 快照在 FrontendFacts 之外还携带页面事实/关键动作等字段：剥离后再做严格事实校验；
-  // 这里只白名单剥离已知快照字段，其余未知键仍会被 validateFacts 拒绝。
+  // P1 快照在 FrontendFacts 之外还携带只读参考分区（页面级事实、组件库、对接事实、资源等）：
+  // 剥离后再做严格事实校验。这份清单**不在本文件里手写** —— 它来自生成器的单一常量
+  // `FRONTEND_SNAPSHOT_NON_FACTS_KEYS`（`scripts/frontend-capabilities.cjs` 已随打包分发），
+  // 快照加分区只改生成器一处，就不会再出现"快照先落、DSL 链路因未知键 fail closed"的连锁故障。
+  // `pages` 是历史页面事实别名，保留继续剥离。
   const factsRaw = { ...rawFacts };
-  for (const extra of ['pages', 'pageFacts', 'keyActions', 'requiredActions', 'pageBlueprints']) delete factsRaw[extra];
+  for (const extra of [...FRONTEND_SNAPSHOT_NON_FACTS_KEYS, 'pages']) {
+    delete factsRaw[extra];
+  }
 
   const factsCheck = validateFacts(factsRaw);
   if (!factsCheck.ok) {

@@ -766,3 +766,20 @@ adopted→idle 只能 undo、重试与错误码表一致性。
 6. 不在日志/响应/快照/fixture 写入 API Key、base64 图片正文、完整 prompt 或原始模型响应。
 7. 不因测试环境限制放宽断言、删测试或改测试语义；不把 C1/C2 组合不变量降级为“结构合法即通过”。
 8. 不允许 `inferredInteractions` 携带动作名、能力前缀或路由路径，借自由文本绕过事实校验。
+
+## 15. 与 `frontend-code-edit.v1`（实验模式）的关系
+
+本文的约束**只覆盖 `frontend-reconstruct.v1`（受控 JSON DSL 链路）**，那条链路仍然是骨架生成与降级路径。
+另有一条**独立**的实验链路 `frontend-code-edit.v1`：模型直接产出有界的 WXML/WXSS/JS/JSON 代码补丁，
+由桌面主进程在候选目录内沙箱应用。它与本文第 14 节第 2 条并不矛盾，因为边界换了一处守：
+
+| 维度 | 本文（DSL） | `frontend-code-edit.v1`（代码） |
+|---|---|---|
+| 模型产出 | 只能是有界 JSON DSL | 有界代码补丁（单轮 ≤8 op / 单文件 ≤16KB / 整轮 ≤48KB） |
+| 谁写盘 | 机器确定性渲染 | 桌面主进程沙箱（全或无 + 写前快照 + 字节级回滚） |
+| 契约事实源 | `contracts/frontend-reconstruct.v1.json` | `contracts/frontend-code-edit.v1.json` |
+| 服务端角色 | 出 DSL 草稿，不碰磁盘 | 出补丁提案，不碰磁盘 |
+| 共同红线 | 不写 `templates/**`、不改 `miniprogram/`、不伪造微信证据、不落密钥/base64 | 同左，另加路径白名单、内容扫描、域名白名单 fail-closed |
+
+说明见 [`frontend-code-edit.md`](frontend-code-edit.md)。两条链路**互不影响**：各自的 `--check` 独立，
+既有 DSL 测试保持全绿，任何一侧改契约都不得让另一侧漂移。

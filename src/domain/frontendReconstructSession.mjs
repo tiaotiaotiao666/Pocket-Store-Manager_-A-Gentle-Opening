@@ -218,6 +218,8 @@ export function pickFrontendReconstructSession(state) {
     adoption: pickAdoption(source.adoption),
     history: pickHistory(source.history),
     discardedAt: text(source.discardedAt, 40) || null,
+    // T4：只追加一个白名单摘要字段；缺省时是「实验模式关闭 + 尚未运行」。
+    codeEdit: pickCodeEditSession(source.codeEdit),
   };
 }
 
@@ -311,7 +313,7 @@ function statusForAnalysis(analysis) {
  */
 export function restoreFrontendReconstructSession(saved, options = {}) {
   const base = createInitialFrontendReconstructState();
-  if (!isPlainObject(saved)) return base;
+  if (!isPlainObject(saved)) return { ...base, codeEdit: restoreCodeEdit(null) };
   if (saved.schemaVersion !== FRONTEND_RECONSTRUCT_SESSION_VERSION) {
     return createInitialFrontendReconstructState({
       notice: '这个项目的参考图重构记录来自不兼容的旧版本，未自动加载；原文件仍保留。',
@@ -411,7 +413,7 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
     notices.push('已恢复上次识别结果；本次打开项目没有重新调用模型。');
   }
 
-  return createInitialFrontendReconstructState({
+  const restored = createInitialFrontendReconstructState({
     schemaVersion: FRONTEND_RECONSTRUCT_SESSION_VERSION,
     status,
     runId: text(saved.runId, 80) || null,
@@ -441,4 +443,490 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
     notice: notices.join(' '),
     cancelRequested: false,
   });
+
+  // T4：实验模式只回读摘要，状态一律回到 NOT_RUN —— 重开项目绝不自动重跑，
+  // 也不把上次的 PASS 当成这一次的证据。
+  return { ...restored, codeEdit: restoreCodeEdit(saved.codeEdit) };
+}
+
+/* ------------------------------------------------------------------------- *
+ * T4：「AI 直接改代码（实验）」 —— 白名单摘要 + 过程卡视图（纯函数）
+ *
+ * 边界（与整份模块一致）：
+ * - 不拼 IPC 通道名、不读 window、不碰源码正文/图片正文/完整 prompt；
+ * - 「轮次 n/N」的 N 默认值与 contracts/frontend-code-edit.v1.json 的
+ *   limits.roundsDefault / roundsLimit 同值（新增测试用契约文件反向锁死，漂移即红）；
+ *   真正的权威仍是主进程 code-loop（越界会被 CODE_LOOP_CONFIG_INVALID 拒掉）；
+ * - 没有真实事件就只能是 NOT_RUN：跑过界面、有候选、有截图都不构成 PASS。
+ * ------------------------------------------------------------------------- */
+
+/**
+ * T8：DSL 链路总开关（产品决定：DSL 暂时整个从工作流下线）。
+ *
+ * `false` → 只留一条主流程：上传参考图 →「用 AI 重构前端（实验）」→ 过程卡 → 采用/撤销；
+ * 「识别并生成候选方案」「构建候选工程」「验证候选工程（微信）」由候选面板按这个常量隐藏，
+ * **既有组件逻辑一行不删** —— 想回退只改这一行为 `true`。
+ * `true` → 恢复既有 DSL 三按钮与全部文案，行为与 t27 之前完全一致。
+ */
+export const FRONTEND_DSL_ENABLED = false;
+
+/** 实验模式：默认关闭（关闭时既有 DSL 链路行为与文案完全不变）。 */
+export const FRONTEND_CODE_EDIT_MODES = Object.freeze({ DSL: 'dsl', CODE: 'code' });
+
+/** code-loop 的起点模式（与主进程 t26 的 payload 口径同值，不自造字段）。 */
+export const FRONTEND_CODE_EDIT_START_MODES = Object.freeze({ BASE: 'base', ATTEMPT: 'attempt' });
+
+/**
+ * runId 的形态由契约 `patterns.runId` 定（唯一事实源，主进程也用它校验）。
+ *
+ * 这里只是**显示前的兜底校验**，不是第二份权威：新增测试会反向比对
+ * `contracts/frontend-reconstruct.v1.json` 里的正则字符串，漂移即红。
+ */
+export const FRONTEND_RUN_ID_PATTERN = /^frun-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$/;
+
+/** 过程卡四态 + 三个本地态（RUNNING/CANCELLED/UNAVAILABLE 不落盘）。 */
+export const FRONTEND_CODE_EDIT_STATUS = Object.freeze({
+  NOT_RUN: 'NOT_RUN',
+  RUNNING: 'RUNNING',
+  PASS: 'PASS',
+  FAIL: 'FAIL',
+  BLOCKED: 'BLOCKED',
+  CANCELLED: 'CANCELLED',
+  UNAVAILABLE: 'UNAVAILABLE',
+});
+
+/** 落盘只认这四态（RUNNING/CANCELLED/UNAVAILABLE 一律折成 NOT_RUN）。 */
+const CODE_EDIT_PERSIST_STATUSES = new Set(['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']);
+
+/** 轮次默认值与上限（与契约同值，由新增测试反向校验；不是新的权威来源）。 */
+export const FRONTEND_CODE_EDIT_ROUNDS = Object.freeze({ default: 3, limit: 5 });
+
+/**
+ * 主进程 code-loop 的进度阶段 → 渲染进程受控标签。
+ *
+ * 只认这 8 个标签，其它 stage 一律折叠成「辅助步骤」——主进程再怎么变，
+ * 界面也不会把未知字符串直接怼到屏幕上。
+ */
+export const FRONTEND_CODE_EDIT_STAGE_LABELS = Object.freeze({
+  materialize: '准备候选文件',
+  plan: '生成补丁',
+  edit: '应用补丁到候选',
+  write: '落盘候选',
+  compose: '静态校验',
+  'mini-check': '小程序静态校验',
+  consistency: '产物一致性检查',
+  wechat: '微信真实验证',
+  observable: '可观察项对照',
+  done: '结束本轮',
+});
+
+const CODE_EDIT_STATUS_LABELS = Object.freeze({
+  NOT_RUN: '尚未运行',
+  RUNNING: '正在跑编辑—验证循环',
+  PASS: '微信真实验证 PASS',
+  FAIL: '本轮未通过',
+  BLOCKED: '微信验证 BLOCKED（不计通过）',
+  CANCELLED: '已取消',
+  UNAVAILABLE: '暂不可用（主进程未开启通道）',
+});
+
+const CODE_EDIT_STATUS_TONES = Object.freeze({
+  NOT_RUN: 'idle',
+  RUNNING: 'running',
+  PASS: 'ok',
+  FAIL: 'fail',
+  BLOCKED: 'warn',
+  CANCELLED: 'idle',
+  UNAVAILABLE: 'warn',
+});
+
+const CODE_EDIT_CODE_PATTERN = /^[A-Z][A-Z0-9_]{2,59}$/;
+const CODE_EDIT_STEP_STATES = new Set(['running', 'done', 'fail']);
+const CODE_EDIT_MAX_STEPS = 8;
+const CODE_EDIT_MAX_ISSUES = 8;
+
+/**
+ * 端点级错误码 → 人话（按主 agent 确认的口径，不自造成功语义）。
+ *
+ * 422/CODE_EDIT_* 一律是「本轮无可用补丁」，绝不描述成「完成但没改动」。
+ */
+export function describeCodeEditFailure(code) {
+  const raw = typeof code === 'string' ? code.trim() : '';
+  if (!raw) return '本轮没有拿到可用的补丁，未做任何修改。';
+  // 主进程的码带 `FRONTEND_` 前缀（如 FRONTEND_PAYLOAD_INVALID），服务端/循环的码不带。
+  // 之前只按「不带前缀」的字面量匹配，于是主进程侧的码全部落到兜底句，用户只看到
+  // 「本轮未通过」而看不到真正原因（2026-12-07 真实踩到：点按钮 9ms 失败，界面说不出为什么）。
+  // 这里统一剥掉前缀再匹配，两条路径的人话语义保持同一份。
+  const value = raw.startsWith('FRONTEND_') ? raw.slice('FRONTEND_'.length) : raw;
+  if (value === 'CHANNEL_UNAVAILABLE' || value === 'CODE_LOOP_UNAVAILABLE') {
+    return '实验通道暂不可用（主进程未开启），本次没有运行。';
+  }
+  if (value === 'IDENTITY_MISSING') return '项目还没就绪：请先打开（或新建）一个项目，再点「用 AI 重构前端（实验）」。';
+  if (value === 'TARGET_PAGES_MISSING') return '请先勾选要改的目标页。';
+  // T8：Base 起跑（免 attempt）后新增的起点物化失败码，同样给人话而不是笼统失败。
+  if (value === 'BASE_SOURCE_MISSING') return 'Base 骨架真源找不到，本次没有起跑（检查安装完整性后可重试）。';
+  // 主进程侧的入参与身份码：这些码以前全部落到兜底句，用户只能看到「本轮未通过」。
+  if (value === 'PROJECT_ID_INVALID') return '项目标识格式不对，本次没有起跑（重新打开项目后再试）。';
+  if (value === 'RUN_ID_INVALID') return '这次运行的 runId 格式不对，本次没有起跑（重新构建候选后再试）。';
+  if (value === 'WORKSPACE_NOT_OWNED') return '这个候选目录不属于当前项目，本次没有起跑（拒绝越权写入）。';
+  if (value === 'ATTEMPT_MISSING') return '找不到这个候选轮次，本次没有起跑（重新构建候选后再试）。';
+  if (value === 'TARGET_PAGES_INVALID') return '目标页只支持「首页」和「菜单页」，本次没有起跑。';
+  if (value === 'IMAGE_INVALID') return '参考图数据无法解析，本次没有起跑（换一张 PNG/JPG 再试）。';
+  if (value === 'IMAGE_TYPE') return '参考图只支持 PNG / JPG / WebP，本次没有起跑。';
+  if (value === 'IMAGE_TOO_LARGE') return '参考图太大了，本次没有起跑（压小后再试）。';
+  if (value === 'UTTERANCE_TOO_LONG') return '补充要求太长了，本次没有起跑（精简后再试）。';
+  if (value === 'BUSY') return '这个项目已经有一次运行在跑，本次没有起跑（等它结束或取消后重试）。';
+  if (value === 'BASE_SOURCE_INVALID') return 'Base 骨架真源不可用（缺 app.json 或目录异常），本次没有起跑。';
+  if (value === 'BASE_COPY_FAILED' || value === 'BASE_METADATA_FAILED') {
+    return 'Base 骨架没能复制成候选；已清理干净，可以直接重试。';
+  }
+  if (value === 'WORKSPACE_INVALID') return '项目私有工作区不可用，本次没有起跑。';
+  if (value === 'PAYLOAD_INVALID') return '这次请求没通过主进程的入参校验，没有发出任何修改。';
+  if (value === 'ATTEMPT_INVALID') return '这个候选轮次号不可用：留空可以按 Base 骨架重新起跑。';
+  if (value === 'CODE_TURN_MODEL_TRUNCATED' || value === 'CODE_LOOP_TURN_TRUNCATED') {
+    return '模型输出被截断，本轮补丁整轮作废（不做部分应用）。';
+  }
+  if (value === 'CODE_TURN_TIME_LIMIT' || value === 'CODE_LOOP_WALL_CLOCK_EXCEEDED') {
+    return '本轮代码补丁生成超时，整轮作废。';
+  }
+  if (value === 'CODE_TURN_MODEL_UNAVAILABLE') return '模型暂时不可用，本轮没有产出任何补丁。';
+  if (value === 'CODE_TURN_REQUEST_INVALID' || value === 'CODE_TURN_CONTRACT_MISMATCH'
+    || value === 'CODE_LOOP_REQUEST_REJECTED' || value === 'CODE_LOOP_INPUT_INVALID') {
+    return '这次请求没有通过主进程/服务端的入参校验，没有发出修改。';
+  }
+  if (value === 'CODE_TURN_ABORTED' || value === 'CODE_LOOP_CANCELLED') return '已取消，最近的修改已回滚。';
+  if (value === 'CODE_LOOP_RUNTIME_BLOCKED') return '微信验证不可用（BLOCKED），不构成通过。';
+  if (value === 'CODE_LOOP_ROUNDS_EXHAUSTED') return '轮次用尽仍未拿到微信真实 PASS。';
+  if (value === 'CODE_LOOP_APPLY_REJECTED') return '补丁被沙箱拒绝，本轮没有写盘。';
+  // 同一个 attempt 再跑一轮时，投影目录（overlay-<round>）已存在会必然 EEXIST：
+  // 这是 fail-closed 设计而不是偶发 bug —— 必须说清楚「要重建候选」，别让用户反复重试。
+  if (value === 'CODE_LOOP_PROJECTION_FAILED') {
+    return '本次候选已经跑过一轮（投影目录已存在），请重新构建候选后再试；本轮没有写盘。';
+  }
+  // 回滚失败不能当普通失败静默处理：可能已有部分写入，必须让用户重建候选。
+  if (value === 'CODE_LOOP_ROLLBACK_FAILED') {
+    return '回滚没有完全成功：可能已有部分写入，请重新构建候选后再采用（当前候选文件不可信）。';
+  }
+  if (value === 'CODE_LOOP_CONFIG_INVALID') return '轮次或时间上限不合法，本次没有运行。';
+  if (/^CODE_EDIT_/.test(value)) return '本轮无可用补丁（模型提案未通过 code-edit 校验）。';
+  if (/^CODE_LOOP_/.test(value)) return '编辑—验证循环未通过，本轮不构成验收。';
+  // 兜底句绝不吞掉码：未分类失败必须把码显示出来，否则用户和排查的人都只能看到
+  // 「本轮未通过」—— 2026-12-07 就是这样白丢了一次真实验证机会。
+  if (/^[A-Z][A-Z0-9_]{2,63}$/.test(raw)) {
+    return `本轮未通过（未分类失败码 ${raw}），未产生确认的修改。`;
+  }
+  return '本轮未通过，未产生确认的修改。';
+}
+
+function codeEditStageLabel(stage) {
+  return typeof stage === 'string' && FRONTEND_CODE_EDIT_STAGE_LABELS[stage]
+    ? FRONTEND_CODE_EDIT_STAGE_LABELS[stage]
+    : '辅助步骤';
+}
+
+/** 只保留白名单阶段、最多 8 步；未知 stage 折叠成辅助步骤，不带任何参数/正文。 */
+function normalizeCodeEditSteps(steps) {
+  const list = Array.isArray(steps) ? steps : [];
+  const normalized = [];
+  for (const step of list) {
+    if (!isPlainObject(step)) continue;
+    const stage = typeof step.stage === 'string' && FRONTEND_CODE_EDIT_STAGE_LABELS[step.stage]
+      ? step.stage
+      : null;
+    if (!stage) continue;
+    normalized.push({
+      stage,
+      label: codeEditStageLabel(stage),
+      state: CODE_EDIT_STEP_STATES.has(step.state) ? step.state : 'running',
+      round: Number.isInteger(step.round) && step.round > 0 ? step.round : null,
+    });
+  }
+  return normalized.slice(-CODE_EDIT_MAX_STEPS);
+}
+
+function codeEditStatusOfResult(result) {
+  if (!isPlainObject(result)) return FRONTEND_CODE_EDIT_STATUS.NOT_RUN;
+  const code = typeof result.code === 'string' ? result.code : '';
+  if (code === 'CODE_LOOP_CANCELLED' || code === 'CODE_TURN_ABORTED') {
+    return FRONTEND_CODE_EDIT_STATUS.CANCELLED;
+  }
+  const status = typeof result.status === 'string' ? result.status.toUpperCase() : '';
+  if (status === 'PASS') {
+    // PASS 只可能来自主进程真实 verifyRuntime；本地再确认一遍 ok/status 成对。
+    return result.ok === true ? FRONTEND_CODE_EDIT_STATUS.PASS : FRONTEND_CODE_EDIT_STATUS.FAIL;
+  }
+  if (status === 'BLOCKED') return FRONTEND_CODE_EDIT_STATUS.BLOCKED;
+  if (status === 'NOT_RUN') return FRONTEND_CODE_EDIT_STATUS.NOT_RUN;
+  if (status === 'FAIL') return FRONTEND_CODE_EDIT_STATUS.FAIL;
+  return result.ok === true ? FRONTEND_CODE_EDIT_STATUS.NOT_RUN : FRONTEND_CODE_EDIT_STATUS.FAIL;
+}
+
+function codeEditElapsedLabel(elapsedMs) {
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) return null;
+  const seconds = elapsedMs / 1000;
+  if (seconds < 1) return `${Math.max(1, Math.round(elapsedMs))}ms`;
+  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  const minutes = Math.floor(seconds / 60);
+  return `${minutes}m${Math.round(seconds % 60)}s`;
+}
+
+/**
+ * 过程卡视图（纯函数）。
+ *
+ * input：{ mode, phase, result, progress, steps, maxRounds, startedAt, endedAt, now }
+ * - phase 是面板本地阶段（idle/running/done/unavailable）；result 是 IPC 真实返回；
+ * - 没有任何真实数据时 status 一定是 NOT_RUN，绝不因为「面板打开过」而给 PASS。
+ */
+export function buildCodeEditProcessView(input = {}) {
+  const source = isPlainObject(input) ? input : {};
+  const mode = source.mode === true;
+  const phase = source.phase === 'running' || source.phase === 'done' || source.phase === 'unavailable'
+    ? source.phase
+    : 'idle';
+  const result = isPlainObject(source.result) ? source.result : null;
+  const steps = normalizeCodeEditSteps(source.steps);
+
+  let status = FRONTEND_CODE_EDIT_STATUS.NOT_RUN;
+  if (phase === 'unavailable') status = FRONTEND_CODE_EDIT_STATUS.UNAVAILABLE;
+  else if (phase === 'running') status = FRONTEND_CODE_EDIT_STATUS.RUNNING;
+  else if (result) status = codeEditStatusOfResult(result);
+
+  const code = result && typeof result.code === 'string' && CODE_EDIT_CODE_PATTERN.test(result.code)
+    ? result.code
+    : null;
+
+  const maxRounds = Number.isInteger(source.maxRounds) && source.maxRounds > 0
+    ? source.maxRounds
+    : FRONTEND_CODE_EDIT_ROUNDS.default;
+  const progress = isPlainObject(source.progress) ? source.progress : null;
+  const roundFromProgress = progress && Number.isInteger(progress.round) && progress.round > 0
+    ? progress.round
+    : null;
+  const roundFromResult = result && Number.isInteger(result.rounds) && result.rounds > 0
+    ? Math.min(result.rounds, maxRounds)
+    : null;
+  const current = roundFromProgress !== null
+    ? Math.min(roundFromProgress, maxRounds)
+    : (roundFromResult !== null ? roundFromResult : (status === FRONTEND_CODE_EDIT_STATUS.RUNNING ? 1 : 0));
+
+  const startedAt = Number.isFinite(source.startedAt) ? source.startedAt : null;
+  const endedAt = Number.isFinite(source.endedAt) ? source.endedAt : null;
+  const now = Number.isFinite(source.now) ? source.now : null;
+  let elapsedMs = null;
+  if (startedAt !== null) {
+    const end = endedAt !== null ? endedAt : now;
+    if (end !== null) elapsedMs = Math.max(0, end - startedAt);
+  }
+
+  const issues = (Array.isArray(result && result.issues) ? result.issues : [])
+    .slice(0, CODE_EDIT_MAX_ISSUES)
+    .map((issue) => {
+      const issueCode = issue && typeof issue.code === 'string' && CODE_EDIT_CODE_PATTERN.test(issue.code)
+        ? issue.code
+        : null;
+      return { code: issueCode, label: describeCodeEditFailure(issueCode) };
+    });
+
+  // T8：起点与本次真正跑的 attempt 号。
+  // - 主进程返回体里的 `attempt`（Base 模式下由它新分配）优先，用来回填过程卡；
+  // - 没有返回体时才退回宿主注入的 attempt（有候选时沿用既有 attempt 号）。
+  const attemptFromResult = result && Number.isInteger(result.attempt) && result.attempt >= 1
+    ? result.attempt
+    : null;
+  const attemptFromHost = Number.isInteger(source.attempt) && source.attempt >= 1 ? source.attempt : null;
+  const attempt = attemptFromResult !== null ? attemptFromResult : attemptFromHost;
+  // t34：返回体新增 runId（只有能过契约 patterns.runId 才回传，否则是 null）。
+  // 一律**照抄**返回体里的值，不从 attempt 目录名或前缀正则里抠。
+  const runIdFromResult = result && typeof result.runId === 'string'
+    && FRONTEND_RUN_ID_PATTERN.test(result.runId)
+    ? result.runId
+    : null;
+  const runIdFromHost = typeof source.runId === 'string' && FRONTEND_RUN_ID_PATTERN.test(source.runId.trim())
+    ? source.runId.trim()
+    : null;
+  const runId = runIdFromResult !== null ? runIdFromResult : runIdFromHost;
+  const runIdLabel = runId !== null ? runId : '未分配';
+  const attemptLabel = attempt !== null ? `attempt-${attempt}` : '未分配';
+  const startMode = source.startMode === FRONTEND_CODE_EDIT_START_MODES.ATTEMPT
+    ? FRONTEND_CODE_EDIT_START_MODES.ATTEMPT
+    : (source.startMode === FRONTEND_CODE_EDIT_START_MODES.BASE
+      ? FRONTEND_CODE_EDIT_START_MODES.BASE
+      : (attemptFromHost !== null ? FRONTEND_CODE_EDIT_START_MODES.ATTEMPT : FRONTEND_CODE_EDIT_START_MODES.BASE));
+  let startLabel = '起点：还没起跑';
+  if (attempt !== null) {
+    startLabel = startMode === FRONTEND_CODE_EDIT_START_MODES.BASE
+      ? `起点：Base 骨架（本次分配 attempt-${attempt}）`
+      : `起点：已有候选 attempt-${attempt}`;
+  }
+
+  const passed = status === FRONTEND_CODE_EDIT_STATUS.PASS;
+  const adoptBlockedReason = !mode
+    ? null
+    : (passed ? null : (code ? describeCodeEditFailure(code) : CODE_EDIT_STATUS_LABELS[status]));
+
+  const summary = result && typeof result.summary === 'string' ? text(safeString(result.summary), 240) : '';
+  const fallbackHeadline = passed
+    ? CODE_EDIT_STATUS_LABELS.PASS
+    : (code ? describeCodeEditFailure(code) : CODE_EDIT_STATUS_LABELS[status]);
+  const headline = status === FRONTEND_CODE_EDIT_STATUS.RUNNING
+    ? '正在按参考图改候选代码…'
+    : (status === FRONTEND_CODE_EDIT_STATUS.NOT_RUN
+      ? '实验模式还没有跑过：本轮不会产生任何修改。'
+      : (summary || fallbackHeadline));
+
+  return {
+    mode,
+    status,
+    statusLabel: CODE_EDIT_STATUS_LABELS[status],
+    tone: CODE_EDIT_STATUS_TONES[status],
+    headline: safeString(headline) || '',
+    // T8：过程卡要显示「起点 + runId + attempt」：Base 起跑时这两个值由主进程给出。
+    startMode,
+    startLabel,
+    attempt,
+    attemptLabel,
+    runId,
+    runIdLabel,
+    runsOnBase: startMode === FRONTEND_CODE_EDIT_START_MODES.BASE,
+    rounds: {
+      current,
+      total: maxRounds,
+      label: current > 0 ? `第 ${current}/${maxRounds} 轮` : '尚未进入轮次',
+    },
+    turns: result && Number.isInteger(result.turns) && result.turns >= 0 ? result.turns : 0,
+    elapsedMs,
+    elapsedLabel: codeEditElapsedLabel(elapsedMs),
+    steps: steps.map((step) => ({ stage: step.stage, label: step.label, state: step.state })),
+    issues,
+    code,
+    // 主进程只回相对证据路径；这里再挡一次绝对路径/反斜杠。
+    evidenceRelative: result && typeof result.evidenceRelative === 'string'
+      && !/^[A-Za-z]:|^[\\/]/.test(result.evidenceRelative)
+      ? text(result.evidenceRelative, 200)
+      : null,
+    rollbackLabel: result && isPlainObject(result.rollback) && result.rollback.ok === true
+      ? '已回滚到本轮之前的快照'
+      : (result && isPlainObject(result.rollback) && result.rollback.ok === false ? '回滚未完全成功' : null),
+    canAdopt: !mode || passed,
+    adoptBlockedReason,
+    persisted: {
+      mode: mode ? FRONTEND_CODE_EDIT_MODES.CODE : FRONTEND_CODE_EDIT_MODES.DSL,
+      status,
+      rounds: current,
+      maxRounds,
+      turns: result && Number.isInteger(result.turns) ? result.turns : 0,
+      elapsedMs,
+      code,
+      runId,
+      attempt,
+      steps: steps.map((step) => ({ stage: step.stage, state: step.state, round: step.round })),
+      updatedAt: text(source.updatedAt, 40) || null,
+    },
+  };
+}
+
+/**
+ * 主进程 code-loop 的入参（严格白名单：projectId/runId/attempt/mode/targetPages/image/
+ * instructions/maxRounds/wallClockMs，多一个都不发）。
+ *
+ * T8 起两种起点，口径与主进程 t26 完全一致（不自造字段）：
+ * - `mode: 'base'`：不带 attempt，主进程先把 Base 真源物化成一个**新** attempt 再跑；
+ *   runId 也可以不带（由主进程分配 `frun-base-<base36>`）—— 所以「没有候选也能启动」。
+ * - `mode: 'attempt'`：必须带 1–9999 的 attempt，完全走既有归属/路径/attempt.json 校验。
+ * 没显式给 mode 时按 attempt 有无推断，与主进程默认一致。
+ *
+ * 缺 projectId（项目没就绪）时明确失败并给出人话原因——绝不「先发一个猜测的 payload 试试」。
+ */
+export function normalizeCodeEditStartPayload(input = {}) {
+  const source = isPlainObject(input) ? input : {};
+  const projectId = text(source.projectId, 80).trim();
+  const runId = text(source.runId, 80).trim();
+  const attempt = Number.isInteger(source.attempt) && source.attempt >= 1 && source.attempt <= 9999
+    ? source.attempt
+    : null;
+  if (!projectId) return { ok: false, code: 'IDENTITY_MISSING', message: describeCodeEditFailure('IDENTITY_MISSING') };
+  const requestedMode = source.mode === FRONTEND_CODE_EDIT_START_MODES.BASE
+    || source.mode === FRONTEND_CODE_EDIT_START_MODES.ATTEMPT
+    ? source.mode
+    : null;
+  const mode = requestedMode
+    || (attempt !== null ? FRONTEND_CODE_EDIT_START_MODES.ATTEMPT : FRONTEND_CODE_EDIT_START_MODES.BASE);
+  if (mode === FRONTEND_CODE_EDIT_START_MODES.ATTEMPT && attempt === null) {
+    return { ok: false, code: 'IDENTITY_MISSING', message: describeCodeEditFailure('IDENTITY_MISSING') };
+  }
+  // 与主进程同一条硬规则：mode=base 不接受 attempt（号由主进程分配）。
+  if (mode === FRONTEND_CODE_EDIT_START_MODES.BASE && attempt !== null) {
+    return { ok: false, code: 'PAYLOAD_INVALID', message: describeCodeEditFailure('PAYLOAD_INVALID') };
+  }
+  const targetPages = normalizeTargetPages(source.targetPages);
+  if (!targetPages.length) {
+    return { ok: false, code: 'TARGET_PAGES_MISSING', message: describeCodeEditFailure('TARGET_PAGES_MISSING') };
+  }
+  const payload = {
+    projectId,
+    mode,
+    attempt: mode === FRONTEND_CODE_EDIT_START_MODES.ATTEMPT ? attempt : null,
+    targetPages,
+  };
+  // runId 只在有时才带：Base 起跑可以由主进程分配。
+  if (runId) payload.runId = runId;
+  const instructions = normalizeUtterance(source.instructions);
+  if (instructions) payload.instructions = instructions;
+  if (Number.isInteger(source.maxRounds) && source.maxRounds >= 1) {
+    payload.maxRounds = Math.min(source.maxRounds, FRONTEND_CODE_EDIT_ROUNDS.limit);
+  }
+  if (Number.isInteger(source.wallClockMs) && source.wallClockMs > 0) {
+    payload.wallClockMs = source.wallClockMs;
+  }
+  const image = isPlainObject(source.image) ? source.image : null;
+  if (image && typeof image.dataBase64 === 'string' && image.dataBase64
+    && typeof image.mediaType === 'string' && image.mediaType) {
+    payload.image = {
+      mediaType: text(image.mediaType, 40),
+      dataBase64: image.dataBase64,
+      bytes: Number.isInteger(image.bytes) && image.bytes >= 0 ? image.bytes : null,
+    };
+  }
+  return { ok: true, payload };
+}
+
+/** 落盘摘要（字段白名单）：模式/轮次/状态/耗时/runId/attempt/受控步骤，不含任何正文。 */
+export function pickCodeEditSession(codeEdit) {
+  const source = isPlainObject(codeEdit) ? codeEdit : {};
+  const status = CODE_EDIT_PERSIST_STATUSES.has(source.status)
+    ? source.status
+    : FRONTEND_CODE_EDIT_STATUS.NOT_RUN;
+  const steps = normalizeCodeEditSteps(source.steps).map((step) => ({
+    stage: step.stage,
+    state: step.state,
+    round: step.round,
+  }));
+  return {
+    mode: source.mode === FRONTEND_CODE_EDIT_MODES.CODE ? FRONTEND_CODE_EDIT_MODES.CODE : FRONTEND_CODE_EDIT_MODES.DSL,
+    status,
+    rounds: Number.isInteger(source.rounds) && source.rounds >= 0 ? Math.min(source.rounds, FRONTEND_CODE_EDIT_ROUNDS.limit) : 0,
+    maxRounds: Number.isInteger(source.maxRounds) && source.maxRounds >= 1
+      ? Math.min(source.maxRounds, FRONTEND_CODE_EDIT_ROUNDS.limit)
+      : FRONTEND_CODE_EDIT_ROUNDS.default,
+    turns: Number.isInteger(source.turns) && source.turns >= 0 ? source.turns : 0,
+    elapsedMs: Number.isFinite(source.elapsedMs) && source.elapsedMs >= 0 ? Math.round(source.elapsedMs) : null,
+    code: typeof source.code === 'string' && CODE_EDIT_CODE_PATTERN.test(source.code) ? source.code : null,
+    runId: text(source.runId, 80) || null,
+    attempt: Number.isInteger(source.attempt) && source.attempt >= 1 ? source.attempt : null,
+    steps,
+    updatedAt: text(source.updatedAt, 40) || null,
+  };
+}
+
+/** 重开项目：只回读摘要，状态强行回到 NOT_RUN（绝不沿用上次 PASS）。 */
+export function restoreCodeEdit(saved) {
+  const picked = pickCodeEditSession(saved);
+  return {
+    ...picked,
+    status: FRONTEND_CODE_EDIT_STATUS.NOT_RUN,
+    rounds: 0,
+    elapsedMs: null,
+    steps: [],
+    restoredFrom: picked.status,
+  };
 }

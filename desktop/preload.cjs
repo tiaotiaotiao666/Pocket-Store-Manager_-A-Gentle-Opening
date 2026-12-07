@@ -196,6 +196,14 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
     frontendProgressListeners.add(listener);
     return () => frontendProgressListeners.delete(listener);
   },
+  /**
+   * T3：「AI 直接改代码」的编辑—验证循环（起点 → 补丁 → 落盘 → dry-run → 微信真实验证）。
+   *
+   * 渲染进程只能给 { projectId, runId, attempt, targetPages, image?, instructions?,
+   * maxRounds?, wallClockMs? }；进度仍走 `onFrontendProgress`（`frontend:progress`），
+   * 取消复用 `cancelFrontendRun`（按 runId）。通道默认只在主进程开启 code-loop 运行时存在。
+   */
+  runCodeLoop: (payload) => ipcRenderer.invoke('frontend:run-code-loop', payload),
 
   // B3：Workspace Agent（版本/读改验/diff/检查/证据）唯一出口。
   workspaceAgent,

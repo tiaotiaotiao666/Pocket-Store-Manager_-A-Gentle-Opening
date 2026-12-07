@@ -1,0 +1,14 @@
+'use strict';
+const g = require('../../scripts/frontend-capabilities.cjs');
+const s = g.buildSnapshot();
+console.log('library:', Object.keys(s.componentLibrary).length);
+console.log('services:', s.services.length, 'domain:', s.domain.length, 'state:', s.state.length, 'routes:', s.backendRoutes.length);
+console.log('createOrder:', JSON.stringify(s.services.find((x) => x.name === 'createOrder')));
+console.log('getOrder:', JSON.stringify(s.services.find((x) => x.name === 'getOrder')));
+console.log('cancelOrder:', JSON.stringify(s.services.find((x) => x.name === 'cancelOrder')));
+console.log('session consts:', JSON.stringify(s.services.filter((x) => x.module === 'session' && x.kind === 'value')));
+console.log('orders routes:', JSON.stringify(s.backendRoutes.filter((r) => r.controller === 'orders')));
+console.log('media route:', JSON.stringify(s.backendRoutes.filter((r) => r.controller === 'media')));
+console.log('state:', JSON.stringify(s.state));
+console.log('domain sample:', JSON.stringify(s.domain.slice(0, 4)));
+console.log('routes with purpose:', s.backendRoutes.filter((r) => r.purpose !== null).length);

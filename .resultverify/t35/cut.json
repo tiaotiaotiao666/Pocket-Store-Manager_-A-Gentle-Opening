@@ -1,0 +1,581 @@
+{
+  "roots": [
+    "desktop/frontend-reconstruct-ipc.cjs",
+    "desktop/frontend-reconstruct/code-loop.cjs",
+    "desktop/frontend-reconstruct/code-edit.cjs",
+    "desktop/frontend-reconstruct/code-edit-policy.cjs",
+    "desktop/frontend-reconstruct/base-candidate.cjs",
+    "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+    "server/src/agent/frontend-reconstruct/code-turn.controller.ts",
+    "server/src/agent/frontend-reconstruct/code-turn.tools.ts",
+    "server/src/agent/frontend-reconstruct/code-edit-schema.ts"
+  ],
+  "reachable": [
+    {
+      "file": "desktop/agent-workspace/paths.cjs",
+      "lines": 501
+    },
+    {
+      "file": "desktop/agent-workspace/versions.cjs",
+      "lines": 980
+    },
+    {
+      "file": "desktop/appid-postprocess.cjs",
+      "lines": 484
+    },
+    {
+      "file": "desktop/composer-ipc.cjs",
+      "lines": 692
+    },
+    {
+      "file": "desktop/desktop-session.cjs",
+      "lines": 180
+    },
+    {
+      "file": "desktop/devtools-cli.cjs",
+      "lines": 333
+    },
+    {
+      "file": "desktop/frontend-reconstruct-ipc.cjs",
+      "lines": 2326
+    },
+    {
+      "file": "desktop/frontend-reconstruct/adoption.cjs",
+      "lines": 597
+    },
+    {
+      "file": "desktop/frontend-reconstruct/base-candidate.cjs",
+      "lines": 363
+    },
+    {
+      "file": "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+      "lines": 169
+    },
+    {
+      "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "lines": 721
+    },
+    {
+      "file": "desktop/frontend-reconstruct/code-edit.cjs",
+      "lines": 930
+    },
+    {
+      "file": "desktop/frontend-reconstruct/code-loop.cjs",
+      "lines": 1323
+    },
+    {
+      "file": "desktop/frontend-reconstruct/compare.cjs",
+      "lines": 601
+    },
+    {
+      "file": "desktop/frontend-reconstruct/contract.generated.cjs",
+      "lines": 201
+    },
+    {
+      "file": "desktop/frontend-reconstruct/dry-run.cjs",
+      "lines": 765
+    },
+    {
+      "file": "desktop/frontend-reconstruct/index.cjs",
+      "lines": 56
+    },
+    {
+      "file": "desktop/frontend-reconstruct/materialize.cjs",
+      "lines": 693
+    },
+    {
+      "file": "desktop/frontend-reconstruct/registry-overlay.cjs",
+      "lines": 369
+    },
+    {
+      "file": "desktop/frontend-reconstruct/render.cjs",
+      "lines": 712
+    },
+    {
+      "file": "desktop/frontend-reconstruct/repair.cjs",
+      "lines": 482
+    },
+    {
+      "file": "desktop/frontend-reconstruct/schema.cjs",
+      "lines": 673
+    },
+    {
+      "file": "desktop/frontend-reconstruct/static-preview.cjs",
+      "lines": 54
+    },
+    {
+      "file": "desktop/frontend-reconstruct/verification-status.cjs",
+      "lines": 147
+    },
+    {
+      "file": "desktop/frontend-reconstruct/verify-runtime.cjs",
+      "lines": 670
+    },
+    {
+      "file": "desktop/frontend-reconstruct/workspace.cjs",
+      "lines": 321
+    },
+    {
+      "file": "desktop/output-consistency.cjs",
+      "lines": 464
+    },
+    {
+      "file": "scripts/composer/atomic.cjs",
+      "lines": 205
+    },
+    {
+      "file": "scripts/composer/digest.cjs",
+      "lines": 185
+    },
+    {
+      "file": "scripts/composer/index.cjs",
+      "lines": 398
+    },
+    {
+      "file": "scripts/composer/registry.cjs",
+      "lines": 323
+    },
+    {
+      "file": "scripts/composer/report.cjs",
+      "lines": 169
+    },
+    {
+      "file": "scripts/composer/schema.cjs",
+      "lines": 1269
+    },
+    {
+      "file": "scripts/composer/verify.cjs",
+      "lines": 260
+    },
+    {
+      "file": "scripts/frontend-capabilities.cjs",
+      "lines": 1762
+    },
+    {
+      "file": "scripts/frontend-source/parse.cjs",
+      "lines": 743
+    },
+    {
+      "file": "scripts/sync-miniprogram-mirror.cjs",
+      "lines": 152
+    },
+    {
+      "file": "scripts/validate-miniprogram.cjs",
+      "lines": 568
+    },
+    {
+      "file": "server/src/agent/agent-auth.guard.ts",
+      "lines": 123
+    },
+    {
+      "file": "server/src/agent/agent-exception.filter.ts",
+      "lines": 73
+    },
+    {
+      "file": "server/src/agent/agent-image.validator.ts",
+      "lines": 187
+    },
+    {
+      "file": "server/src/agent/agent-runtime.logger.ts",
+      "lines": 39
+    },
+    {
+      "file": "server/src/agent/agent.types.ts",
+      "lines": 148
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/capabilities.snapshot.ts",
+      "lines": 2421
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "lines": 367
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+      "lines": 133
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+      "lines": 879
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+      "lines": 653
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/code-turn.controller.ts",
+      "lines": 62
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+      "lines": 407
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/code-turn.tools.ts",
+      "lines": 610
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+      "lines": 152
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/errors.ts",
+      "lines": 219
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "lines": 196
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/schema.ts",
+      "lines": 2091
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/types.ts",
+      "lines": 514
+    },
+    {
+      "file": "server/src/agent/runtime/index.ts",
+      "lines": 156
+    },
+    {
+      "file": "server/src/common/request-id.ts",
+      "lines": 25
+    }
+  ],
+  "dsl": [
+    {
+      "file": "server/src/agent/frontend-reconstruct/schema.ts",
+      "lines": 2091,
+      "reachable": true,
+      "importers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts"
+      ],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/tools.ts",
+      "lines": 669,
+      "reachable": false,
+      "importers": [],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/service.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/service.ts",
+      "lines": 544,
+      "reachable": false,
+      "importers": [],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/controller.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/types.ts",
+      "lines": 514,
+      "reachable": true,
+      "importers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts"
+      ],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/controller.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/prompt.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/state.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/state.ts",
+      "lines": 249,
+      "reachable": false,
+      "importers": [],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/errors.ts",
+      "lines": 219,
+      "reachable": true,
+      "importers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts"
+      ],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/state.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/prompt.ts",
+      "lines": 148,
+      "reachable": false,
+      "importers": [],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/service.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+      "lines": 152,
+      "reachable": true,
+      "importers": [
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/types.ts"
+      ],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/model-schema.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts",
+        "server/src/agent/frontend-reconstruct/types.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/model-schema.ts",
+      "lines": 102,
+      "reachable": false,
+      "importers": [],
+      "allImporters": [
+        "server/src/agent/frontend-reconstruct/tools.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/controller.ts",
+      "lines": 67,
+      "reachable": false,
+      "importers": [],
+      "allImporters": []
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/index.ts",
+      "lines": 14,
+      "reachable": false,
+      "importers": [],
+      "allImporters": []
+    },
+    {
+      "file": "desktop/frontend-reconstruct/render.cjs",
+      "lines": 712,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/compare.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/registry-overlay.cjs",
+        "desktop/frontend-reconstruct/repair.cjs"
+      ],
+      "allImporters": [
+        "desktop/frontend-reconstruct/compare.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/registry-overlay.cjs",
+        "desktop/frontend-reconstruct/repair.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/materialize.cjs",
+      "lines": 693,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/base-candidate.cjs",
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs"
+      ],
+      "allImporters": [
+        "desktop/frontend-reconstruct/base-candidate.cjs",
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/schema.cjs",
+      "lines": 673,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/render.cjs",
+        "desktop/frontend-reconstruct/repair.cjs"
+      ],
+      "allImporters": [
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/render.cjs",
+        "desktop/frontend-reconstruct/repair.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/repair.cjs",
+      "lines": 482,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs"
+      ],
+      "allImporters": [
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/contract.generated.cjs",
+      "lines": 201,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/render.cjs",
+        "desktop/frontend-reconstruct/repair.cjs",
+        "desktop/frontend-reconstruct/schema.cjs",
+        "desktop/frontend-reconstruct/static-preview.cjs",
+        "desktop/frontend-reconstruct/workspace.cjs",
+        "desktop/frontend-reconstruct-ipc.cjs"
+      ],
+      "allImporters": [
+        "desktop/frontend-reconstruct/render.cjs",
+        "desktop/frontend-reconstruct/repair.cjs",
+        "desktop/frontend-reconstruct/schema.cjs",
+        "desktop/frontend-reconstruct/static-preview.cjs",
+        "desktop/frontend-reconstruct/workspace.cjs",
+        "desktop/frontend-reconstruct-ipc.cjs"
+      ]
+    }
+  ],
+  "shared": [
+    {
+      "file": "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "lines": 367,
+      "reachable": true,
+      "importers": [
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "lines": 196,
+      "reachable": true,
+      "importers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/index.ts",
+        "server/src/agent/frontend-reconstruct/schema.ts",
+        "server/src/agent/frontend-reconstruct/service.ts",
+        "server/src/agent/frontend-reconstruct/tools.ts"
+      ]
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/capabilities.snapshot.json",
+      "lines": 2415,
+      "reachable": false,
+      "importers": []
+    },
+    {
+      "file": "server/src/agent/frontend-reconstruct/capabilities.snapshot.ts",
+      "lines": 2421,
+      "reachable": true,
+      "importers": [
+        "server/src/agent/frontend-reconstruct/capabilities.ts",
+        "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+        "server/src/agent/frontend-reconstruct/code-turn.tools.ts",
+        "server/src/agent/frontend-reconstruct/page-facts.ts"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/dry-run.cjs",
+      "lines": 765,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/verify-runtime.cjs",
+      "lines": 670,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/compare.cjs",
+      "lines": 601,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/registry-overlay.cjs",
+      "lines": 369,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/adoption.cjs",
+        "desktop/frontend-reconstruct/code-loop.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/adoption.cjs",
+      "lines": 597,
+      "reachable": true,
+      "importers": [
+        "desktop/composer-ipc.cjs",
+        "desktop/project-ipc.cjs",
+        "desktop/project-store.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/workspace.cjs",
+      "lines": 321,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct/adoption.cjs",
+        "desktop/frontend-reconstruct/base-candidate.cjs",
+        "desktop/frontend-reconstruct/code-edit.cjs",
+        "desktop/frontend-reconstruct/dry-run.cjs",
+        "desktop/frontend-reconstruct/index.cjs",
+        "desktop/frontend-reconstruct/materialize.cjs",
+        "desktop/frontend-reconstruct/registry-overlay.cjs",
+        "desktop/frontend-reconstruct/verify-runtime.cjs"
+      ]
+    },
+    {
+      "file": "desktop/frontend-reconstruct/base-candidate.cjs",
+      "lines": 363,
+      "reachable": true,
+      "importers": [
+        "desktop/frontend-reconstruct-ipc.cjs"
+      ]
+    }
+  ]
+}

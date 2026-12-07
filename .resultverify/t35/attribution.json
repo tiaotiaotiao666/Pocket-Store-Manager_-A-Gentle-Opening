@@ -1,0 +1,1138 @@
+{
+  "generatedAt": "2026-12-06T18:03:56.457Z",
+  "scannedFiles": 975,
+  "structure": {
+    "dslTopKeys": [
+      "$comment",
+      "contractVersion",
+      "draftSchemaVersion",
+      "factsVersion",
+      "pageFactsVersion",
+      "enums",
+      "limits",
+      "patterns",
+      "forbiddenTextPatterns",
+      "inferredForbiddenTokens",
+      "keys",
+      "policies"
+    ],
+    "dslEnumsKeys": [
+      "targetPages",
+      "clientSurfaces",
+      "clientPhases",
+      "themeTokenKeys",
+      "sizeSteps",
+      "sizeKeys",
+      "layoutWrapModes",
+      "shadowStyles",
+      "borderWidths",
+      "alignSelfValues",
+      "overflowValues",
+      "textAlignValues",
+      "lineHeightSteps",
+      "letterSpacingSteps",
+      "layoutDisplayModes",
+      "buttonVariants",
+      "gradientDirections",
+      "regionTypes",
+      "layoutKinds",
+      "draftNodeTypes",
+      "toolNames",
+      "stopReasons",
+      "responseStatuses",
+      "states",
+      "repairIssueCodes",
+      "draftErrorCodes"
+    ],
+    "dslLimits": {
+      "maxBodyBytes": 2097152,
+      "maxUtteranceChars": 500,
+      "maxPresentationPatchBytes": 16384,
+      "maxPages": 2,
+      "maxRegionsPerPage": 32,
+      "maxRegionDepth": 3,
+      "maxRegionChildren": 12,
+      "maxMustKeep": 32,
+      "maxBindings": 64,
+      "maxUnknownRegions": 24,
+      "maxLowConfidence": 24,
+      "maxInferredInteractions": 16,
+      "maxUnsupported": 16,
+      "maxDegradations": 16,
+      "maxQuestions": 8,
+      "maxQuestionChars": 200,
+      "maxSummaryChars": 240,
+      "maxReasonChars": 200,
+      "maxLabelChars": 64,
+      "maxDraftPages": 2,
+      "maxDraftNodesPerPage": 48,
+      "maxDraftDepth": 4,
+      "maxContainerChildren": 12,
+      "maxComponentProps": 8,
+      "maxComponentEvents": 8,
+      "maxDraftStringChars": 120,
+      "maxDisplayNameChars": 40,
+      "maxButtonLabelChars": 16,
+      "maxNavTitleChars": 20,
+      "maxRepairRounds": 2,
+      "maxRepairIssues": 8,
+      "maxModelCalls": 8,
+      "maxToolCalls": 16,
+      "maxWallClockMs": 120000,
+      "maxTraceToolCalls": 16,
+      "maxRequiredCapabilities": 32,
+      "maxCoverageRisks": 16,
+      "maxFactsEntries": 128,
+      "maxVisualRefs": 8,
+      "maxButtonDescriptionChars": 60,
+      "minFontSizeRpx": 20,
+      "maxFontSizeRpx": 96,
+      "maxGapRpx": 96,
+      "maxPaddingRpx": 128,
+      "maxRadiusRpx": 64,
+      "maxGridColumns": 4
+    },
+    "dslPolicies": {
+      "requiredActionsByPage": {
+        "home": [
+          "home.goMenu"
+        ],
+        "menu": [
+          "menu.onCheckout"
+        ]
+      }
+    },
+    "dslKeys": {
+      "draft": [
+        "schemaVersion",
+        "displayName",
+        "pages"
+      ],
+      "draftPage": [
+        "pageId",
+        "nodes",
+        "styles",
+        "pageJson"
+      ],
+      "component": [
+        "type",
+        "componentId",
+        "props",
+        "events",
+        "sourceRegionIds",
+        "baseRefs"
+      ],
+      "slot": [
+        "type",
+        "slotId",
+        "sourceRegionIds",
+        "baseRefs"
+      ],
+      "container": [
+        "type",
+        "style",
+        "children",
+        "sourceRegionIds",
+        "baseRefs"
+      ],
+      "text": [
+        "type",
+        "textToken",
+        "text",
+        "style",
+        "sourceRegionIds",
+        "baseRefs"
+      ],
+      "button": "array(7)",
+      "dataProp": [
+        "kind",
+        "dataPath"
+      ],
+      "literalProp": [
+        "kind",
+        "value"
+      ],
+      "layoutStyle": "array(25)",
+      "textStyle": "array(12)",
+      "draftPageJson": [
+        "navigationBarTitleText",
+        "navigationBarBackgroundColor",
+        "navigationBarTextStyle",
+        "backgroundColor",
+        "enablePullDownRefresh"
+      ],
+      "packPageJson": [
+        "navigationBarTitleText",
+        "enablePullDownRefresh",
+        "disableScroll",
+        "backgroundColor",
+        "backgroundTextStyle",
+        "usingComponents"
+      ],
+      "packPageJsonEmitted": [
+        "navigationBarTitleText",
+        "enablePullDownRefresh",
+        "backgroundColor"
+      ]
+    },
+    "codeEditTopKeys": [
+      "$comment",
+      "contractVersion",
+      "proposalSchemaVersion",
+      "enums",
+      "limits",
+      "limitNotes",
+      "patterns",
+      "forbiddenContentPatterns",
+      "keys",
+      "policies"
+    ],
+    "codeEditEnums": {
+      "operations": [
+        "write",
+        "patch",
+        "delete"
+      ],
+      "allowedExtensions": [
+        ".wxml",
+        ".wxss",
+        ".js",
+        ".json",
+        ".wxs"
+      ],
+      "turnOutcomes": "array(7)",
+      "turnErrorCodes": {
+        "requestInvalid": "CODE_TURN_REQUEST_INVALID",
+        "contractMismatch": "CODE_TURN_CONTRACT_MISMATCH",
+        "targetPagesUnsupported": "CODE_TURN_TARGET_PAGES_UNSUPPORTED",
+        "imageRequired": "CODE_TURN_IMAGE_REQUIRED",
+        "imageInvalid": "CODE_TURN_IMAGE_INVALID",
+        "imageTooLarge": "CODE_TURN_IMAGE_TOO_LARGE",
+        "imageTypeUnsupported": "CODE_TURN_IMAGE_TYPE_UNSUPPORTED",
+        "modelUnavailable": "CODE_TURN_MODEL_UNAVAILABLE",
+        "modelTruncated": "CODE_TURN_MODEL_TRUNCATED",
+        "timeLimit": "CODE_TURN_TIME_LIMIT",
+        "aborted": "CODE_TURN_ABORTED",
+        "responseInvalid": "CODE_TURN_RESPONSE_INVALID"
+      },
+      "issueCodes": "array(17)"
+    },
+    "codeEditLimits": {
+      "maxOperationsPerTurn": 8,
+      "maxContentBytesPerFile": 16384,
+      "maxTotalContentBytesPerTurn": 49152,
+      "maxUnifiedDiffLinesPerFile": 400,
+      "maxUnifiedDiffBytesPerFile": 16384,
+      "maxProposalBytes": 65536,
+      "maxPathChars": 160,
+      "maxSummaryChars": 240,
+      "maxExpectedChecks": 16,
+      "maxRequestIdChars": 64,
+      "roundsDefault": 3,
+      "roundsLimit": 5,
+      "requestLimits": {
+        "maxRequestBytes": 2097152,
+        "maxTargetPages": 8,
+        "maxCandidateFiles": 32,
+        "maxIssues": 16,
+        "maxExcerptChars": 600,
+        "maxFileSummaryChars": 160,
+        "maxInstructionChars": 600,
+        "maxIssueMessageChars": 240,
+        "maxDigestChars": 71,
+        "maxUserTextChars": 20000
+      }
+    }
+  },
+  "investigation": {
+    "repairCandidates": [
+      {
+        "where": "enums.repairIssueCodes",
+        "shape": "array(10)"
+      },
+      {
+        "where": "enums.draftErrorCodes",
+        "shape": {
+          "schema": "DRAFT_SCHEMA_INVALID",
+          "component": "DRAFT_UNKNOWN_COMPONENT",
+          "event": "DRAFT_UNKNOWN_EVENT",
+          "dataPath": "DRAFT_UNKNOWN_DATA_PATH",
+          "style": "DRAFT_STYLE_INVALID",
+          "pageJson": "DRAFT_PAGE_JSON_INVALID"
+        }
+      }
+    ],
+    "repairTokenHits": {
+      "repair": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+          "line": 35
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/errors.ts",
+          "line": 103
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/prompt.ts",
+          "line": 22
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/prompt.ts",
+          "line": 32
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 12
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 56
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 75
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 85
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 90
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 132
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 142
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 147
+        }
+      ],
+      "FRONTEND_REPAIR_LIMIT_EXCEEDED": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/errors.ts",
+          "line": 105
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 167
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 178
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/tools.ts",
+          "line": 580
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1407
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1421
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1550
+        },
+        {
+          "file": "server/test/frontend-reconstruct.service.test.ts",
+          "line": 1207
+        },
+        {
+          "file": "test/frontend-reconstruct.repair.test.cjs",
+          "line": 273
+        },
+        {
+          "file": "test/frontend-reconstruct.repair.test.cjs",
+          "line": 277
+        },
+        {
+          "file": "docs/agent-runtime-turn-runner.md",
+          "line": 100
+        },
+        {
+          "file": "docs/agent-runtime.md",
+          "line": 367
+        }
+      ],
+      "issueCode": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+          "line": 125
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 12
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 63
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 175
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 681
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+          "line": 9
+        },
+        {
+          "file": "server/test/frontend-reconstruct.code-turn.test.ts",
+          "line": 386
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 24
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 37
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 46
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 176
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit.cjs",
+          "line": 14
+        }
+      ],
+      "issueCodes": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+          "line": 125
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 12
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 63
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 175
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+          "line": 9
+        },
+        {
+          "file": "server/test/frontend-reconstruct.code-turn.test.ts",
+          "line": 386
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 24
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 37
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 46
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-policy.cjs",
+          "line": 176
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit.cjs",
+          "line": 14
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-loop.cjs",
+          "line": 44
+        }
+      ],
+      "allowedIssueCodes": []
+    },
+    "runId": {
+      "dslPattern": "^frun-[A-Za-z0-9][A-Za-z0-9._-]{0,60}$",
+      "dslPatternsKeys": [
+        "requestId",
+        "runId",
+        "projectId",
+        "packId",
+        "version",
+        "regionId",
+        "lowercaseId",
+        "propId",
+        "eventId",
+        "action",
+        "dataPath",
+        "capability",
+        "questionField",
+        "provider",
+        "model",
+        "hexColor",
+        "controlChar",
+        "controlCharNarrow"
+      ],
+      "codeEditHasRunIdPattern": false,
+      "codeEditPatternsKeys": [
+        "requestId",
+        "operationPath",
+        "fileExtension",
+        "absolutePath",
+        "dotSegment",
+        "backslash",
+        "controlChar",
+        "checkId",
+        "diffHunkHeader",
+        "diffBodyLine",
+        "errorCode"
+      ],
+      "codeEditHasRunIdAnywhere": false,
+      "runIdOccurrences": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+          "line": 103
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/service.ts",
+          "line": 291
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 47
+        },
+        {
+          "file": "server/test/frontend-reconstruct.capabilities.test.ts",
+          "line": 603
+        },
+        {
+          "file": "server/test/frontend-reconstruct.capabilities.test.ts",
+          "line": 617
+        },
+        {
+          "file": "server/test/frontend-reconstruct.capabilities.test.ts",
+          "line": 626
+        },
+        {
+          "file": "server/test/frontend-reconstruct.capabilities.test.ts",
+          "line": 699
+        },
+        {
+          "file": "server/test/frontend-reconstruct.capabilities.test.ts",
+          "line": 709
+        },
+        {
+          "file": "server/test/frontend-reconstruct.capabilities.test.ts",
+          "line": 980
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 117
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 168
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1361
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1380
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1482
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1483
+        },
+        {
+          "file": "server/test/frontend-reconstruct.contract.test.ts",
+          "line": 1485
+        },
+        {
+          "file": "server/test/frontend-reconstruct.service.test.ts",
+          "line": 493
+        },
+        {
+          "file": "server/test/frontend-reconstruct.service.test.ts",
+          "line": 658
+        },
+        {
+          "file": "server/test/frontend-reconstruct.service.test.ts",
+          "line": 777
+        },
+        {
+          "file": "server/test/frontend-reconstruct.service.test.ts",
+          "line": 986
+        }
+      ],
+      "runIdKeyHits": [
+        {
+          "file": "server/src/agent/agent.service.ts",
+          "line": 198
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 67
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 96
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1243
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1243
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1243
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1244
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1356
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1356
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1356
+        },
+        {
+          "file": "server/src/agent/app-assistant/schema.ts",
+          "line": 1357
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 177
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 177
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 198
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 198
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 203
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 224
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 236
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 236
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 245
+        },
+        {
+          "file": "server/src/agent/app-assistant/service.ts",
+          "line": 245
+        },
+        {
+          "file": "server/src/agent/app-assistant/types.ts",
+          "line": 240
+        },
+        {
+          "file": "server/src/agent/app-assistant/types.ts",
+          "line": 246
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/schema.ts",
+          "line": 1732
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/schema.ts",
+          "line": 2003
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/schema.ts",
+          "line": 2003
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/schema.ts",
+          "line": 2003
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/schema.ts",
+          "line": 2044
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/service.ts",
+          "line": 291
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/service.ts",
+          "line": 294
+        }
+      ]
+    },
+    "rounds": {
+      "dslLimitKeys": [
+        "maxBodyBytes",
+        "maxUtteranceChars",
+        "maxPresentationPatchBytes",
+        "maxPages",
+        "maxRegionsPerPage",
+        "maxRegionDepth",
+        "maxRegionChildren",
+        "maxMustKeep",
+        "maxBindings",
+        "maxUnknownRegions",
+        "maxLowConfidence",
+        "maxInferredInteractions",
+        "maxUnsupported",
+        "maxDegradations",
+        "maxQuestions",
+        "maxQuestionChars",
+        "maxSummaryChars",
+        "maxReasonChars",
+        "maxLabelChars",
+        "maxDraftPages",
+        "maxDraftNodesPerPage",
+        "maxDraftDepth",
+        "maxContainerChildren",
+        "maxComponentProps",
+        "maxComponentEvents",
+        "maxDraftStringChars",
+        "maxDisplayNameChars",
+        "maxButtonLabelChars",
+        "maxNavTitleChars",
+        "maxRepairRounds",
+        "maxRepairIssues",
+        "maxModelCalls",
+        "maxToolCalls",
+        "maxWallClockMs",
+        "maxTraceToolCalls",
+        "maxRequiredCapabilities",
+        "maxCoverageRisks",
+        "maxFactsEntries",
+        "maxVisualRefs",
+        "maxButtonDescriptionChars",
+        "minFontSizeRpx",
+        "maxFontSizeRpx",
+        "maxGapRpx",
+        "maxPaddingRpx",
+        "maxRadiusRpx",
+        "maxGridColumns"
+      ],
+      "dslRoundsValues": [
+        "\"maxBodyBytes\":2097152,\"maxUtteranceChars\":500,\"maxPresentationPatchBytes\":16384,\"maxPages\":2,\"maxRegionsPerPage\":32,\"maxRegionDepth\":3,\"maxRegionChildren\":12,\"maxMustKeep\":32,\"maxBindings\":64,\"maxUnknownRegions\":24,\"maxLowConfidence\":24,\"maxInferredInteractions\":16,\"maxUnsupported\":16,\"maxDegradations\":16,\"maxQuestions\":8,\"maxQuestionChars\":200,\"maxSummaryChars\":240,\"maxReasonChars\":200,\"maxLabelChars\":64,\"maxDraftPages\":2,\"maxDraftNodesPerPage\":48,\"maxDraftDepth\":4,\"maxContainerChildren\":12,\"maxComponentProps\":8,\"maxComponentEvents\":8,\"maxDraftStringChars\":120,\"maxDisplayNameChars\":40,\"maxButtonLabelChars\":16,\"maxNavTitleChars\":20,\"maxRepairRounds\":2,\"maxRepairIssues\":8,\"maxModelCalls\":8,\"maxToolCalls\":16,\"maxWallClockMs\":120000,\"maxTraceToolCalls\":16,\"maxRequiredCapabilities\":32,\"maxCoverageRisks\":16,\"maxFactsEntries\":128,\"maxVisualRefs\":8,\"maxButtonDescriptionChars\":60,\"minFontSizeRpx\":20,\"maxFontSizeRpx\":96,\"maxGapRpx\":96,\"maxPaddingRpx\":128,\"maxRadiusRpx\":64,\"maxGridColumns\":4"
+      ],
+      "codeEditRoundKeys": [
+        "roundsDefault",
+        "roundsLimit"
+      ],
+      "codeEditRoundValues": {
+        "roundsDefault": 3,
+        "roundsLimit": 5
+      },
+      "roundsDefaultHits": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+          "line": 46
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+          "line": 77
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+          "line": 47
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+          "line": 78
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-loop.cjs",
+          "line": 11
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-loop.cjs",
+          "line": 122
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-loop.cjs",
+          "line": 122
+        },
+        {
+          "file": "src/domain/frontendReconstructSession.mjs",
+          "line": 458
+        },
+        {
+          "file": "scripts/frontend-code-edit-contract.cjs",
+          "line": 62
+        },
+        {
+          "file": "scripts/frontend-code-edit-contract.cjs",
+          "line": 180
+        },
+        {
+          "file": "scripts/frontend-code-edit-contract.cjs",
+          "line": 181
+        },
+        {
+          "file": "test/frontend-code-edit-contract.test.cjs",
+          "line": 244
+        }
+      ],
+      "roundsLimitHits": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+          "line": 47
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+          "line": 78
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 251
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+          "line": 255
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+          "line": 479
+        },
+        {
+          "file": "server/test/frontend-reconstruct.code-turn.test.ts",
+          "line": 496
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+          "line": 48
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+          "line": 79
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-loop.cjs",
+          "line": 11
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-loop.cjs",
+          "line": 123
+        },
+        {
+          "file": "desktop/frontend-reconstruct/code-loop.cjs",
+          "line": 123
+        },
+        {
+          "file": "src/domain/frontendReconstructSession.mjs",
+          "line": 458
+        }
+      ],
+      "maxRepairHits": [
+        {
+          "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+          "line": 82
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/contract.generated.ts",
+          "line": 83
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 24
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/state.ts",
+          "line": 94
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/tools.ts",
+          "line": 93
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/tools.ts",
+          "line": 139
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/tools.ts",
+          "line": 237
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/tools.ts",
+          "line": 579
+        },
+        {
+          "file": "server/src/agent/frontend-reconstruct/tools.ts",
+          "line": 646
+        },
+        {
+          "file": "server/src/agent/runtime/turn-issue.ts",
+          "line": 62
+        },
+        {
+          "file": "server/test/agent-runtime.turn-runner.test.ts",
+          "line": 355
+        },
+        {
+          "file": "desktop/agent-workspace/run-coordinator.cjs",
+          "line": 179
+        }
+      ]
+    }
+  },
+  "classificationCounts": {
+    "dslOnly": 166,
+    "newChain": 23,
+    "both": 13
+  },
+  "classification": {
+    "dslOnly": [
+      "server/src/agent/frontend-reconstruct/capabilities.ts",
+      "server/src/agent/frontend-reconstruct/contract.generated.ts",
+      "server/src/agent/frontend-reconstruct/errors.ts",
+      "server/src/agent/frontend-reconstruct/page-facts.ts",
+      "server/src/agent/frontend-reconstruct/prompt.ts",
+      "server/src/agent/frontend-reconstruct/schema.ts",
+      "server/src/agent/frontend-reconstruct/service.ts",
+      "server/src/agent/frontend-reconstruct/state.ts",
+      "server/src/agent/frontend-reconstruct/tools.ts",
+      "server/src/agent/frontend-reconstruct/types.ts",
+      "server/src/agent/workspace/workspace-agent.types.ts",
+      "server/test/frontend-reconstruct.capabilities-script.test.ts",
+      "server/test/frontend-reconstruct.capabilities.test.ts",
+      "server/test/frontend-reconstruct.contract.test.ts",
+      "server/test/frontend-reconstruct.parity.test.ts",
+      "server/test/frontend-reconstruct.service.test.ts",
+      "server/test/frontend-reconstruct.visual-style.test.ts",
+      "server/test/workspace-agent.test.ts",
+      "desktop/agent-runtime/editor-policy.cjs",
+      "desktop/agent-tools-ipc.cjs",
+      "desktop/agent-workspace/run-coordinator.cjs",
+      "desktop/agent-workspace/versions.cjs",
+      "desktop/cloud-export-spec.cjs",
+      "desktop/composer-ipc.cjs",
+      "desktop/frontend-reconstruct/README.md",
+      "desktop/frontend-reconstruct/adoption.cjs",
+      "desktop/frontend-reconstruct/base-candidate.cjs",
+      "desktop/frontend-reconstruct/compare.cjs",
+      "desktop/frontend-reconstruct/contract.generated.cjs",
+      "desktop/frontend-reconstruct/dry-run.cjs",
+      "desktop/frontend-reconstruct/index.cjs",
+      "desktop/frontend-reconstruct/materialize.cjs",
+      "desktop/frontend-reconstruct/registry-overlay.cjs",
+      "desktop/frontend-reconstruct/render.cjs",
+      "desktop/frontend-reconstruct/repair.cjs",
+      "desktop/frontend-reconstruct/schema.cjs",
+      "desktop/frontend-reconstruct/workspace.cjs",
+      "desktop/output-consistency.cjs",
+      "desktop/project-ipc.cjs",
+      "src/components/agent/e0/e0UiContract.mjs",
+      "src/components/chat/stageNotice.mjs",
+      "src/composition/planFromSession.mjs",
+      "src/domain/agentRunProcess.mjs",
+      "src/domain/exportReview.mjs",
+      "src/domain/frontendReconstruct.mjs",
+      "src/domain/projectSnapshot.mjs",
+      "src/domain/screenConsent.mjs",
+      "src/hooks/workspaceAgentRun.mjs",
+      "src/services/exportService.js",
+      "src/services/frontendReconstruct/adoptionBridge.js",
+      "src/services/frontendReconstruct/frontendReconstructService.js",
+      "scripts/component-catalog.cjs",
+      "scripts/composer/digest.cjs",
+      "scripts/composer/emit.cjs",
+      "scripts/composer/index.cjs",
+      "scripts/composer/manifest-impl-check.cjs",
+      "scripts/composer/registry.cjs",
+      "scripts/composer/resolve.cjs",
+      "scripts/composer/schema.cjs",
+      "scripts/composer/version.cjs",
+      "scripts/e-all-verify/probes/inject.cjs",
+      "scripts/e-all-verify/probes/redaction.cjs",
+      "scripts/e-all-verify/probes/truncation.cjs",
+      "scripts/e-all-verify/real-chain.cjs",
+      "scripts/e0-verify/attacks/e0.cjs",
+      "scripts/e0-verify/chains/real-flash.cjs",
+      "scripts/e0-verify/chains/vertical.cjs",
+      "scripts/frontend-capabilities.cjs",
+      "scripts/frontend-contract-cases.cjs",
+      "scripts/frontend-contract.cjs",
+      "scripts/frontend-verify.cjs",
+      "scripts/registry-check.cjs",
+      "scripts/wechat-devtools-run.cjs",
+      "test/agent-workspace.coordinator.test.cjs",
+      "test/agent-workspace.migration.test.cjs",
+      "test/agent-workspace.versions.test.cjs",
+      "test/agent-workspace.vertical-chain.test.cjs",
+      "test/app-frontend-reconstruct.test.cjs",
+      "test/b4-export-truth.test.cjs",
+      "test/b5-consent-and-template.test.cjs",
+      "test/composer-assets.test.cjs",
+      "test/composer-frontend-pack.test.cjs",
+      "test/composer-source-overlay.test.cjs",
+      "test/desktop-contract.test.cjs",
+      "test/desktop-session.test.cjs",
+      "test/fixtures/frontend-reconstruct/contract/cases.json",
+      "test/fixtures/frontend-reconstruct/draft.forbidden.json",
+      "test/fixtures/frontend-reconstruct/draft.valid.json",
+      "test/frontend-capabilities.test.cjs",
+      "test/frontend-contract.test.cjs",
+      "test/frontend-reconstruct-analyze-timeout.test.cjs",
+      "test/frontend-reconstruct.adoption-gate.test.cjs",
+      "test/frontend-reconstruct.desktop.test.cjs",
+      "test/frontend-reconstruct.dryrun.test.cjs",
+      "test/frontend-reconstruct.materialize.test.cjs",
+      "test/frontend-reconstruct.persistence.test.cjs",
+      "test/frontend-reconstruct.process-labels.test.cjs",
+      "test/frontend-reconstruct.renderer.test.cjs",
+      "test/frontend-reconstruct.repair.test.cjs",
+      "test/frontend-reconstruct.session.test.cjs",
+      "test/frontend-reconstruct.skills.test.cjs",
+      "test/frontend-reconstruct.visual-style.test.cjs",
+      "test/runtime/e1-e2-workspace-flow.test.cjs",
+      "test/runtime/editor-write-policy.test.cjs",
+      "test/runtime/images.test.cjs",
+      "contracts/frontend-reconstruct.v1.json",
+      "contracts/workspace-agent.v1.json",
+      "docs/2026-11-20-侧栏单图生成与微信预览实施计划.md",
+      "docs/README.md",
+      "docs/agent-runtime.md",
+      "docs/api.md",
+      "docs/evidence/e-all/README.md",
+      "docs/evidence/e-all/real/real-chain.attempt1-netfail.json",
+      "docs/evidence/e-all/real/real-chain.json",
+      "docs/evidence/e-all/real/real-vision.json",
+      "docs/evidence/e-all/real/wiring-selftest.json",
+      "docs/evidence/frontend-reconstruct/2026-12-05-final-acceptance.md",
+      "docs/evidence/frontend-reconstruct/a4-rerun-2026-11-24.md",
+      "docs/evidence/frontend-reconstruct/completion-criteria.md",
+      "docs/evidence/frontend-reconstruct/gates.md",
+      "docs/evidence/frontend-reconstruct/real-probe-evidence.json",
+      "docs/evidence/frontend-reconstruct/real-probe.md",
+      "docs/evidence/loop/R01/report.md",
+      "docs/evidence/workspace-agent/b1-review.md",
+      "docs/evidence/workspace-agent/b2-review.md",
+      "docs/evidence/workspace-agent/b3-review.md",
+      "docs/evidence/workspace-agent/b4-review.md",
+      "docs/evidence/workspace-agent/c3-review.md",
+      "docs/evidence/workspace-agent/d1-review.md",
+      "docs/evidence/workspace-agent/e0-r1a/report.md",
+      "docs/evidence/workspace-agent/e0-v1/attacks.md",
+      "docs/evidence/workspace-agent/e0-v1/incremental-w2.md",
+      "docs/evidence/workspace-agent/e0-v1/plan.md",
+      "docs/evidence/workspace-agent/e0-v1/run-report.json",
+      "docs/evidence/workspace-agent/e0-w1/report.md",
+      "docs/evidence/workspace-agent/e0-w2/report.md",
+      "docs/evidence/workspace-agent/p7-t16/README.md",
+      "docs/evidence/workspace-agent/reviews/t1-review.md",
+      "docs/evidence/workspace-agent/reviews/t7-probe.cjs",
+      "docs/evidence/workspace-agent/reviews/t7-review-round2.md",
+      "docs/evidence/workspace-agent/ui-survey.md",
+      "docs/handoff/P0-执行链打通-构建说明.md",
+      "docs/handoff/README.md",
+      "docs/handoff/Workspace-Agent-B阶段接口冻结.md",
+      "docs/handoff/Workspace-Agent-E0闭环纠偏与E阶段-Flash续期计划.md",
+      "docs/handoff/Workspace-Agent-E1-AgentTeams执行方案-2026-11-26.md",
+      "docs/handoff/Workspace-Agent-E1-下一轮任务-2026-11-26.md",
+      "docs/handoff/Workspace-Agent-E阶段验收交接-2026-11-26.md",
+      "docs/handoff/Workspace-Agent大规模重构与遗留收尾-Flash总计划.md",
+      "docs/handoff/参考图重构502稳定性-交接.md",
+      "docs/handoff/图片驱动前端重构-Flash实施计划.md",
+      "docs/handoff/图片驱动前端重构-raw生成方案.md",
+      "docs/handoff/当前工作区交接.md",
+      "docs/handoff/核心闭环重构计划-业务优先.md",
+      "docs/交付/evidence/b1-adoption-gate.json",
+      "docs/审计报告-核心闭环与代码取舍.md",
+      "docs/待完成目标.md",
+      "docs/模板库/FrontendPack视图包标准与范例.md",
+      "docs/模板库/README.md",
+      "docs/模板库/模板生成标准.md",
+      "docs/模板库/模板生成范例.md",
+      "docs/模板库/组件入库后部署指南.md",
+      "docs/模板库/组件入库标准.md",
+      "docs/模板库/组件库总览.md",
+      "docs/模板库/组件库索引标准.md",
+      "docs/项目概览.md"
+    ],
+    "newChain": [
+      "server/src/agent/agent.module.ts",
+      "server/src/agent/frontend-reconstruct/code-edit-contract.generated.ts",
+      "server/src/agent/frontend-reconstruct/code-edit-schema.ts",
+      "server/src/agent/frontend-reconstruct/code-turn.controller.ts",
+      "server/src/agent/frontend-reconstruct/code-turn.service.ts",
+      "server/src/agent/runtime/trace-sink.ts",
+      "server/src/agent/runtime/turn-budget.ts",
+      "server/src/agent/runtime/turn-issue.ts",
+      "server/src/agent/runtime/turn-runner.ts",
+      "server/test/agent-runtime.turn-runner.test.ts",
+      "desktop/frontend-reconstruct/code-edit-contract.generated.cjs",
+      "desktop/frontend-reconstruct/code-edit-policy.cjs",
+      "desktop/main.cjs",
+      "desktop/preload.cjs",
+      "scripts/frontend-code-edit-contract.cjs",
+      "test/frontend-code-edit-contract.test.cjs",
+      "test/frontend-code-edit.channel.test.cjs",
+      "test/frontend-code-edit.loop.test.cjs",
+      "test/frontend-code-edit.sandbox.test.cjs",
+      "test/frontend-code-edit.ui.test.cjs",
+      "contracts/frontend-code-edit.v1.json",
+      "docs/evidence/frontend-code-edit/README.md",
+      "docs/handoff/参考图重构AI直接改代码-2026-12-07交接.md"
+    ],
+    "both": [
+      "server/src/agent/frontend-reconstruct/capabilities.snapshot.json",
+      "server/src/agent/frontend-reconstruct/capabilities.snapshot.ts",
+      "server/src/agent/frontend-reconstruct/code-turn-prompt.ts",
+      "server/src/agent/frontend-reconstruct/code-turn.tools.ts",
+      "server/test/frontend-reconstruct.code-turn.test.ts",
+      "desktop/frontend-reconstruct-ipc.cjs",
+      "desktop/frontend-reconstruct/code-edit.cjs",
+      "desktop/frontend-reconstruct/code-loop.cjs",
+      "src/domain/frontendReconstructSession.mjs",
+      "test/frontend-code-edit.base-candidate.test.cjs",
+      "docs/agent-runtime-turn-runner.md",
+      "docs/frontend-code-edit.md",
+      "docs/frontend-reconstruct-contract.md"
+    ],
+    "unclear": []
+  }
+}

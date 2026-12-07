@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import ScreenSendConsent from './ScreenSendConsent.jsx';
+import { CodeEditExperimentCard, useCodeEditExperiment } from './FrontendReconstructStage.jsx';
+import { FRONTEND_DSL_ENABLED } from '../../domain/frontendReconstructSession.mjs';
 
 /**
  * P4：「生成候选前端」主链面板（只负责展示与回传意图）。
@@ -66,6 +68,11 @@ export default function FrontendCandidatePanel({
   onCancel,
   onRetry,
   onReset,
+  // T4：「AI 直接改代码（实验）」的可选注入。默认全空 → 实验开关关闭，
+  // 采用/撤销/文案与既有 DSL 链路完全一致（既有断言与 UIA 走查不受影响）。
+  codeEditIdentity = null,
+  codeEditApi = null,
+  onCodeEditSummary = null,
 }) {
   const [partialConfirmed, setPartialConfirmed] = useState(false);
   const safe = view || {};
@@ -77,6 +84,39 @@ export default function FrontendCandidatePanel({
   const progress = safe.progress || null;
   const needsPartialConfirm = Boolean(safe.adoptNeedsPartialConfirm);
   const adoptDisabled = !safe.canAdopt || (needsPartialConfirm && !partialConfirmed);
+
+  /**
+   * T8：参考图重构只剩一条主流程 —— 上传参考图 →「用 AI 重构前端（实验）」→ 过程卡 → 采用/撤销。
+   *
+   * - `dslEnabled` 来自 domain 的单一开关 `FRONTEND_DSL_ENABLED`（当前 false）：
+   *   「识别并生成候选方案」「构建候选工程」「验证候选工程（微信）」等 DSL 控件与相关提示
+   *   默认隐藏，但组件里的既有逻辑一行没删 —— 把那个常量改回 true 就整条恢复。
+   * - 主流程不再要求「先有候选」：没有候选时 attempt 传 null，主进程按 Base 骨架物化一个
+   *   新 attempt（mode:'base'），返回体里的 attempt 回填过程卡。
+   * - 身份（projectId/runId/attempt）只能由宿主注入，attempt 从既有视图取。
+   * - 只有主进程真实返回 PASS，`canAdopt` 才为 true；其它状态一律禁用采用并给人话原因。
+   */
+  const dslEnabled = FRONTEND_DSL_ENABLED === true;
+  const codeEditSource = codeEditIdentity && typeof codeEditIdentity === 'object' ? codeEditIdentity : {};
+  const codeEdit = useCodeEditExperiment({
+    // 主流程常开：能不能真跑只取决于项目是否就绪、目标页是否勾选、主进程通道是否已注册。
+    enabled: true,
+    projectId: typeof codeEditSource.projectId === 'string' ? codeEditSource.projectId : null,
+    runId: typeof codeEditSource.runId === 'string' ? codeEditSource.runId : null,
+    attempt: Number.isInteger(codeEditSource.attempt)
+      ? codeEditSource.attempt
+      : (candidate && Number.isInteger(candidate.attempt) ? candidate.attempt : null),
+    targetPages: request.targetPages,
+    instructions: request.utterance,
+    image: codeEditSource.image || null,
+    maxRounds: Number.isInteger(codeEditSource.maxRounds) ? codeEditSource.maxRounds : null,
+    api: codeEditApi,
+    onSummary: onCodeEditSummary,
+  });
+  // 跑过（或正在跑）但没有真实 PASS → 一律不放行采用；完全没跑过时不额外挡既有门槛。
+  const codeEditAttempted = codeEdit.running || codeEdit.view.status !== 'NOT_RUN';
+  const codeEditBlocksAdopt = codeEditAttempted && codeEdit.view.canAdopt !== true;
+  const adoptGateDisabled = adoptDisabled || codeEditBlocksAdopt;
 
   // partial 的确认只对「当前这个候选」有效：换候选/重开后必须重新由用户勾选，
   // 绝不让上一次的勾选自动替新候选背书。
@@ -94,6 +134,30 @@ export default function FrontendCandidatePanel({
     onTargetPagesChange(next.length ? next : [pageId]);
   };
 
+  /**
+   * T8：采用入口只定义一次 —— DSL 打开时在验证报告里，AI 主流程下在过程卡后面，
+   * 同屏永不会出现两个 id 相同的按钮（否则 UIA 会 AMBIGUOUS_TARGET）。
+   */
+  const adoptActions = (
+    <div className="screen-ref-actions">
+      <button
+        type="button"
+        id="frontend-adopt-button"
+        className="btn btn-primary"
+        disabled={adoptGateDisabled}
+        onClick={() => {
+          if (typeof onAdopt === 'function') onAdopt(needsPartialConfirm ? partialConfirmed : false);
+        }}
+      >
+        采用候选 · 按这个骨架继续制作
+      </button>
+      {safe.adoptBlockedReason ? <span className="screen-ref-note">{safe.adoptBlockedReason}</span> : null}
+      {codeEditBlocksAdopt ? (
+        <span className="screen-ref-note">{codeEdit.view.adoptBlockedReason}</span>
+      ) : null}
+    </div>
+  );
+
   return (
     <section
       className={`frontend-candidate is-${safe.tone || 'idle'}`}
@@ -109,11 +173,15 @@ export default function FrontendCandidatePanel({
         </p>
         {safe.modeNote ? <p className="screen-ref-disclaimer">{safe.modeNote}</p> : null}
         <p className="screen-ref-note" role="note">
-          识别结果、草稿和未采用候选都会随项目保存；重开项目后直接恢复当前进度，不会自动重新识别或重新构建。
+          {dslEnabled
+            ? '识别结果、草稿和未采用候选都会随项目保存；重开项目后直接恢复当前进度，不会自动重新识别或重新构建。'
+            : '跑过的轮次与结论会随项目保存；重开项目后只回读摘要，不会自动重跑，也不会沿用上一次的结论。'}
         </p>
         {desktopMode ? null : (
           <p className="screen-ref-note" role="note">
-            浏览器里只能预览这条链路；生成候选需要桌面应用（主进程负责私有工作区）。
+            {dslEnabled
+              ? '浏览器里只能预览这条链路；生成候选需要桌面应用（主进程负责私有工作区）。'
+              : '浏览器里只能看这条链路的入口；真实落盘与微信验证需要桌面应用。'}
           </p>
         )}
       </header>
@@ -186,10 +254,23 @@ export default function FrontendCandidatePanel({
           </div>
         ) : null}
         {imageReady ? null : (
-          <p className="screen-ref-note">请先上传一张参考截图，再识别并生成候选方案。</p>
+          <p className="screen-ref-note">
+            {dslEnabled ? '请先上传一张参考截图，再识别并生成候选方案。' : '请先上传一张参考截图，再点「用 AI 重构前端（实验）」。'}
+          </p>
         )}
       </div>
 
+      {/* T8：主流程入口 + 过程卡（DSL 下线后这是唯一的操作入口）。 */}
+      <CodeEditExperimentCard
+        experiment={codeEdit}
+        desktopMode={desktopMode}
+      />
+
+      {/* T8：过程卡后面就是采用；撤销仍走项目既有的无状态化入口，不在这里重跑。 */}
+      {dslEnabled ? null : adoptActions}
+
+      {/* T8：DSL 控件默认下线，由 domain 的单一开关 FRONTEND_DSL_ENABLED 控制；逻辑一行没删。 */}
+      {dslEnabled ? (
       <div className="screen-ref-actions">
         <button
           type="button"
@@ -254,6 +335,7 @@ export default function FrontendCandidatePanel({
           </button>
         ) : null}
       </div>
+      ) : null}
 
       {progress ? (
         <div className="frontend-candidate-progress">
@@ -273,7 +355,7 @@ export default function FrontendCandidatePanel({
         </div>
       ) : null}
 
-      {analysis ? (
+      {dslEnabled && analysis ? (
         <div className="frontend-candidate-report" role="group" aria-label="能力覆盖报告">
           <h4>识别结果与能力覆盖</h4>
           <p className="screen-ref-note">
@@ -357,7 +439,7 @@ export default function FrontendCandidatePanel({
         </div>
       ) : null}
 
-      {verification ? (
+      {dslEnabled && verification ? (
         <div className="frontend-candidate-report" role="group" aria-label="验证报告">
           <h4>验证报告</h4>
           <p className="screen-ref-note">
@@ -414,20 +496,7 @@ export default function FrontendCandidatePanel({
               我已知悉「微信验证未完成」，仍要采用此候选
             </label>
           ) : null}
-          <div className="screen-ref-actions">
-            <button
-              type="button"
-              id="frontend-adopt-button"
-              className="btn btn-primary"
-              disabled={adoptDisabled}
-              onClick={() => {
-                if (typeof onAdopt === 'function') onAdopt(needsPartialConfirm ? partialConfirmed : false);
-              }}
-            >
-              采用候选 · 按这个骨架继续制作
-            </button>
-            {safe.adoptBlockedReason ? <span className="screen-ref-note">{safe.adoptBlockedReason}</span> : null}
-          </div>
+          {dslEnabled ? adoptActions : null}
         </div>
       ) : null}
 

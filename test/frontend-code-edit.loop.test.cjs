@@ -19,7 +19,7 @@ const contract = require('../desktop/frontend-reconstruct/code-edit-contract.gen
 
 const SOURCE_MARKER = 'SECRET_SOURCE_<view class="hero">{{title}}</view>';
 const PROPOSAL_SUMMARY_TEXT = '竖向渐变与左下两行文案';
-const CANDIDATE_RELATIVE = 'src/pages/home/index.wxml';
+const CANDIDATE_RELATIVE = 'pages/home/index.wxml';
 
 /* ------------------------------------------------------------------ *
  * 夹具：真实临时 attempt 目录 + 全部 mock 依赖
@@ -84,7 +84,7 @@ function rollbackStub(candidateDir, log) {
     const prunedDirs = [];
     try {
       fs.rmdirSync(path.join(candidateDir, 'src', 'pages', 'home'));
-      prunedDirs.push('src/pages/home');
+      prunedDirs.push('pages/home');
     } catch (error) {
       /* 目录非空就不清理（与真实 rollback 的 prunedDirs 语义一致） */
     }
@@ -703,8 +703,8 @@ test('code-turn 请求体：只出契约字段，issues 有界且形态固定', 
     requestId: 'fr-loop-test-r2',
     targetPages: ['home', 'menu'],
     images: [{ kind: 'reference', mediaType: 'image/png', dataBase64: 'AAAA' }],
-    candidateFiles: [{ path: 'src/pages/home/index.wxml', bytes: 120, digest: 'sha256:0' }],
-    issues: [{ code: 'MINI_CHECK_FAILED', path: 'src/pages/home/index.wxml', message: '标签未闭合' }],
+    candidateFiles: [{ path: 'pages/home/index.wxml', bytes: 120, digest: 'sha256:0' }],
+    issues: [{ code: 'MINI_CHECK_FAILED', path: 'pages/home/index.wxml', message: '标签未闭合' }],
     instructions: '把 hero 改成竖向渐变',
   });
   assert.deepStrictEqual(
@@ -754,9 +754,9 @@ test('code-turn 请求体：只出契约字段，issues 有界且形态固定', 
   // issues 上限 8 条；非法 path/code 被丢弃（不回灌脏数据）
   const raw = [];
   for (let index = 0; index < 12; index += 1) {
-    raw.push({ code: 'MINI_CHECK_FAILED', path: 'src/pages/home/index' + index + '.wxml', message: 'm' + index });
+    raw.push({ code: 'MINI_CHECK_FAILED', path: 'pages/home/index' + index + '.wxml', message: 'm' + index });
   }
-  raw.push({ code: 'not a code', path: 'src/pages/home/x.wxml' });
+  raw.push({ code: 'not a code', path: 'pages/home/x.wxml' });
   raw.push({ code: 'MINI_CHECK_FAILED', path: '../escape.wxml' });
   raw.push({ code: 'MINI_CHECK_FAILED', path: 'C:\\abs\\x.wxml' });
   const sanitized = loop.sanitizeIssues(raw);
@@ -1073,8 +1073,8 @@ test('对齐摘要：每轮 round.json 只落 4 类摘要（提案/逐操作/参
 });
 
 test('对齐摘要：提案摘要与键顺序无关（同一提案两次规范化得到同一 sha256）', () => {
-  const left = { operations: [{ op: 'write', path: 'src/pages/home/index.wxml', content: 'x' }], expectedChecks: ['a'], summary: 's' };
-  const right = { summary: 's', expectedChecks: ['a'], operations: [{ content: 'x', path: 'src/pages/home/index.wxml', op: 'write' }] };
+  const left = { operations: [{ op: 'write', path: 'pages/home/index.wxml', content: 'x' }], expectedChecks: ['a'], summary: 's' };
+  const right = { summary: 's', expectedChecks: ['a'], operations: [{ content: 'x', path: 'pages/home/index.wxml', op: 'write' }] };
   assert.equal(loop.stableJson(left), loop.stableJson(right));
   assert.equal(loop.canonicalDigestOf(left), loop.canonicalDigestOf(right));
   assert.equal(loop.canonicalDigestOf(left), composerDigest.sha256(loop.stableJson(left)));

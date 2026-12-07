@@ -79,7 +79,9 @@ npm run app:assistant:smoke       # 统一会话 UIA 走查（需先 npm run age
   `proposal/needs-input/rejected/model_error/truncated/time_limit/aborted`，**永不返回 applied**），
   **绝不写用户磁盘**；截断/超时/不可用一律 fail-closed（502），截断当步整体作废、残片不解析。
 - 落盘只发生一次：桌面主进程 `desktop/frontend-reconstruct/code-edit.cjs` 全或无应用提案（路径白名单
-  `src/pages/**`、`src/components/**`，禁改 `app.*`/`project.config.json`/`env.js`/`sitemap.json`/`templates/**`/`miniprogram/**`），
+  `pages/**`、`components/**` —— **候选目录里没有 `src/` 这一层**：真源 `templates/.../src` 的 `src` 只是
+  仓库目录名，小程序约定是 `app.json` 与 `pages/` 同在工程根；禁改
+  `app.*`/`project.config.json`/`env.js`/`sitemap.json`/`templates/**`/`miniprogram/**`），
   写前快照、失败可字节级回滚；拒绝一律返回契约 `CODE_EDIT_*` 码 + 更细 `reason`。
 - 循环 `code-loop.cjs`：每轮 `code-turn → 落盘 → 投影刷新 → dryRun → 微信 verifyRuntime → compareObservable`；
   **投影刷新不能省**（`candidate/` 改了必须重建 Composer 读的 overlay，否则会拿旧副本验出假 PASS）。

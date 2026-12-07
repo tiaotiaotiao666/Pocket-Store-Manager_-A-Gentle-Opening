@@ -313,7 +313,7 @@ test('R5 repair 码删枚举后仍被正常处理：不丢弃、合规 errorCode
   const codes = ['MINI_CHECK_FAILED', 'CONSISTENCY_FAILED', 'SLOT_ANCHOR_MISSING'];
 
   // ① 带 code 的 issue 原样透传，不丢不改名
-  const fromDryRun = loop.issuesFromDryRun({ ok: false, issues: codes.map((code) => ({ code, path: 'src/pages/home/index.wxml' })) });
+  const fromDryRun = loop.issuesFromDryRun({ ok: false, issues: codes.map((code) => ({ code, path: 'pages/home/index.wxml' })) });
   assert.deepEqual(fromDryRun.map((issue) => issue.code), codes, 'dry-run 的 repair 码必须原样回灌（不是被静默丢掉）');
 
   const sanitized = loop.sanitizeIssues(codes.map((code) => ({ code, message: '示例' })));

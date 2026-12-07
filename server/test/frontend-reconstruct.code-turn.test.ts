@@ -175,15 +175,15 @@ function validRequest(overrides: Record<string, unknown> = {}): Record<string, u
     images: [{ kind: 'reference', mediaType: 'image/png', dataBase64: PNG_BASE64 }],
     candidateFiles: [
       {
-        path: 'src/pages/home/index.wxml',
+        path: 'pages/home/index.wxml',
         bytes: 1_234,
         digest: 'sha256:abcdef0123',
         summary: 'hero 单列，左下两行文案',
         excerpt: EXCERPT_MARKER + '<view class="hero"></view>',
       },
-      { path: 'src/pages/home/index.wxss', summary: 'hero 背景纯色' },
+      { path: 'pages/home/index.wxss', summary: 'hero 背景纯色' },
     ],
-    issues: [{ code: 'CODE_EDIT_FORBIDDEN_CONTENT', path: 'src/pages/home/index.wxss', message: 'hero 背景用了外链图' }],
+    issues: [{ code: 'CODE_EDIT_FORBIDDEN_CONTENT', path: 'pages/home/index.wxss', message: 'hero 背景用了外链图' }],
     instructions: 'hero 改竖向渐变，左下两行文案',
     ...overrides,
   };
@@ -193,13 +193,13 @@ function validRequest(overrides: Record<string, unknown> = {}): Record<string, u
 function legalProposal(): Record<string, unknown> {
   return {
     operations: [
-      { op: 'write', path: 'src/pages/home/index.wxml', content: '<view class="hero">兰湘子</view>' },
+      { op: 'write', path: 'pages/home/index.wxml', content: '<view class="hero">兰湘子</view>' },
       {
         op: 'patch',
-        path: 'src/pages/home/index.wxss',
+        path: 'pages/home/index.wxss',
         unifiedDiff: '@@ -1,3 +1,4 @@\n .hero {\n-  background: #fff;\n+  background: linear-gradient(180deg,#d21 0%,#810 100%);\n }',
       },
-      { op: 'delete', path: 'src/pages/home/unused.json' },
+      { op: 'delete', path: 'pages/home/unused.json' },
     ],
     summary: 'hero 改竖向渐变 + 左下两行文案',
     expectedChecks: ['home.heroGradient', 'home.goMenu'],
@@ -290,7 +290,7 @@ describe('code-turn 正常路径：stub 模型返回合法 code-edit.v1 提案',
     const imagePart = parts.find((part) => part.type === 'image_url') as {
       imageUrl: { url: string };
     };
-    expect(textPart.text).toContain('src/pages/home/index.wxml');
+    expect(textPart.text).toContain('pages/home/index.wxml');
     expect(textPart.text).toContain('CODE_EDIT_FORBIDDEN_CONTENT');
     expect(textPart.text.includes(PNG_BASE64.slice(0, 40))).toBe(false);
     expect(imagePart.imageUrl.url.startsWith('data:image/png;base64,')).toBe(true);
@@ -341,7 +341,7 @@ describe('code-turn 非法提案：422 + 契约稳定码，且不回传任何写
     const tooManyOperations = {
       operations: Array.from({ length: FRONTEND_CODE_EDIT_LIMITS.maxOperationsPerTurn + 1 }, (_, index) => ({
         op: 'write',
-        path: `src/pages/home/part-${index}.wxss`,
+        path: `pages/home/part-${index}.wxss`,
         content: '.a{color:#333}',
       })),
     };
@@ -349,7 +349,7 @@ describe('code-turn 非法提案：422 + 契约稳定码，且不回传任何写
       operations: [
         {
           op: 'write',
-          path: 'src/pages/home/index.wxml',
+          path: 'pages/home/index.wxml',
           content: 'x'.repeat(FRONTEND_CODE_EDIT_LIMITS.maxContentBytesPerFile + 1),
         },
       ],
@@ -358,17 +358,17 @@ describe('code-turn 非法提案：422 + 契约稳定码，且不回传任何写
     const totalOverflow = {
       operations: Array.from({ length: 4 }, (_, index) => ({
         op: 'write',
-        path: `src/pages/home/chunk-${index}.wxss`,
+        path: `pages/home/chunk-${index}.wxss`,
         content: 'y'.repeat(chunkBytes),
       })),
     };
     const cases: Array<{ proposal: unknown; code: string }> = [
       {
-        proposal: { operations: [{ op: 'rename', path: 'src/pages/home/index.wxml', content: 'x' }] },
+        proposal: { operations: [{ op: 'rename', path: 'pages/home/index.wxml', content: 'x' }] },
         code: 'CODE_EDIT_OPERATION_UNKNOWN',
       },
       {
-        proposal: { operations: [{ op: 'delete', path: 'src/pages/home/index.wxml', content: 'x' }] },
+        proposal: { operations: [{ op: 'delete', path: 'pages/home/index.wxml', content: 'x' }] },
         code: 'CODE_EDIT_OPERATION_FIELDS_INVALID',
       },
       {
@@ -376,7 +376,7 @@ describe('code-turn 非法提案：422 + 契约稳定码，且不回传任何写
         code: 'CODE_EDIT_PATH_ABSOLUTE',
       },
       {
-        proposal: { operations: [{ op: 'write', path: 'src/pages/../app.json', content: '{}' }] },
+        proposal: { operations: [{ op: 'write', path: 'pages/../app.json', content: '{}' }] },
         code: 'CODE_EDIT_PATH_TRAVERSAL',
       },
       {
@@ -392,19 +392,19 @@ describe('code-turn 非法提案：422 + 契约稳定码，且不回传任何写
         code: 'CODE_EDIT_PATH_OUT_OF_SCOPE',
       },
       {
-        proposal: { operations: [{ op: 'write', path: 'src/pages/home/index.exe', content: 'x' }] },
+        proposal: { operations: [{ op: 'write', path: 'pages/home/index.exe', content: 'x' }] },
         code: 'CODE_EDIT_EXTENSION_UNSUPPORTED',
       },
       {
-        proposal: { operations: [{ op: 'write', path: 'src/pages/home/index.js', content: 'eval("1")' }] },
+        proposal: { operations: [{ op: 'write', path: 'pages/home/index.js', content: 'eval("1")' }] },
         code: 'CODE_EDIT_FORBIDDEN_CONTENT',
       },
       {
-        proposal: { operations: [{ op: 'write', path: 'src/pages/home/index.js', content: "require('lodash')" }] },
+        proposal: { operations: [{ op: 'write', path: 'pages/home/index.js', content: "require('lodash')" }] },
         code: 'CODE_EDIT_FORBIDDEN_CONTENT',
       },
       {
-        proposal: { operations: [{ op: 'patch', path: 'src/pages/home/index.wxss', unifiedDiff: 'hero { color: red; }' }] },
+        proposal: { operations: [{ op: 'patch', path: 'pages/home/index.wxss', unifiedDiff: 'hero { color: red; }' }] },
         code: 'CODE_EDIT_DIFF_MALFORMED',
       },
       { proposal: tooManyOperations, code: 'CODE_EDIT_TOO_MANY_OPERATIONS' },
@@ -545,13 +545,13 @@ describe('code-turn 请求校验：不合法入参在调用模型之前就被拒
       },
       // 候选文件不接受「整份源码」字段：出现即整包拒绝。
       {
-        body: validRequest({ candidateFiles: [{ path: 'src/pages/home/index.wxml', content: 'x'.repeat(64) }] }),
+        body: validRequest({ candidateFiles: [{ path: 'pages/home/index.wxml', content: 'x'.repeat(64) }] }),
         status: 400,
         code: CODE_TURN_ERROR_CODES.requestInvalid,
       },
       // 有界摘录也必须在上限内。
       {
-        body: validRequest({ candidateFiles: [{ path: 'src/pages/home/index.wxml', excerpt: 'x'.repeat(601) }] }),
+        body: validRequest({ candidateFiles: [{ path: 'pages/home/index.wxml', excerpt: 'x'.repeat(601) }] }),
         status: 400,
         code: CODE_TURN_ERROR_CODES.requestInvalid,
       },
@@ -679,7 +679,7 @@ describe('code-turn 边界自证：零磁盘写入、无绝对路径、提示词
 
   it('C18 user 文本只带路径与有界摘要，不带图片 base64', () => {
     const text = buildCodeTurnUserText(parseCodeTurnRequest(validRequest()), resolveCodeTurnFacts());
-    expect(text).toContain('src/pages/home/index.wxml');
+    expect(text).toContain('pages/home/index.wxml');
     expect(text).toContain(EXCERPT_MARKER);
     expect(text.includes(PNG_BASE64.slice(0, 40))).toBe(false);
     expect(text.length).toBeLessThanOrEqual(FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxUserTextChars);
@@ -723,7 +723,7 @@ describe('code-turn 看图复刻：权威事实注入（T6）', () => {
     const facts = resolveCodeTurnFacts();
     const parsed = parseCodeTurnRequest(validRequest({
       candidateFiles: [
-        { path: 'src/pages/home/index.wxml', summary: 'hero 单列' },
+        { path: 'pages/home/index.wxml', summary: 'hero 单列' },
         { path: 'src/assets/tabbar/home.png' },
         { path: 'src/assets/img/hero-bg.jpg' },
       ],
@@ -774,7 +774,7 @@ describe('code-turn 看图复刻：权威事实注入（T6）', () => {
     expect(text).toContain('五、项目内可用静态资源');
     expect(text).toContain('- src/assets/tabbar/home.png');
     expect(text).toContain('- src/assets/img/hero-bg.jpg');
-    expect(text).not.toContain('- src/pages/home/index.wxml\n- src/assets');
+    expect(text).not.toContain('- pages/home/index.wxml\n- src/assets');
 
     // ⑥ 后端接口已接好、禁止新增网络请求。
     expect(text).toContain('六、后端接口：已在 base 页面里接好');
@@ -784,7 +784,7 @@ describe('code-turn 看图复刻：权威事实注入（T6）', () => {
   it('D2 硬规则逐条进入 user 文本（白名单/禁改文件/禁新请求/图片/字节上限）', () => {
     const text = buildCodeTurnUserText(parseCodeTurnRequest(validRequest()), resolveCodeTurnFacts());
     for (const phrase of [
-      '只改 src/pages/** 与 src/components/**',
+      '只改 pages/** 与 components/**',
       '不得新增页面',
       'app.json',
       'project.config.json',
@@ -894,7 +894,7 @@ describe('code-turn 看图复刻：权威事实注入（T6）', () => {
 
   it('D5 超长输入被裁剪到 maxUserTextChars，且用户要求与 issues 不被裁掉', () => {
     const manyFiles = Array.from({ length: 32 }, (_, index) => ({
-      path: 'src/pages/home/block-' + index + '.wxml',
+      path: 'pages/home/block-' + index + '.wxml',
       bytes: 1_000 + index,
       summary: 's'.repeat(160),
       excerpt: 'e'.repeat(600),
@@ -905,7 +905,7 @@ describe('code-turn 看图复刻：权威事实注入（T6）', () => {
       instructions,
       issues: Array.from({ length: 8 }, (_, index) => ({
         code: 'CODE_EDIT_FORBIDDEN_CONTENT',
-        path: 'src/pages/home/block-' + index + '.wxml',
+        path: 'pages/home/block-' + index + '.wxml',
         message: 'm'.repeat(80),
       })),
     }));
@@ -1167,9 +1167,9 @@ describe('code-turn 工具循环（H3）：7 个只读契约工具 + 预算单�
   it('E8 宿主只回灌 {path,code}（message=null）时，模型看到的中文 message 仍非空且不含盘符', () => {
     const parsed = parseCodeTurnRequest(validRequest({
       issues: [
-        { code: 'CODE_EDIT_FORBIDDEN_CONTENT', path: 'src/pages/home/index.wxss' },
-        { code: 'CODE_EDIT_PATH_FORBIDDEN', path: 'src/pages/home/index.json' },
-        { code: 'CODE_EDIT_DIFF_MALFORMED', path: 'src/pages/home/index.wxss' },
+        { code: 'CODE_EDIT_FORBIDDEN_CONTENT', path: 'pages/home/index.wxss' },
+        { code: 'CODE_EDIT_PATH_FORBIDDEN', path: 'pages/home/index.json' },
+        { code: 'CODE_EDIT_DIFF_MALFORMED', path: 'pages/home/index.wxss' },
       ],
     }));
     const text = buildCodeTurnUserText(parsed, resolveCodeTurnFacts());

@@ -182,9 +182,9 @@ function legalProposal() {
     requestId: 'fr-code-edit-0001',
     baseTurn: 1,
     operations: [
-      { op: 'write', path: 'src/pages/home/index.wxml', content: '<view class="hero">兰湘子</view>' },
-      { op: 'patch', path: 'src/pages/home/index.wxss', unifiedDiff: '@@ -1,3 +1,4 @@\n .hero {\n-  background: #fff;\n+  background: linear-gradient(180deg, #d21 0%, #810 100%);\n }' },
-      { op: 'delete', path: 'src/pages/home/unused.json' },
+      { op: 'write', path: 'pages/home/index.wxml', content: '<view class="hero">兰湘子</view>' },
+      { op: 'patch', path: 'pages/home/index.wxss', unifiedDiff: '@@ -1,3 +1,4 @@\n .hero {\n-  background: #fff;\n+  background: linear-gradient(180deg, #d21 0%, #810 100%);\n }' },
+      { op: 'delete', path: 'pages/home/unused.json' },
     ],
     summary: 'hero 改竖向渐变 + 左下两行文案',
     expectedChecks: ['home.heroGradient', 'home.goMenu'],
@@ -424,14 +424,14 @@ test('--check 能拦截手改：任一 generated 被改都退出码非 0 并点�
 
 test('合法提案通过（write + patch + delete，路径均在候选内）', () => {
   assert.deepStrictEqual(validateProposal(legalProposal()), { ok: true });
-  const deleteOnly = { contractVersion: codeEdit.CONTRACT_VERSION, requestId: 'fr-code-edit-0002', operations: [{ op: 'delete', path: 'src/components/card/index.json' }] };
+  const deleteOnly = { contractVersion: codeEdit.CONTRACT_VERSION, requestId: 'fr-code-edit-0002', operations: [{ op: 'delete', path: 'components/card/index.json' }] };
   assert.deepStrictEqual(validateProposal(deleteOnly), { ok: true });
 });
 
 test('越界被拒：ops 数 / 单文件 content / 单轮总字节 / diff 行数', () => {
   const tooMany = { contractVersion: codeEdit.CONTRACT_VERSION, requestId: 'fr-over-ops', operations: [] };
   for (let index = 0; index <= codeEdit.LIMITS.maxOperationsPerTurn; index += 1) {
-    tooMany.operations.push({ op: 'write', path: `src/pages/home/part-${index}.wxss`, content: '.a{color:#333}' });
+    tooMany.operations.push({ op: 'write', path: `pages/home/part-${index}.wxss`, content: '.a{color:#333}' });
   }
   assert.strictEqual(tooMany.operations.length, codeEdit.LIMITS.maxOperationsPerTurn + 1);
   assert.deepStrictEqual(validateProposal(tooMany), { ok: false, code: 'CODE_EDIT_TOO_MANY_OPERATIONS' });
@@ -439,7 +439,7 @@ test('越界被拒：ops 数 / 单文件 content / 单轮总字节 / diff 行数
   const oversizedFile = {
     contractVersion: codeEdit.CONTRACT_VERSION,
     requestId: 'fr-over-file',
-    operations: [{ op: 'write', path: 'src/pages/home/index.wxml', content: 'x'.repeat(codeEdit.LIMITS.maxContentBytesPerFile + 1) }],
+    operations: [{ op: 'write', path: 'pages/home/index.wxml', content: 'x'.repeat(codeEdit.LIMITS.maxContentBytesPerFile + 1) }],
   };
   assert.deepStrictEqual(validateProposal(oversizedFile), { ok: false, code: 'CODE_EDIT_CONTENT_TOO_LARGE' });
 
@@ -447,7 +447,7 @@ test('越界被拒：ops 数 / 单文件 content / 单轮总字节 / diff 行数
   const chunkBytes = Math.min(codeEdit.LIMITS.maxContentBytesPerFile, Math.ceil(codeEdit.LIMITS.maxTotalContentBytesPerTurn / 4) + 1);
   const totalOverflow = { contractVersion: codeEdit.CONTRACT_VERSION, requestId: 'fr-over-total', operations: [] };
   for (let index = 0; index < 4; index += 1) {
-    totalOverflow.operations.push({ op: 'write', path: `src/pages/home/chunk-${index}.wxss`, content: 'y'.repeat(chunkBytes) });
+    totalOverflow.operations.push({ op: 'write', path: `pages/home/chunk-${index}.wxss`, content: 'y'.repeat(chunkBytes) });
   }
   assert.ok(chunkBytes <= codeEdit.LIMITS.maxContentBytesPerFile);
   assert.ok(totalOverflow.operations.length <= codeEdit.LIMITS.maxOperationsPerTurn);
@@ -459,7 +459,7 @@ test('越界被拒：ops 数 / 单文件 content / 单轮总字节 / diff 行数
   const oversizedDiff = {
     contractVersion: codeEdit.CONTRACT_VERSION,
     requestId: 'fr-over-diff',
-    operations: [{ op: 'patch', path: 'src/pages/home/index.wxss', unifiedDiff: diffLines.join('\n') }],
+    operations: [{ op: 'patch', path: 'pages/home/index.wxss', unifiedDiff: diffLines.join('\n') }],
   };
   assert.ok(diffLines.length > codeEdit.LIMITS.maxUnifiedDiffLinesPerFile);
   assert.deepStrictEqual(validateProposal(oversizedDiff), { ok: false, code: 'CODE_EDIT_DIFF_TOO_LARGE' });
@@ -470,15 +470,15 @@ test('非法 op / 非法路径被拒（绝对路径、..、反斜杠、越界目
   const proposalWith = (operation) => ({ ...base, operations: [operation] });
 
   assert.deepStrictEqual(
-    validateProposal(proposalWith({ op: 'rename', path: 'src/pages/home/index.wxml', content: 'x' })),
+    validateProposal(proposalWith({ op: 'rename', path: 'pages/home/index.wxml', content: 'x' })),
     { ok: false, code: 'CODE_EDIT_OPERATION_UNKNOWN' },
   );
   assert.deepStrictEqual(
-    validateProposal(proposalWith({ op: 'write', path: 'src/pages/home/index.wxml', content: 'x', mode: 'append' })),
+    validateProposal(proposalWith({ op: 'write', path: 'pages/home/index.wxml', content: 'x', mode: 'append' })),
     { ok: false, code: 'CODE_EDIT_OPERATION_FIELDS_INVALID' },
   );
   assert.deepStrictEqual(
-    validateProposal(proposalWith({ op: 'delete', path: 'src/pages/home/index.wxml', content: 'x' })),
+    validateProposal(proposalWith({ op: 'delete', path: 'pages/home/index.wxml', content: 'x' })),
     { ok: false, code: 'CODE_EDIT_OPERATION_FIELDS_INVALID' },
   );
   assert.deepStrictEqual(
@@ -494,7 +494,7 @@ test('非法 op / 非法路径被拒（绝对路径、..、反斜杠、越界目
     { ok: false, code: 'CODE_EDIT_PATH_TRAVERSAL' },
   );
   assert.deepStrictEqual(
-    validateProposal(proposalWith({ op: 'write', path: 'src/pages/../app.json', content: 'x' })),
+    validateProposal(proposalWith({ op: 'write', path: 'pages/../app.json', content: 'x' })),
     { ok: false, code: 'CODE_EDIT_PATH_TRAVERSAL' },
   );
   assert.deepStrictEqual(
@@ -514,22 +514,22 @@ test('非法 op / 非法路径被拒（绝对路径、..、反斜杠、越界目
     { ok: false, code: 'CODE_EDIT_PATH_OUT_OF_SCOPE' },
   );
   assert.deepStrictEqual(
-    validateProposal(proposalWith({ op: 'write', path: 'src/pages/home/index.exe', content: 'x' })),
+    validateProposal(proposalWith({ op: 'write', path: 'pages/home/index.exe', content: 'x' })),
     { ok: false, code: 'CODE_EDIT_EXTENSION_UNSUPPORTED' },
   );
   // 法路径样例仍要通过，证明上面拒收是路径规则而不是误伤。
-  assert.deepStrictEqual(validateProposal(proposalWith({ op: 'write', path: 'src/components/card/index.wxml', content: 'x' })), { ok: true });
+  assert.deepStrictEqual(validateProposal(proposalWith({ op: 'write', path: 'components/card/index.wxml', content: 'x' })), { ok: true });
 });
 
 test('非法补丁正文被拒（eval / 外部 require / 明文密钥 / 畸形 diff）', () => {
   const base = { contractVersion: codeEdit.CONTRACT_VERSION, requestId: 'fr-bad-content' };
-  const writeWith = (content) => ({ ...base, operations: [{ op: 'write', path: 'src/pages/home/index.js', content }] });
+  const writeWith = (content) => ({ ...base, operations: [{ op: 'write', path: 'pages/home/index.js', content }] });
   assert.deepStrictEqual(validateProposal(writeWith('const a = eval("1+1");')), { ok: false, code: 'CODE_EDIT_FORBIDDEN_CONTENT' });
   assert.deepStrictEqual(validateProposal(writeWith("const _ = require('lodash');")), { ok: false, code: 'CODE_EDIT_FORBIDDEN_CONTENT' });
   assert.deepStrictEqual(validateProposal(writeWith("const _ = require('./local.js');")), { ok: true });
   assert.deepStrictEqual(validateProposal(writeWith('const apiKey = "sk-test";')), { ok: false, code: 'CODE_EDIT_FORBIDDEN_CONTENT' });
   assert.deepStrictEqual(
-    validateProposal({ ...base, operations: [{ op: 'patch', path: 'src/pages/home/index.wxss', unifiedDiff: 'hero { color: red; }' }] }),
+    validateProposal({ ...base, operations: [{ op: 'patch', path: 'pages/home/index.wxss', unifiedDiff: 'hero { color: red; }' }] }),
     { ok: false, code: 'CODE_EDIT_DIFF_MALFORMED' },
   );
 });

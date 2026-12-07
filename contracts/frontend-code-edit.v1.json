@@ -10,7 +10,14 @@
     "端点级事实也在这里：enums.turnErrorCodes（code-turn 端点错误码，服务端与桌面共用）、",
     "limits.requestLimits（code-turn 请求上限）、policies.successOutcome（唯一成功 outcome）；",
     "服务端不得再在本地写同义错误码或上限字面量。",
-    "本项目既有契约 contracts/frontend-reconstruct.v1.json 保持独立、不受本契约影响（DSL 链路不被破坏）。"
+    "本项目既有契约 contracts/frontend-reconstruct.v1.json 保持独立、不受本契约影响（DSL 链路不被破坏）。",
+    "2026-12-07 修正 policies.writeScopeRoots：原本是 src/pages/ 与 src/components/，",
+    "但候选目录（由 templates/base/ordering-base/1.0.0/src 整棵物化）的真实结构没有 src/ 这一层 ——",
+    "真源里的 src 只是仓库目录名，小程序约定是 app.json 与 pages/ 同在工程根。",
+    "旧值会让模型照提示词写出 src/pages/home/index.wxml，而沙箱在候选里找不到该文件，",
+    "整轮零写入（CODE_EDIT_DIFF_MALFORMED / DIFF_TARGET_MISSING），用户只看到「本轮未通过」。",
+    "因此改为 pages/ 与 components/，与候选目录、与 forbiddenAbsolutePaths（app.json 等必须在根）一致。",
+    "注意：DSL 链路的 desktop/frontend-reconstruct/render.cjs 仍写 src/pages/**，那是另一条链路的既有产物，不要跟着改。"
   ],
   "contractVersion": "frontend-code-edit.v1",
   "proposalSchemaVersion": "code-edit.v1",
@@ -182,7 +189,7 @@
       "write": "content",
       "patch": "unifiedDiff"
     },
-    "writeScopeRoots": ["src/pages/", "src/components/"],
+    "writeScopeRoots": ["pages/", "components/"],
     "forbiddenAbsolutePaths": [
       "app.json",
       "app.js",

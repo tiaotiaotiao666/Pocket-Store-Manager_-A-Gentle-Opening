@@ -20,7 +20,7 @@ const loop = require('../desktop/frontend-reconstruct/code-loop.cjs');
 const replay = require('../desktop/frontend-reconstruct/replay.cjs');
 const codeEdit = require('../desktop/frontend-reconstruct/code-edit.cjs');
 
-const CANDIDATE_RELATIVE = 'src/pages/home/index.wxml';
+const CANDIDATE_RELATIVE = 'pages/home/index.wxml';
 const SOURCE_MARKER = 'SECRET_SOURCE_<view class="hero">{{title}}</view>';
 const REPO_ROOT = path.resolve(__dirname, '..');
 const REPLAY_MODULE = path.join(REPO_ROOT, 'desktop', 'frontend-reconstruct', 'replay.cjs');
@@ -34,7 +34,8 @@ function makeAttempt(tag) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'code-replay-' + tag + '-'));
   const attemptDir = path.join(root, 'attempt-1');
   const candidateDir = path.join(attemptDir, 'candidate');
-  fs.mkdirSync(path.join(candidateDir, 'src', 'pages', 'home'), { recursive: true });
+  // 候选目录结构与真实物化一致：pages/ 与 app.json 同在工程根（没有 src/ 这一层）。
+  fs.mkdirSync(path.join(candidateDir, 'pages', 'home'), { recursive: true });
   fs.writeFileSync(path.join(candidateDir, 'app.json'), '{"pages":["pages/home/index"]}\n', 'utf8');
   fs.writeFileSync(path.join(candidateDir, CANDIDATE_RELATIVE), '<view>before</view>\n', 'utf8');
   return { root, attemptDir, candidateDir };
@@ -64,7 +65,8 @@ function realApply() {
 function healthyReproject() {
   return async (input) => {
     const overlayDir = path.join(input.attemptDir, 'code-edit-overlays', 'overlay-' + input.round);
-    fs.mkdirSync(path.join(overlayDir, 'src', 'pages', 'home'), { recursive: true });
+    // overlay 的目录结构与 candidate 一致（pages/ 在根，没有 src/ 这一层）。
+    fs.mkdirSync(path.join(overlayDir, 'pages', 'home'), { recursive: true });
     fs.copyFileSync(
       path.join(input.attemptDir, 'candidate', CANDIDATE_RELATIVE),
       path.join(overlayDir, CANDIDATE_RELATIVE),

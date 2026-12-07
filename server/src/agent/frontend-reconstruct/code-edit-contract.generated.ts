@@ -2,7 +2,7 @@
  * 本文件由 `scripts/frontend-code-edit-contract.cjs` 从 `contracts/frontend-code-edit.v1.json` 自动生成，请勿手改。
  * 使用者：server/src/agent/frontend-reconstruct（只做提案校验，不写盘）
  * 契约版本：frontend-code-edit.v1 / proposal：code-edit.v1
- * 契约摘要：sha256:2fdb2be4649ed49832f9fd251d9c90e8aca3247b8812eab2103e5828c1746366
+ * 契约摘要：sha256:481b0cae28e84135583791c30f8fee514ea610b023b606a3bd640aff3650a21e
  * 重新生成：node scripts/frontend-code-edit-contract.cjs --write
  */
 
@@ -94,7 +94,7 @@ export const FRONTEND_CODE_EDIT_LIMIT_NOTES = Object.freeze({
 export const FRONTEND_CODE_EDIT_EXECUTION_BOUNDARY = Object.freeze({"proposalOnly":true,"serverWritesDisk":false,"desktopMainProcessApplies":true,"adoptRequiresRuntimePass":true,"runtimeUnavailableMeansBlocked":true});
 export const FRONTEND_CODE_EDIT_TURN_DISCIPLINE = Object.freeze({"splitLargeEditsAcrossTurns":true,"truncatedTurnDiscardedWhole":true,"neverAutoExpandLimits":true,"networkAllowlistOwnedByHost":true});
 export const FRONTEND_CODE_EDIT_PAYLOAD_FIELD_BY_OPERATION = Object.freeze({"write":"content","patch":"unifiedDiff"});
-export const FRONTEND_CODE_EDIT_WRITE_SCOPE_ROOTS: readonly string[] = Object.freeze(["src/pages/", "src/components/"]);
+export const FRONTEND_CODE_EDIT_WRITE_SCOPE_ROOTS: readonly string[] = Object.freeze(["pages/", "components/"]);
 export const FRONTEND_CODE_EDIT_FORBIDDEN_ABSOLUTE_PATHS: readonly string[] = Object.freeze(["app.json", "app.js", "app.wxss", "project.config.json", "project.private.config.json", "env.js", "sitemap.json"]);
 export const FRONTEND_CODE_EDIT_FORBIDDEN_PATH_PREFIXES: readonly string[] = Object.freeze(["templates/", "miniprogram/", "node_modules/", ".git/"]);
 

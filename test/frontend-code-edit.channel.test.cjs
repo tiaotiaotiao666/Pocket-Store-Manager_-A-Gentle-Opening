@@ -24,7 +24,7 @@ const defaultReconstruct = require('../desktop/frontend-reconstruct/index.cjs');
 const CHANNEL = 'frontend:run-code-loop';
 const ERROR_CODE_PATTERN = contract.ERROR_CODE_PATTERN;
 const SOURCE_MARKER = 'SECRET_SOURCE_<view class="hero">{{title}}</view>';
-const CANDIDATE_RELATIVE = 'src/pages/home/index.wxml';
+const CANDIDATE_RELATIVE = 'pages/home/index.wxml';
 
 /* ------------------------------------------------------------------ *
  * 夹具
@@ -550,7 +550,7 @@ test('回灌归一：dry-run/verify 的小写码被映射成 CODE_LOOP_*，回�
 
 test('归一规则：合规码原样保留，非法码映射成稳定大写码，空码降级成通用码', () => {
   const one = ipc.normalizeCodeLoopIssues([
-    { code: 'CODE_EDIT_SCHEMA_INVALID', path: 'src/pages/home/index.wxml' },
+    { code: 'CODE_EDIT_SCHEMA_INVALID', path: 'pages/home/index.wxml' },
     { code: 'invalid', message: '缺字段' },
     { code: 'missing.slot' },
     { code: '', message: '没码' },

@@ -57,7 +57,7 @@ function ok(extra) {
 }
 
 /**
- * 结构化失败：`path` 一律是**相对标识**（如 `src/pages/home/index.wxml` / `snapshots` / `root`），
+ * 结构化失败：`path` 一律是**相对标识**（如 `pages/home/index.wxml` / `snapshots` / `root`），
  * 消息里出现的绝对路径（盘符 / UNC / POSIX 多段路径）统一替换成 `<path>`——
  * 这样结果与日志里永远只有 attempt 相对路径 + errno code，不含盘符、用户主目录、attemptDir 全路径。
  */

@@ -379,9 +379,15 @@ export const CODE_TURN_SYSTEM_PROMPT = [
   '你只输出一份有界的 code-edit.v1 补丁提案 JSON；落盘、编译、微信截图验证由宿主完成，你看不到执行结果。',
   '',
   '输出格式（严格）：只输出一个 JSON 对象，顶层键只允许 operations，可选 summary 与 expectedChecks：',
-  '{"operations":[{"op":"write","path":"src/pages/home/index.wxml","content":"<view class=\\"hero\\">…</view>"},',
-  ' {"op":"patch","path":"src/pages/home/index.wxss","unifiedDiff":"@@ -1,3 +1,4 @@\\n .hero {\\n-  background: #fff;\\n+  background: linear-gradient(180deg,#d21 0%,#810 100%);\\n }"},',
-  ' {"op":"delete","path":"src/pages/home/unused.json"}],"summary":"hero 改竖向渐变","expectedChecks":["home.heroGradient"]}',
+  '{"operations":[{"op":"write","path":"pages/home/index.wxml","content":"<view class=\\"hero\\">…</view>"},',
+  ' {"op":"patch","path":"pages/home/index.wxss","unifiedDiff":"@@ -1,3 +1,4 @@\\n .hero {\\n-  background: #fff;\\n+  background: linear-gradient(180deg,#d21 0%,#810 100%);\\n }"},',
+  ' {"op":"delete","path":"pages/home/unused.json"}],"summary":"hero 改竖向渐变","expectedChecks":["home.heroGradient"]}',
+  // 2026-12-07 真实事故：这里原本写 src/pages/...，但候选目录里没有 src/ 这一层
+  // （真源的 src 只是仓库目录名，小程序约定是 app.json 与 pages/ 同在工程根）。
+  // 模型照旧示例写出 src/pages/home/index.wxml → 沙箱在候选里找不到 → 整轮零写入，
+  // 用户只看到「本轮未通过」。路径前缀必须与契约 policies.writeScopeRoots 同源，
+  // 且与「当前候选文件清单」里给出的真实相对路径一致 —— 清单才是权威，示例只是格式演示。
+  '- path 必须是**当前候选文件清单里出现过的相对路径**（原样照抄，不要自己加 src/ 之类的目录前缀，也不要改成绝对路径）。',
   '- 不要输出 contractVersion / requestId / baseTurn，由服务端填写；不要输出解释、注释、Markdown 代码块或前后缀文字。',
   '- summary 用一句简体中文说明这次改了什么（≤ ' + L.maxSummaryChars + ' 字符），不要贴源码。',
   '- expectedChecks 只登记可观察项 id（形如 home.heroGradient），最多 ' + L.maxExpectedChecks + ' 条，可省略。',
@@ -412,7 +418,7 @@ export const CODE_TURN_SYSTEM_PROMPT = [
   '1. 先在参考图里识别区块（页头、主视觉、入口、列表、底部栏…）、每个区块的视觉特征与层级。',
   '2. 再看用户消息里的「我们有什么」：现有区块结构、可用组件、可引用的数据路径与动作、可用图片。',
   '3. 我们有的组件/插槽/数据路径直接用（不要重造）；用组件时**不得自造 props**：属性名只能是用户消息组件清单里列出的真实 props（WXML 里写 kebab-case），清单里没有的属性只能通过自己新建组件或直接写 wxml 结构实现。',
-  '4. 参考图里有、我们没有的组件，自己在 src/components/ 下新建（wxml/wxss/js/json 四件套，纯本地、无第三方库），并在页面 json 的 usingComponents 里注册相对路径。',
+  '4. 参考图里有、我们没有的组件，自己在 components/ 下新建（wxml/wxss/js/json 四件套，纯本地、无第三方库），并在页面 json 的 usingComponents 里注册相对路径。',
   '5. 每轮只改一个区域，改完立刻输出 JSON，等宿主下一轮反馈再继续。',
   '6. 只输出 JSON；如果信息不足、无法给出安全补丁，就只输出 {"operations":[],"summary":"信息不足"}（服务端按失败处理，不会写入任何文件）。',
   '7. 不要输出任何命令、安装步骤或对源码的长篇解释。',

@@ -287,9 +287,17 @@ function issuesFromVerify(result) {
   for (const item of Array.isArray(result && result.interactions) ? result.interactions : []) {
     const status = normalizeStatus(item && item.status);
     if (status === STATUS.PASS || item && item.critical === false) continue;
+    const label = truncate(item && (item.label || item.id), 60);
+    // 2026-12-07：原来只回灌「关键交互 X 状态：BLOCKED」，把 detail 丢了 ——
+    // 模型收到后不知道「期望什么 / 实际缺什么」，下一轮只能瞎猜。
+    // detail 是宿主侧的真实观测（例如「首页未渲染 .home__cta、home.goMenu 动作锚点
+    // 或可点击的「开始点餐」文案节点」），必须一并回灌，且不含源码/路径/密钥。
+    const detail = typeof (item && item.detail) === 'string' && item.detail !== ''
+      ? '；实际：' + truncate(item.detail, 120)
+      : '';
     issues.push({
       code: status === STATUS.FAIL ? 'CODE_EDIT_RUNTIME_INTERACTION_FAIL' : 'CODE_EDIT_RUNTIME_INTERACTION_NOT_RUN',
-      message: '关键交互 ' + truncate(item && (item.label || item.id), 60) + ' 状态：' + status,
+      message: '关键交互 ' + label + ' 状态：' + status + detail,
     });
   }
   if (issues.length === 0) {

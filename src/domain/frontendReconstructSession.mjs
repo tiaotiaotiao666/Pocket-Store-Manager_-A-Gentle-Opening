@@ -549,10 +549,18 @@ const CODE_EDIT_MAX_ISSUES = 8;
  * 端点级错误码 → 人话（按主 agent 确认的口径，不自造成功语义）。
  *
  * 422/CODE_EDIT_* 一律是「本轮无可用补丁」，绝不描述成「完成但没改动」。
+ *
+ * @param {string} code            错误码（可带 FRONTEND_ 前缀）
+ * @param {string} [detailMessage] 主进程/服务端返回的具体 message。
+ *   入参校验类错误（PAYLOAD_INVALID / *_REQUEST_INVALID 等）必须优先展示它 ——
+ *   主进程早已给出「不认识的参数：previewOnly」这种精确原因，丢掉它用户只能看到
+ *   「入参校验未通过」而无从排查（2026-12-07 真实踩到：主进程未重启导致新键被拒，
+ *   界面却只说一句笼统话）。
  */
-export function describeCodeEditFailure(code) {
+export function describeCodeEditFailure(code, detailMessage) {
   const raw = typeof code === 'string' ? code.trim() : '';
   if (!raw) return '本轮没有拿到可用的补丁，未做任何修改。';
+  const detail = typeof detailMessage === 'string' ? detailMessage.trim() : '';
   // 主进程的码带 `FRONTEND_` 前缀（如 FRONTEND_PAYLOAD_INVALID），服务端/循环的码不带。
   // 之前只按「不带前缀」的字面量匹配，于是主进程侧的码全部落到兜底句，用户只看到
   // 「本轮未通过」而看不到真正原因（2026-12-07 真实踩到：点按钮 9ms 失败，界面说不出为什么）。
@@ -581,7 +589,12 @@ export function describeCodeEditFailure(code) {
     return 'Base 骨架没能复制成候选；已清理干净，可以直接重试。';
   }
   if (value === 'WORKSPACE_INVALID') return '项目私有工作区不可用，本次没有起跑。';
-  if (value === 'PAYLOAD_INVALID') return '这次请求没通过主进程的入参校验，没有发出任何修改。';
+  if (value === 'PAYLOAD_INVALID') {
+    // 主进程已给出精确原因（如「不认识的参数：previewOnly」），优先展示，别用笼统话盖掉。
+    return detail
+      ? '这次请求没通过主进程的入参校验：' + detail
+      : '这次请求没通过主进程的入参校验，没有发出任何修改。';
+  }
   if (value === 'ATTEMPT_INVALID') return '这个候选轮次号不可用：留空可以按 Base 骨架重新起跑。';
   if (value === 'CODE_TURN_MODEL_TRUNCATED' || value === 'CODE_LOOP_TURN_TRUNCATED') {
     return '模型输出被截断，本轮补丁整轮作废（不做部分应用）。';
@@ -776,14 +789,17 @@ export function buildCodeEditProcessView(input = {}) {
   }
 
   const passed = status === FRONTEND_CODE_EDIT_STATUS.PASS;
+  // 主进程/服务端返回的具体 message（如「不认识的参数：previewOnly」）：
+  // 入参校验类错误必须把它透给 describeCodeEditFailure，否则用户只看到笼统话无从排查。
+  const resultMessage = result && typeof result.message === 'string' ? result.message : '';
   const adoptBlockedReason = !mode
     ? null
-    : (passed ? null : (code ? describeCodeEditFailure(code) : CODE_EDIT_STATUS_LABELS[status]));
+    : (passed ? null : (code ? describeCodeEditFailure(code, resultMessage) : CODE_EDIT_STATUS_LABELS[status]));
 
   const summary = result && typeof result.summary === 'string' ? text(safeString(result.summary), 240) : '';
   const fallbackHeadline = passed
     ? CODE_EDIT_STATUS_LABELS.PASS
-    : (code ? describeCodeEditFailure(code) : CODE_EDIT_STATUS_LABELS[status]);
+    : (code ? describeCodeEditFailure(code, resultMessage) : CODE_EDIT_STATUS_LABELS[status]);
   const headline = status === FRONTEND_CODE_EDIT_STATUS.RUNNING
     ? '正在按参考图改候选代码…'
     : (status === FRONTEND_CODE_EDIT_STATUS.NOT_RUN

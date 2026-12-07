@@ -80,7 +80,7 @@ function makeDeps(calls) {
   };
 }
 
-test('预览模式：补丁真的落盘，终态 NOT_RUN（绝不 PASS），后续三步一次都不跑', async (t) => {
+test('预览模式：补丁真的落盘，终态 NOT_RUN（绝不 PASS），微信验证与可观察项不跑', async (t) => {
   const { attemptDir, candidateDir } = makeAttempt(t, 'on');
   const calls = { apply: 0, rollback: 0, reproject: 0, dryRun: 0, verify: 0, compare: 0 };
 
@@ -100,14 +100,26 @@ test('预览模式：补丁真的落盘，终态 NOT_RUN（绝不 PASS），后�
     NEW_CONTENT,
     '候选文件里必须真的是 AI 写的新正文（否则「看结果」是假的）',
   );
-  assert.equal(calls.reproject, 0, '预览模式不得跑投影刷新');
-  assert.equal(calls.dryRun, 0, '预览模式不得跑静态校验');
+  // 2026-12-07 变更：预览模式**要跑**投影刷新与静态校验（dryRun），
+  // 因为采用链路（adoptCandidate）需要 dry-run 证据做静态门禁；
+  // 只跳过微信真实验证与可观察项对照。
+  assert.equal(calls.reproject, 1, '预览模式必须跑投影刷新（adopt 依赖 overlay）');
+  assert.equal(calls.dryRun, 1, '预览模式必须跑静态校验（adopt 的静态门禁靠它）');
   assert.equal(calls.verify, 0, '预览模式不得跑微信真实验证');
   assert.equal(calls.compare, 0, '预览模式不得跑可观察项对照');
   assert.equal(calls.rollback, 0, '预览模式不得回滚（补丁要留着给用户看）');
   assert.equal(result.status, 'NOT_RUN', '预览模式终态必须如实为 NOT_RUN，实际：' + result.status);
   assert.notEqual(result.status, 'PASS', '预览模式绝不能写 PASS');
   assert.equal(result.code, loop.CODES.PREVIEW_ONLY);
+
+  // 采用链路要的两份证据必须真的写盘。
+  const dryEvidence = path.join(attemptDir, 'verification', 'dry-run', 'frontend-dry-run.json');
+  const runtimeEvidence = path.join(attemptDir, 'verification', 'runtime', 'frontend-runtime.json');
+  assert.ok(fs.existsSync(dryEvidence), '必须写 dry-run 证据（adopt 的 latestDryRun 读它）');
+  assert.ok(fs.existsSync(runtimeEvidence), '必须写 runtime 证据（adopt 的 latestRuntimeEvidence 读它）');
+  const runtime = JSON.parse(fs.readFileSync(runtimeEvidence, 'utf8'));
+  assert.equal(runtime.status, 'NOT_RUN', 'runtime 证据必须如实为 NOT_RUN（让 adopt 走 partialConfirmed）');
+  assert.equal(runtime.previewOnly, true);
 });
 
 test('预览模式关闭或非 true 时，完整流程必须照跑（默认行为不变）', async (t) => {

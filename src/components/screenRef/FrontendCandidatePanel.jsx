@@ -119,8 +119,13 @@ export default function FrontendCandidatePanel({
   });
   // 跑过（或正在跑）但没有真实 PASS → 一律不放行采用；完全没跑过时不额外挡既有门槛。
   const codeEditAttempted = codeEdit.running || codeEdit.view.status !== 'NOT_RUN';
-  const codeEditBlocksAdopt = codeEditAttempted && codeEdit.view.canAdopt !== true;
-  const adoptGateDisabled = adoptDisabled || codeEditBlocksAdopt;
+  // 预览模式（用户主动勾选「只预览结果」）例外：终态 NOT_RUN 但补丁已落盘、静态校验已跑，
+  // 用户要「能采用候选按骨架继续生成小程序」。这时放行采用，走 partialConfirmed 分支。
+  const isPreviewResult = previewOnly === true && codeEdit.view.code === 'CODE_LOOP_PREVIEW_ONLY';
+  const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit.view.canAdopt !== true;
+  const adoptGateDisabled = isPreviewResult
+    ? !partialConfirmed
+    : (adoptDisabled || codeEditBlocksAdopt);
 
   // partial 的确认只对「当前这个候选」有效：换候选/重开后必须重新由用户勾选，
   // 绝不让上一次的勾选自动替新候选背书。
@@ -144,13 +149,24 @@ export default function FrontendCandidatePanel({
    */
   const adoptActions = (
     <div className="screen-ref-actions">
+      {isPreviewResult ? (
+        <label className="screen-ref-note" htmlFor="frontend-adopt-partial-confirm">
+          <input
+            type="checkbox"
+            id="frontend-adopt-partial-confirm"
+            checked={partialConfirmed}
+            onChange={(event) => setPartialConfirmed(event.target.checked === true)}
+          />
+          {' '}我知道这次没跑微信真实验证，仍要采用并按骨架继续制作
+        </label>
+      ) : null}
       <button
         type="button"
         id="frontend-adopt-button"
         className="btn btn-primary"
         disabled={adoptGateDisabled}
         onClick={() => {
-          if (typeof onAdopt === 'function') onAdopt(needsPartialConfirm ? partialConfirmed : false);
+          if (typeof onAdopt === 'function') onAdopt(isPreviewResult ? true : (needsPartialConfirm ? partialConfirmed : false));
         }}
       >
         采用候选 · 按这个骨架继续制作

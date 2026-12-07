@@ -84,12 +84,15 @@ test('T4-3 默认关闭时既有 DSL 门槛与文案一字不改', () => {
   const panel = read(PANEL_PATH);
   // 既有采用门槛必须原样保留（实验只是「再或一个条件」）。
   assert.match(panel, /const adoptDisabled = !safe\.canAdopt \|\| \(needsPartialConfirm && !partialConfirmed\);/);
-  assert.match(panel, /const codeEditBlocksAdopt = codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
-  assert.match(panel, /const adoptGateDisabled = adoptDisabled \|\| codeEditBlocksAdopt;/);
+  // 2026-12-07：预览模式（isPreviewResult）例外放行采用（走 partialConfirmed），
+  // 非预览时仍然是「没 PASS 就禁用」。
+  assert.match(panel, /const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
   // 既有按钮、文案、id、回调都不动。
   assert.match(panel, /id="frontend-adopt-button"/);
   assert.match(panel, /采用候选 · 按这个骨架继续制作/);
-  assert.match(panel, /if \(typeof onAdopt === 'function'\) onAdopt\(needsPartialConfirm \? partialConfirmed : false\);/);
+  // 2026-12-07：预览模式（isPreviewResult）采用时直接传 partialConfirmed=true
+  // （用户已在预览勾选框里显式确认过「知道没跑微信验证」）；非预览仍走原逻辑。
+  assert.match(panel, /if \(typeof onAdopt === 'function'\) onAdopt\(isPreviewResult \? true : \(needsPartialConfirm \? partialConfirmed : false\)\);/);
   assert.match(panel, /id="frontend-discard-button"/);
   assert.match(panel, /id="frontend-verify-button"/);
   assert.match(panel, /id="frontend-build-button"/);
@@ -408,7 +411,7 @@ test('T4-9 未 PASS 时采用按钮禁用并给人话原因，PASS 后沿用既�
   const panel = read(PANEL_PATH);
   // 采用按钮的 disabled 只看两件事：既有门槛 + 实验未 PASS。
   assert.match(panel, /disabled=\{adoptGateDisabled\}/);
-  assert.match(panel, /const codeEditBlocksAdopt = codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
+  assert.match(panel, /const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
   assert.match(panel, /codeEdit\.view\.adoptBlockedReason/, '未 PASS 必须给出人话原因');
   // 原因文案来自纯函数（人话映射），面板里不写第二套判断。
   assert.doesNotMatch(panel, /实验模式还没有跑过/, '面板不得自己拼状态文案');
@@ -817,7 +820,7 @@ test('T27-4 未 PASS 时采用按钮禁用；撤销沿用既有入口、不自�
   const panel = read(PANEL_PATH);
   assert.match(panel, /disabled=\{adoptGateDisabled\}/);
   assert.match(panel, /const codeEditAttempted = codeEdit\.running \|\| codeEdit\.view\.status !== 'NOT_RUN';/);
-  assert.match(panel, /const codeEditBlocksAdopt = codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
+  assert.match(panel, /const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
   // 撤销沿用项目既有入口：面板不新增第二个撤销按钮，也不自动重跑。
   assert.doesNotMatch(panel, /id="frontend-undo/, '撤销不新增第二个入口（沿用项目既有）');
   assert.doesNotMatch(panel, /setTimeout|setInterval/, '面板不得自动重试');

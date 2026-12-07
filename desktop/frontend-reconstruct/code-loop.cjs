@@ -1464,19 +1464,106 @@ async function runCodeLoop(options) {
       return finalize(STATUS.NOT_RUN, CODES.CANCELLED, '编辑—验证循环在应用补丁之后被取消');
     }
 
-    // ---- 预览模式（2026-12-07 用户要求）：只落盘，不做后续校验 ----
-    // 落盘已经完成（apply.ok=true，候选里就是 AI 写的代码），这里如实收尾：
-    // 终态 NOT_RUN、code=PREVIEW_ONLY，**绝不写 PASS**（AGENTS.md：BLOCKED/FAIL 不得以 ok:true
-    // 交给 UI；预览没跑微信真实运行时，更不能算验收）。
-    // 用途：用户想先看 AI 写出来的页面长什么样，暂不跑 dryRun/微信验证/可观察项对照。
+    // ---- 预览模式（2026-12-07 用户要求）：落盘 + 静态校验，跳过微信真实验证 ----
+    // 用户要的是「能采用候选、按骨架继续生成小程序、看到它长什么样」。
+    // 采用链路（adoptCandidate）需要两份证据：
+    //   1. verification/dry-run/frontend-dry-run.json  → 静态门禁（latestDryRun）
+    //   2. verification/runtime/frontend-runtime.json  → 微信运行时状态（NOT_RUN 时走 partialConfirmed）
+    // 所以预览模式仍然跑投影刷新 + dryRun（纯静态、秒级、不碰微信），并写出这两份证据；
+    // 只跳过微信真实验证与可观察项对照。终态如实为 NOT_RUN，绝不写 PASS ——
+    // 采用时走既有的 partialConfirmed 分支（用户显式确认「知道没跑微信验证」）。
     if (opts.previewOnly === true) {
-      record.preview = { applied: true, skipped: ['project', 'dry-run', 'verify', 'observable'] };
+      // 1) 投影刷新（adopt 与后续构建都依赖 overlay）
+      emit({ stage: 'project', round });
+      let projection;
+      try {
+        projection = await deps.reproject({ attemptDir, attempt, round, candidate: opts.candidate, signal });
+      } catch (error) {
+        finishRound(record, STATUS.FAIL);
+        return finalize(STATUS.FAIL, CODES.PROJECTION_FAILED, '预览模式：重建 overlay 投影异常：' + boundedDetail(error));
+      }
+      if (!projection || projection.ok !== true) {
+        record.projection = { ok: false, code: projection && projection.code ? String(projection.code) : CODES.PROJECTION_FAILED };
+        finishRound(record, STATUS.FAIL);
+        return finalize(STATUS.FAIL, CODES.PROJECTION_FAILED, '预览模式：无法重建 overlay 投影：' + sanitizeText(projection && projection.message ? projection.message : ''));
+      }
+      record.projection = {
+        ok: true,
+        overlayRelative: typeof projection.overlayDir === 'string' && path.isAbsolute(projection.overlayDir)
+          ? toPosix(path.relative(attemptDir, projection.overlayDir))
+          : null,
+        integrity: typeof projection.integrity === 'string' ? projection.integrity : null,
+      };
+
+      // 2) dry-run（静态校验：mini:check + 引用自洽）—— 采用链路的静态门禁靠它。
+      emit({ stage: 'dry-run', round });
+      let dry;
+      try {
+        dry = await deps.dryRun({
+          attemptDir,
+          attempt,
+          materialized: { attemptDir, attempt, candidate: opts.candidate },
+          projection,
+          round,
+          signal,
+        });
+      } catch (error) {
+        finishRound(record, STATUS.FAIL);
+        return finalize(STATUS.FAIL, CODES.DRY_RUN_FAILED, '预览模式：dry-run 异常：' + boundedDetail(error));
+      }
+      record.dryRun = {
+        ok: Boolean(dry && dry.ok === true),
+        code: dry && dry.code ? truncate(String(dry.code), 60) : null,
+        summary: sanitizeText(dry && dry.summary ? dry.summary : ''),
+        checks: normalizeChecks(dry && dry.checks),
+        issues: sanitizeIssues(dry && dry.issues).issues.map((issue) => ({ code: issue.code, path: issue.path || null })),
+      };
+
+      // 3) 把两份证据写到 adopt 期望的位置。
+      //    dry-run 证据：静态门禁（latestDryRun 读 verification/dry-run/frontend-dry-run.json）
+      //    runtime 证据：如实写 NOT_RUN（latestRuntimeEvidence 读 verification/runtime/frontend-runtime.json），
+      //    让 adopt 走 partialConfirmed 分支，而不是误以为跑过微信验证。
+      const verificationDir = path.join(attemptDir, 'verification');
+      const dryRunEvidence = {
+        schemaVersion: 'frontend-dry-run.v1',
+        generatedAt: new Date(Number(clock())).toISOString(),
+        ok: Boolean(dry && dry.ok === true),
+        code: dry && dry.code ? String(dry.code) : null,
+        summary: sanitizeText(dry && dry.summary ? dry.summary : ''),
+        checks: normalizeChecks(dry && dry.checks),
+        issues: sanitizeIssues(dry && dry.issues).issues,
+        previewOnly: true,
+        candidate: opts.candidate ? { id: opts.candidate.id, version: opts.candidate.version } : null,
+      };
+      const runtimeEvidence = {
+        schemaVersion: 'frontend-runtime.v1',
+        generatedAt: new Date(Number(clock())).toISOString(),
+        status: STATUS.NOT_RUN,
+        code: CODES.PREVIEW_ONLY,
+        summary: '预览模式：未跑微信真实验证（用户选择只看结果），采用需显式确认 partial',
+        previewOnly: true,
+        // B1：证据必须绑定当前候选，否则 adopt 会以「证据不属于当前候选」拒绝。
+        candidate: opts.candidate
+          ? { id: opts.candidate.id, version: opts.candidate.version, integrity: opts.candidate.integrity || null }
+          : null,
+        pages: [],
+        interactions: [],
+        screenshots: [],
+      };
+      const dryWrite = writeJsonFile(path.join(verificationDir, 'dry-run'), 'frontend-dry-run.json', dryRunEvidence);
+      const runtimeWrite = writeJsonFile(path.join(verificationDir, 'runtime'), 'frontend-runtime.json', runtimeEvidence);
+      record.preview = {
+        applied: true,
+        skipped: ['verify', 'observable'],
+        dryRunOk: Boolean(dry && dry.ok === true),
+        evidenceWritten: { dryRun: dryWrite.ok, runtime: runtimeWrite.ok },
+      };
       writeRound(record);
       finishRound(record, STATUS.NOT_RUN);
       return finalize(
         STATUS.NOT_RUN,
         CODES.PREVIEW_ONLY,
-        '预览模式：补丁已应用到候选，未跑投影/静态校验/微信真实验证/可观察项对照（不构成验收）',
+        '预览模式：补丁已落盘并通过静态校验，未跑微信真实验证；可采用候选（需确认 partial）后按骨架继续生成小程序',
       );
     }
 

@@ -90,8 +90,37 @@ test('create → save → load 往返，updatedAt 由主进程回填', async () 
   assert.ok(!fs.existsSync(`${file}.tmp`));
 });
 
-test('原子写覆盖已存在文件后内容稳定（Windows 三步法）', async () => {
-  const dir = makeTempDir('p0-atomic-');
+test('主进程 phase 白名单与前端 PHASES 同源：前端在用的每个阶段都不能被静默降级成 home', async () => {
+  // 2026-12-07 真实事故：主进程白名单原本漏了 `frontend-reconstruct`，
+  // 用户在「页面骨架 → 参考图重构」停留时，project-store.cjs:210 的校验把它
+  // **静默降级成 home** —— 重开应用回到「选择方案」页，看不到已选好的骨架。
+  // 数据本身没丢（build.candidates / selectedId 都在），只丢了「走到哪一步」，
+  // 但用户看到的是「我写的东西不见了」。这条断言让任何新增阶段都必须同时登记到两边。
+  // Windows 下动态 import 必须用 file:// URL（直接传绝对路径会 ERR_UNSUPPORTED_ESM_URL_SCHEME）。
+  const { pathToFileURL } = require('node:url');
+  const { PHASES: FRONTEND_PHASES } = await import(
+    pathToFileURL(path.join(REPO, 'src', 'state', 'constants.mjs')).href
+  );
+  const { store } = makeStore();
+  const { created } = await createAndSave(store);
+
+  const values = Object.values(FRONTEND_PHASES);
+  assert.ok(values.length > 0, '前端 PHASES 不应为空');
+
+  for (const phase of values) {
+    const loaded = await store.loadProject(created.projectId);
+    const saved = await store.saveProject(created.projectId, { ...loaded.doc, phase });
+    assert.ok(saved.savedAt, `phase=${phase} 应保存成功`);
+    const reread = await store.loadProject(created.projectId);
+    assert.strictEqual(
+      reread.doc.phase,
+      phase,
+      `前端阶段 ${phase} 被主进程改成了 ${reread.doc.phase}（不在白名单里会被静默降级成 home）`,
+    );
+  }
+});
+
+test('原子写覆盖已存在文件后内容稳定（Windows 三步法）', async () => {  const dir = makeTempDir('p0-atomic-');
   const target = path.join(dir, 'project.json');
   await writeFileAtomic(target, '{"v":1}\n');
   await writeFileAtomic(target, '{"v":2}\n');

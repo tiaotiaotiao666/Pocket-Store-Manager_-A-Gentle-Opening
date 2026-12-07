@@ -27,6 +27,12 @@ const PHASES = Object.freeze([
   'features',
   'building',
   'template-pick',
+  // 2026-12-07 真实事故：这里原本漏了 frontend-reconstruct，导致用户在
+  // 「页面骨架 → 参考图重构」停留时，下面 :210 的白名单校验把它**静默降级成 home**，
+  // 重开应用就回到了「选择方案」页，看不到已经选好的骨架（数据本身没丢，只丢阶段）。
+  // 该值必须与 src/state/constants.mjs 的 PHASES.FRONTEND_RECONSTRUCT 保持一致，
+  // 现有测试 test/project-store.*.test.cjs 会钉住两边的枚举同源。
+  'frontend-reconstruct',
   'store-info',
   'prompt-studio',
   'image-review',

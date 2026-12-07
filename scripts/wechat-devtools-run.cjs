@@ -1724,6 +1724,40 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
     }
   }
 
+  /**
+   * 2026-12-07 真实事故：AI 照图复刻时把「进菜单」做成了卡片入口
+   * （`<view class="entry" bind:tap="goMenu">` + 文案「到店自提」），入口真实存在且可用，
+   * 但下面 tapByLabel / .home__cta / [data-action] 三条判据都不认识这种写法，
+   * 于是把「入口存在」误判成「首页未渲染入口」→ BLOCKED。
+   *
+   * 这里补第四条判据：**静态读候选首页 WXML，找出任何绑定了 goMenu 事件的元素**，
+   * 用它的 class 生成选择器做真实点击。AI 怎么写都能定位，且仍是真点击（不是直调处理器）。
+   *
+   * 返回 null 表示候选源码里确实没有任何 goMenu 绑定（那才是真的没入口）。
+   */
+  function findGoMenuSelectorFromSource() {
+    let wxml = '';
+    try {
+      wxml = fs.readFileSync(path.join(projectRoot, 'pages', 'home', 'index.wxml'), 'utf8');
+    } catch {
+      return null;
+    }
+    // 匹配带 bind:tap / bindtap / catch:tap 且值为 goMenu 的开始标签
+    const tagPattern = /<([a-zA-Z][\w-]*)\b([^>]*)>/g;
+    let match;
+    while ((match = tagPattern.exec(wxml)) !== null) {
+      const attrs = match[2] || '';
+      if (!/(?:bind|catch):?tap\s*=\s*["']\s*goMenu\s*["']/.test(attrs)) continue;
+      const classMatch = /class\s*=\s*["']([^"']+)["']/.exec(attrs);
+      if (!classMatch) continue;
+      // class 可能是多个，取第一个做选择器（够定位，微信选择器按 class 匹配）
+      const firstClass = classMatch[1].trim().split(/\s+/)[0];
+      if (!firstClass) continue;
+      return { selector: '.' + firstClass, tag: match[1], className: firstClass };
+    }
+    return null;
+  }
+
   // 新骨架（FrontendPack 覆盖页）不再复用 Base 类名，必要时按可见文案做真实点击。
   async function tapByLabel(page, labels) {
     for (const selector of ['button', '.fp-cand__button', 'view']) {
@@ -1797,13 +1831,31 @@ async function probeClickChain(miniProgram, shotsDir, context = {}) {
         cta = await home.$('[data-action="home.goMenu"]');
         if (cta) ctaPath = 'CLICK（真实点击·候选 [data-action="home.goMenu"]）';
       }
+      // tapByLabel 命中时它内部已经 tap 过了，所以用 clicked 标记区分，避免重复点击。
+      let clicked = false;
       if (!cta) {
         const byLabel = await tapByLabel(home, ['开始点餐', '开始点菜', '去点餐']);
-        if (!byLabel) return { status: 'BLOCKED', detail: '首页未渲染 .home__cta、home.goMenu 动作锚点或可点击的「开始点餐」文案节点' };
-        ctaPath = 'CLICK（真实点击·按可见文案「' + byLabel.label + '」，新骨架无 Base 类名）';
-      } else {
-        await cta.tap();
+        if (byLabel) {
+          ctaPath = 'CLICK（真实点击·按可见文案「' + byLabel.label + '」，新骨架无 Base 类名）';
+          clicked = true;
+        } else {
+          // 第四条判据：候选源码里任何绑定了 goMenu 的元素（AI 自由决定形式时最常见的写法，
+          // 例如把「到店自提」卡片做成入口）。仍是真实点击，不是直调处理器。
+          const fromSource = findGoMenuSelectorFromSource();
+          if (fromSource) {
+            const node = await home.$(fromSource.selector);
+            if (node) {
+              cta = node;
+              ctaPath = 'CLICK（真实点击·候选源码里 bind:tap="goMenu" 的 <' + fromSource.tag
+                + ' class="' + fromSource.className + '">）';
+            }
+          }
+          if (!cta) {
+            return { status: 'BLOCKED', detail: '首页未渲染 .home__cta、home.goMenu 动作锚点、可点击的「开始点餐」文案节点，也没有绑定 goMenu 的元素' };
+          }
+        }
       }
+      if (!clicked) await cta.tap();
       await sleep(2500);
       const current = await miniProgram.currentPage();
       const route = current ? current.path : '';

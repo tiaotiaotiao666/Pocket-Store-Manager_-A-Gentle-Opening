@@ -4,6 +4,8 @@ import { APP_INTERCEPTOR } from '@nestjs/core';
 
 import { SessionAuthGuard } from '../../common/auth/session-auth.guard';
 import { PrismaModule } from '../../database/prisma.module';
+import { ModelGatewayModule } from '../../model-gateway/model-gateway.module';
+import { ModelGateway } from '../../model-gateway/model-gateway.service';
 import { AGENT_CHAT_MODEL } from '../agent.types';
 import { AgentAuthGuard } from '../agent-auth.guard';
 import {
@@ -64,7 +66,7 @@ function sharedModelSchedulerFromConfig(config: ConfigService): ModelCallSchedul
  * - 它不参与上游并发计算，也不替代 ModelCallScheduler。
  */
 @Module({
-  imports: [PrismaModule],
+  imports: [PrismaModule, ModelGatewayModule],
   controllers: [WorkspaceAgentController],
   providers: [
     WorkspaceAgentService,
@@ -72,12 +74,13 @@ function sharedModelSchedulerFromConfig(config: ConfigService): ModelCallSchedul
     AgentAuthGuard,
     {
       provide: AGENT_CHAT_MODEL,
-      useFactory: (config: ConfigService) => {
+      useFactory: (config: ConfigService, gateway: ModelGateway) => {
         const scheduler = sharedModelSchedulerFromConfig(config);
         return new DeepseekChatModel({
-          // 单一出口：fetch 注入点再包一层调度器（已在槽位内时自动透传，不会二次排队）。
+          // 单一出口：先过统一 ModelGateway（台账/配额/脱敏），再包一层调度器
+          // （已在槽位内时自动透传，不会二次排队）。
           fetch: createScheduledFetch(
-            (input: string, init?: RequestInit) => fetch(input, init),
+            gateway.createFetch({ provider: 'deepseek', operation: 'workspace-agent' }),
             scheduler,
             'workspace-agent',
           ),
@@ -85,7 +88,7 @@ function sharedModelSchedulerFromConfig(config: ConfigService): ModelCallSchedul
           scheduler,
         });
       },
-      inject: [ConfigService],
+      inject: [ConfigService, ModelGateway],
     },
     { provide: WORKSPACE_AGENT_RPC_PROXY, useClass: UnavailableWorkspaceRpcProxy },
     {

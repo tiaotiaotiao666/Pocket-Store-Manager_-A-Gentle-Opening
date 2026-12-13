@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { withModelGatewayContext } from '../../model-gateway/model-gateway.types';
 import { AGENT_FETCH } from '../agent.types';
 import {
   ERROR_CODES,
@@ -497,15 +498,27 @@ export class DeepseekAgentProvider implements AgentProvider {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(`${settings.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${settings.apiKey}`,
-        },
-        body: JSON.stringify(requestBody),
-        signal: controller.signal,
-      });
+      response = await this.fetchImpl(
+        `${settings.baseUrl}/chat/completions`,
+        withModelGatewayContext(
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${settings.apiKey}`,
+            },
+            body: JSON.stringify(requestBody),
+            signal: controller.signal,
+          },
+          {
+            // C5-A1：台账只记脱敏元数据（operation/provider/model/imageCount）。
+            operation: imageCount > 0 ? 'agent-extract-vision' : 'agent-extract',
+            provider: 'deepseek',
+            model,
+            imageCount,
+          },
+        ),
+      );
     } catch (error) {
       const aborted = timedOut || (error instanceof Error && error.name === 'AbortError');
       this.logger.warn(

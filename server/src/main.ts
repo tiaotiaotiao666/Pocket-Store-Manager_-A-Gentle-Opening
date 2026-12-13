@@ -8,6 +8,7 @@ import { AppModule } from './app.module';
 import { resolveRequestId } from './common/request-id';
 import { resolveMediaStorageDirectory } from './media/media-storage';
 import { normalizeServerProfile } from './common/config/server-profile';
+import { readMaxBodyBytes as readModelProxyMaxBodyBytes } from './model-proxy/model-proxy.service';
 import {
   assertCloudRuntimeConfig,
   CloudConfigError,
@@ -19,6 +20,9 @@ import {
  * 只有这一段路由放宽，其它路由保持原有 100kb 行为。
  */
 export const AGENT_ROUTE_PREFIX = '/api/v1/agent';
+
+/** C5-A1：纯模型代理路由前缀（多模态 base64 需要比默认 100kb 更大的 JSON 上限）。 */
+export const MODEL_PROXY_ROUTE_PREFIX = '/api/v1/model-proxy';
 
 /** 与 C-SERVER-ENV@1 一致：默认 2 MiB，允许 256 KiB ~ 8 MiB。 */
 export const DEFAULT_AGENT_MAX_BODY_BYTES = 2097152;
@@ -192,14 +196,17 @@ export function createBodyLimitErrorHandler() {
  * 显式注册 body parser（配合 `NestFactory.create(AppModule, { bodyParser: false })`）。
  *
  * 1. `/api/v1/agent` 使用 AGENT_MAX_BODY_BYTES（默认 2 MiB），覆盖 v2 图片 base64。
- * 2. 其它路由沿用 express 默认 100kb，行为与改造前保持一致。
- * 3. 超限错误统一转成 JSON 413，不返回 HTML 堆栈。
+ * 2. `/api/v1/model-proxy` 使用 MODEL_PROXY_MAX_BODY_BYTES（默认 2 MiB）。
+ * 3. 其它路由沿用 express 默认 100kb，行为与改造前保持一致。
+ * 4. 超限错误统一转成 JSON 413，不返回 HTML 堆栈。
  */
 export function configureBodyParsers(
   app: INestApplication,
   agentMaxBodyBytes: number = resolveAgentMaxBodyBytes(),
+  modelProxyMaxBodyBytes: number = readModelProxyMaxBodyBytes(),
 ): void {
   app.use(AGENT_ROUTE_PREFIX, json({ limit: agentMaxBodyBytes }));
+  app.use(MODEL_PROXY_ROUTE_PREFIX, json({ limit: modelProxyMaxBodyBytes }));
   app.use(json({ limit: DEFAULT_JSON_BODY_LIMIT }));
   app.use(urlencoded({ extended: true, limit: DEFAULT_JSON_BODY_LIMIT }));
   app.use(createBodyLimitErrorHandler());

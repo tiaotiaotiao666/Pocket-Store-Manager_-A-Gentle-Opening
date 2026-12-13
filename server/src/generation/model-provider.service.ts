@@ -1,4 +1,6 @@
-import { Injectable, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { Inject, Injectable, Optional, ServiceUnavailableException, UnprocessableEntityException } from '@nestjs/common';
+import { MODEL_GATEWAY_FETCH, type GatewayFetch } from '../model-gateway/model-gateway.tokens';
+import { withModelGatewayContext } from '../model-gateway/model-gateway.types';
 
 type ProviderConfig = { baseUrl: string; apiKey: string; imageModel: string; visionModel: string; timeoutMs: number };
 
@@ -23,6 +25,25 @@ function getProviderConfig(): ProviderConfig {
 
 @Injectable()
 export class ModelProviderService {
+  /**
+   * C5-A1：旧计费路由的模型请求也统一经过 ModelGateway（台账 + 配额 + 脱敏）。
+   *
+   * 注入是可选的：既有测试直接 `new ModelProviderService()` + stub 全局 fetch；
+   * 生产装配（GenerationModule）一定注入 Gateway 出口。
+   */
+  constructor(
+    @Optional() @Inject(MODEL_GATEWAY_FETCH) private readonly gatewayFetch?: GatewayFetch,
+  ) {}
+
+  private callModel(
+    url: string,
+    init: RequestInit,
+    context: { operation: string; provider: string; model: string; imageCount: number },
+  ): Promise<Response> {
+    if (!this.gatewayFetch) return fetch(url, init);
+    return this.gatewayFetch(url, withModelGatewayContext(init, context));
+  }
+
   status() {
     const config = getProviderConfig();
     return {
@@ -51,13 +72,13 @@ export class ModelProviderService {
         form.append('size', '512x512');
         form.append('response_format', 'b64_json');
         for (const reference of references) form.append('image[]', new Blob([reference.data], { type: reference.mimeType }), reference.fileName);
-        response = await fetch(`${config.baseUrl}/images/edits`, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}` }, body: form, signal: controller.signal });
+        response = await this.callModel(`${config.baseUrl}/images/edits`, { method: 'POST', headers: { Authorization: `Bearer ${config.apiKey}` }, body: form, signal: controller.signal }, { operation: 'legacy-icon-edit', provider: process.env.IMAGE_PROVIDER_NAME || 'configured-image-api', model: config.imageModel, imageCount: 1 });
       } else {
-        response = await fetch(`${config.baseUrl}/images/generations`, {
+        response = await this.callModel(`${config.baseUrl}/images/generations`, {
           method: 'POST', signal: controller.signal,
           headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ model: config.imageModel, prompt, size: '512x512', n: 1, response_format: 'b64_json' }),
-        });
+        }, { operation: 'legacy-icon-image', provider: process.env.IMAGE_PROVIDER_NAME || 'configured-image-api', model: config.imageModel, imageCount: 1 });
       }
       const payload = await this.readResponse(response);
       if (!response.ok) throw new ServiceUnavailableException({ code: 'IMAGE_PROVIDER_FAILED', message: '图像模型请求失败。请检查模型服务配置和服务端日志。' });
@@ -79,11 +100,11 @@ export class ModelProviderService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), config.timeoutMs);
     try {
-      const response = await fetch(`${config.baseUrl}/images/generations`, {
+      const response = await this.callModel(`${config.baseUrl}/images/generations`, {
         method: 'POST', signal: controller.signal,
         headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: config.imageModel, prompt, size, n: 1, response_format: 'b64_json', quality: 'low' }),
-      });
+      }, { operation: 'legacy-image', provider: process.env.IMAGE_PROVIDER_NAME || 'configured-image-api', model: config.imageModel, imageCount: 1 });
       const payload = await this.readResponse(response);
       if (!response.ok) throw new ServiceUnavailableException({ code: 'IMAGE_PROVIDER_FAILED', message: '图像模型请求失败。请检查模型服务配置和服务端日志。' });
       const image = payload?.data?.[0]?.b64_json;
@@ -106,11 +127,11 @@ export class ModelProviderService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), config.timeoutMs);
     try {
-      const response = await fetch(`${config.baseUrl}/chat/completions`, {
+      const response = await this.callModel(`${config.baseUrl}/chat/completions`, {
         method: 'POST', signal: controller.signal,
         headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: config.visionModel, temperature: 0.2, max_tokens: 320, messages: [{ role: 'user', content }] }),
-      });
+      }, { operation: 'legacy-style-vision', provider: process.env.IMAGE_PROVIDER_NAME || 'configured-image-api', model: config.visionModel, imageCount: references.length });
       const payload = await this.readResponse(response);
       if (!response.ok) throw new ServiceUnavailableException({ code: 'VISION_PROVIDER_FAILED', message: '视觉模型请求失败。请检查模型服务配置。' });
       const reply = payload?.choices?.[0]?.message?.content;

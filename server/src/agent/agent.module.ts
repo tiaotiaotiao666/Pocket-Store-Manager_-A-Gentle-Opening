@@ -1,6 +1,7 @@
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SessionAuthGuard } from '../common/auth/session-auth.guard';
+import { ModelGateway } from '../model-gateway/model-gateway.service';
 import { AgentAuthGuard } from './agent-auth.guard';
 import { AgentController } from './agent.controller';
 import { AgentService } from './agent.service';
@@ -24,9 +25,12 @@ import { StoreSetupAgentController } from './store-setup/store-setup.controller'
 import { StoreSetupAgentService } from './store-setup/store-setup.service';
 import { WorkspaceAgentModule } from './workspace/workspace-agent.module';
 
-/** 默认 fetch：真实运行走 Node 全局 fetch；测试通过 AGENT_FETCH 注入 stub。 */
-const defaultAgentFetch: AgentFetch = (input, init) => fetch(input, init);
-
+/**
+ * 默认 fetch：真实运行走统一 ModelGateway（唯一模型出口）。
+ *
+ * 测试仍然可以通过覆盖 `AGENT_FETCH` 注入 stub（既有测试全部依赖这一点）；
+ * 但生产装配里 AGENT_FETCH 就是 Gateway 的出口，Provider 不再直接碰全局 fetch。
+ */
 const agentModelLogger = new Logger('AgentModel');
 
 @Module({
@@ -53,7 +57,13 @@ const agentModelLogger = new Logger('AgentModel');
     SessionAuthGuard,
     AgentAuthGuard,
     { provide: AGENT_PROVIDER, useExisting: DeepseekAgentProvider },
-    { provide: AGENT_FETCH, useValue: defaultAgentFetch },
+    {
+      // C5-A1：Agent 侧所有上游模型请求统一经过 ModelGateway（台账 + 配额 + 脱敏）。
+      provide: AGENT_FETCH,
+      useFactory: (gateway: ModelGateway): AgentFetch =>
+        gateway.createFetch({ provider: 'deepseek', operation: 'agent-chat' }) as AgentFetch,
+      inject: [ModelGateway],
+    },
     {
       provide: AGENT_CHAT_MODEL,
       useFactory: (config: ConfigService, agentFetch: AgentFetch) =>

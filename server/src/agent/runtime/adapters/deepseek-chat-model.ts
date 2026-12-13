@@ -29,6 +29,7 @@ import {
   getSharedModelCallScheduler,
   type ModelCallScheduler,
 } from '../../model-scheduler';
+import { withModelGatewayContext } from '../../../model-gateway/model-gateway.types';
 
 export type RuntimeFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -214,15 +215,27 @@ export class DeepseekChatModel implements ChatModel {
 
     let response: Response;
     try {
-      response = await this.fetchImpl(`${settings.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${settings.apiKey}`,
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal,
-      });
+      response = await this.fetchImpl(
+        `${settings.baseUrl}/chat/completions`,
+        withModelGatewayContext(
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${settings.apiKey}`,
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+          },
+          {
+            // C5-A1：只附加脱敏元数据；operation 由注入点（createFetch 的 base）决定，
+            // 缺省时由 Gateway 按端点归类。
+            provider: 'deepseek',
+            model,
+            imageCount: hasImages ? countImageParts(request.messages) : 0,
+          },
+        ),
+      );
     } catch (error) {
       if (slotSignal.aborted) throw new AgentAbortedError();
       const aborted = timedOut || (error instanceof Error && error.name === 'AbortError');
@@ -450,6 +463,18 @@ function requestHasImagePart(messages: readonly ChatMessage[]): boolean {
     if (message.content.some((part) => part.type === 'image_url')) return true;
   }
   return false;
+}
+
+/** 图片片段数量（只计数，不读取图片内容）；用于台账的 imageCount。 */
+function countImageParts(messages: readonly ChatMessage[]): number {
+  let count = 0;
+  for (const message of messages) {
+    if (!Array.isArray(message.content)) continue;
+    for (const part of message.content) {
+      if (part.type === 'image_url') count += 1;
+    }
+  }
+  return count;
 }
 
 /** max_tokens：调用方覆盖值优先，但仍受适配器硬上限约束。 */

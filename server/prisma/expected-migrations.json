@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "provider": "mysql",
-  "generatedAt": "2026-12-01T12:36:38.700Z",
+  "generatedAt": "2026-12-13T12:41:27.379Z",
   "migrations": [
     {
       "name": "20261030165353_init",
@@ -22,6 +22,10 @@
     {
       "name": "20261202000000_c2p_cloud_runtime",
       "sha256": "6851b914758d035319c178070e496f0a970f489941dfd2f3a9c2a89b4508fd88"
+    },
+    {
+      "name": "20261213000000_c5a1_model_gateway_admin",
+      "sha256": "f6cd3ca2e262cddc4eda59c2407937382e91c30dce108c83cb290ba190366994"
     }
   ]
 }

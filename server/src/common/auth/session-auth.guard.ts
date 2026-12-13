@@ -43,7 +43,13 @@ export class SessionAuthGuard implements CanActivate {
 
     const session = await this.prisma.session.findUnique({
       where: { tokenHash: hashSessionToken(token) },
-      include: { user: true },
+      // 显式 select：会话鉴权不依赖任何新增列，保证「迁移未执行」的旧库仍能登录。
+      // 平台管理员身份由 resolvePlatformAdmin() 按用户行单独复核（仅管理路由调用）。
+      select: {
+        id: true,
+        expiresAt: true,
+        user: { select: { id: true, displayName: true } },
+      },
     });
 
     if (!session || session.expiresAt.getTime() <= Date.now()) {
@@ -56,5 +62,26 @@ export class SessionAuthGuard implements CanActivate {
     };
     request.sessionId = session.id;
     return true;
+  }
+
+  /**
+   * 解析平台管理员身份（**只读数据库 users 记录**，绝不接受请求侧任何 role 声明）。
+   *
+   * 与门店 OWNER/STAFF 完全无关：门店成员身份不会让任何人成为平台管理员。
+   * 只有 `users.is_platform_admin = 1` 才返回 true。
+   */
+  async resolvePlatformAdmin(userId: string): Promise<boolean> {
+    const rows = (await this.prisma.$queryRawUnsafe(
+      'SELECT `is_platform_admin` AS `flag` FROM `users` WHERE `id` = ? LIMIT 1',
+      userId,
+    )) as Array<Record<string, unknown>>;
+    const row = rows[0];
+    if (!row) return false;
+    const flag = row.flag;
+    if (flag === true || flag === 1) return true;
+    if (typeof flag === 'bigint') return flag === BigInt(1);
+    if (typeof flag === 'string') return flag === '1' || flag.toLowerCase() === 'true';
+    if (typeof flag === 'number') return flag === 1;
+    return false;
   }
 }

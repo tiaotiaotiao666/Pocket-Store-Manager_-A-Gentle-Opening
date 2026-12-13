@@ -1350,6 +1350,55 @@ export const FRONTEND_CAPABILITIES_SNAPSHOT = {
   ],
   "backendRoutes": [
     {
+      "method": "GET",
+      "path": "/api/v1/admin/artifacts",
+      "controller": "admin",
+      "handler": "artifacts",
+      "purpose": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/audit-logs",
+      "controller": "admin",
+      "handler": "auditLogs",
+      "purpose": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/jobs",
+      "controller": "admin",
+      "handler": "jobs",
+      "purpose": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/model-calls",
+      "controller": "admin",
+      "handler": "modelCalls",
+      "purpose": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/overview",
+      "controller": "admin",
+      "handler": "overview",
+      "purpose": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/providers",
+      "controller": "admin",
+      "handler": "providers",
+      "purpose": null
+    },
+    {
+      "method": "GET",
+      "path": "/api/v1/admin/quotas",
+      "controller": "admin",
+      "handler": "quotas",
+      "purpose": null
+    },
+    {
       "method": "POST",
       "path": "/api/v1/agent/frontend-reconstruct/code-turn",
       "controller": "code-turn",
@@ -1676,6 +1725,13 @@ export const FRONTEND_CAPABILITIES_SNAPSHOT = {
       "path": "/api/v1/merchant/stores/:storeId/products",
       "controller": "merchant",
       "handler": "createProduct",
+      "purpose": null
+    },
+    {
+      "method": "POST",
+      "path": "/api/v1/model-proxy/chat",
+      "controller": "model-proxy",
+      "handler": "chat",
       "purpose": null
     },
     {

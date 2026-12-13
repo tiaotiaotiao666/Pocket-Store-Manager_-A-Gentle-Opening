@@ -1,5 +1,6 @@
 import { HttpException, HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { withModelGatewayContext } from '../../model-gateway/model-gateway.types';
 import { AGENT_FETCH } from '../agent.types';
 import type { AgentFetch } from '../provider/agent-provider.interface';
 import type { ContractDraft } from '../agent.types';
@@ -385,22 +386,34 @@ export class DeepseekPresentationProvider {
     let response: Response;
     const startedAt = Date.now();
     try {
-      response = await this.fetchImpl(`${settings.baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${settings.apiKey}`,
-        },
-        body: JSON.stringify({
-          model: options.model,
-          messages: [{ role: 'user', content: options.content }],
-          temperature: 0.2,
-          max_tokens: options.maxTokens,
-          stream: false,
-          response_format: { type: 'json_object' },
-        }),
-        signal: controller.signal,
-      });
+      response = await this.fetchImpl(
+        `${settings.baseUrl}/chat/completions`,
+        withModelGatewayContext(
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${settings.apiKey}`,
+            },
+            body: JSON.stringify({
+              model: options.model,
+              messages: [{ role: 'user', content: options.content }],
+              temperature: 0.2,
+              max_tokens: options.maxTokens,
+              stream: false,
+              response_format: { type: 'json_object' },
+            }),
+            signal: controller.signal,
+          },
+          {
+            // C5-A1：台账只记脱敏元数据。
+            operation,
+            provider: 'deepseek',
+            model: options.model,
+            imageCount: options.imageCount,
+          },
+        ),
+      );
     } catch (error) {
       const aborted = timedOut || (error instanceof Error && error.name === 'AbortError');
       this.logger.warn(

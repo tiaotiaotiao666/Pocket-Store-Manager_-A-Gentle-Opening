@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR, APP_PIPE } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { AdminModule } from './admin/admin.module';
 import { AgentModule } from './agent/agent.module';
 import { AgentConcurrencyInterceptor, AgentRateLimitGuard, AgentRailsStore, readAgentRailsOptions } from './agent/agent-guard-rails';
 import { AuthModule } from './auth/auth.module';
@@ -17,6 +18,8 @@ import { HealthController } from './health.controller';
 import { ImportsModule } from './imports/imports.module';
 import { MerchantModule } from './merchant/merchant.module';
 import { MediaModule } from './media/media.module';
+import { ModelGatewayModule } from './model-gateway/model-gateway.module';
+import { ModelProxyModule } from './model-proxy/model-proxy.module';
 import { OrdersModule } from './orders/orders.module';
 import { ReadyController } from './ready.controller';
 import { StoresModule } from './stores/stores.module';
@@ -37,9 +40,13 @@ import { StoresModule } from './stores/stores.module';
     MerchantModule,
     MediaModule,
     ImportsModule,
+    // C5-A1：统一模型出口（全局）。必须先于任何会发模型请求的模块可用。
+    ModelGatewayModule,
     GenerationModule,
     AgentModule,
     CloudExportModule,
+    AdminModule,
+    ModelProxyModule,
   ],
   controllers: [HealthController, ReadyController],
   providers: [

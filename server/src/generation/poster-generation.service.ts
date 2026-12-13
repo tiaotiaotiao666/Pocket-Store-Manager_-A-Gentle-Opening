@@ -1,6 +1,8 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash } from 'node:crypto';
 import { AppError } from '../common/http/app-error';
+import { MODEL_GATEWAY_FETCH, type GatewayFetch } from '../model-gateway/model-gateway.tokens';
+import { withModelGatewayContext } from '../model-gateway/model-gateway.types';
 import { normalizePosterPrompt } from './poster-prompt';
 
 /**
@@ -91,6 +93,16 @@ export class PosterGenerationService {
 
   private readonly windows = new Map<string, number[]>();
 
+  /**
+   * C5-A1：模型请求统一走 ModelGateway。
+   *
+   * 注入是**可选**的：既有测试直接 `new PosterGenerationService()` + stub 全局 fetch，
+   * 保持原行为；生产装配（GenerationModule）一定注入 Gateway 出口。
+   */
+  constructor(
+    @Optional() @Inject(MODEL_GATEWAY_FETCH) private readonly gatewayFetch?: GatewayFetch,
+  ) {}
+
   status(): {
     configured: boolean;
     provider: string;
@@ -158,19 +170,28 @@ export class PosterGenerationService {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), config.timeoutMs);
     try {
-      const response = await fetch(`${config.baseUrl}/images/generations`, {
-        method: 'POST',
-        signal: controller.signal,
-        headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
+      const response = await this.callImageApi(
+        `${config.baseUrl}/images/generations`,
+        {
+          method: 'POST',
+          signal: controller.signal,
+          headers: { Authorization: `Bearer ${config.apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            model: config.model,
+            prompt,
+            size,
+            n: 1,
+            response_format: 'b64_json',
+            quality: 'low',
+          }),
+        },
+        {
+          operation: 'poster-image',
+          provider: process.env.IMAGE_PROVIDER_NAME || 'third-party-image-api',
           model: config.model,
-          prompt,
-          size,
-          n: 1,
-          response_format: 'b64_json',
-          quality: 'low',
-        }),
-      });
+          imageCount: 1,
+        },
+      );
       const latencyMs = Date.now() - startedAt;
       const raw = await response.text();
       const payload = safeJson(raw);
@@ -224,6 +245,21 @@ export class PosterGenerationService {
       clearTimeout(timer);
       this.inFlight -= 1;
     }
+  }
+
+  /**
+   * 发一次上游生图请求。
+   *
+   * 生产路径走统一 ModelGateway（台账 + 配额 + 脱敏）；未注入时回落到全局 fetch
+   * （仅用于既有直接 `new` 的测试装配）。
+   */
+  private async callImageApi(
+    url: string,
+    init: RequestInit,
+    context: { operation: string; provider: string; model: string; imageCount: number },
+  ): Promise<Response> {
+    if (!this.gatewayFetch) return fetch(url, init);
+    return this.gatewayFetch(url, withModelGatewayContext(init, context));
   }
 
   /** 上游同时会给 b64_json 与 url；优先用 base64，只有给 url 时才去下载（带上限）。 */

@@ -41,6 +41,9 @@ model User {
   id          String   @id @db.Char(26)
   openId      String   @unique @map("open_id") @db.VarChar(64)
   displayName String   @map("display_name") @db.VarChar(64) @default("微信顾客")
+  /// C5-A1：平台管理员身份（持久化）。与门店 OWNER/STAFF 完全无关，
+  /// 只能通过受控离线脚本授权；会话鉴权不会自动提升任何门店成员。
+  isPlatformAdmin Boolean @map("is_platform_admin") @default(false)
   createdAt   DateTime @map("created_at") @db.DateTime(3)
   updatedAt   DateTime @map("updated_at") @db.DateTime(3)
 
@@ -408,4 +411,83 @@ model CloudExportQuotaLock {
   createdAt DateTime @map("created_at") @db.DateTime(3)
 
   @@map("cloud_export_quota_locks")
+}
+
+/// ---------------------------------------------------------------------------
+/// C5-A1：统一模型出口（ModelGateway）的台账、配额与管理员审计。
+///
+/// 迁移 SQL 见 prisma/migrations/20261213000000_c5a1_model_gateway_admin/migration.sql。
+/// 运行时读写走原生 SQL（见 src/model-gateway/*），这里的模型声明用于文档与客户端生成。
+///
+/// 安全边界：表里**没有** prompt、图片字节、Authorization、上游响应正文、openId 列，
+/// 因此无论查询怎么写都不可能把敏感内容读出来。
+/// ---------------------------------------------------------------------------
+
+/// 一次真实上游模型 HTTP 请求 = 一条记录（多轮工具循环记多条）。
+model ModelCallLog {
+  id               String   @id @db.Char(26)
+  requestId        String?  @map("request_id") @db.VarChar(64)
+  userId           String?  @map("user_id") @db.Char(26)
+  sessionId        String?  @map("session_id") @db.Char(26)
+  operation        String   @db.VarChar(64)
+  route            String   @db.VarChar(128)
+  provider         String   @db.VarChar(48)
+  model            String   @db.VarChar(64)
+  /// success | failed
+  status           String   @db.VarChar(16)
+  latencyMs        Int      @map("latency_ms")
+  /// 上游未返回 usage 时保持 NULL（未知），绝不估算。
+  promptTokens     Int?     @map("prompt_tokens")
+  completionTokens Int?     @map("completion_tokens")
+  totalTokens      Int?     @map("total_tokens")
+  imageCount       Int      @map("image_count") @default(0)
+  upstreamStatus   Int?     @map("upstream_status")
+  /// 脱敏错误码（MODEL_UPSTREAM_* / MODEL_REQUEST_ABORTED）。
+  errorCode        String?  @map("error_code") @db.VarChar(48)
+  createdAt        DateTime @map("created_at") @db.DateTime(3)
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+  @@index([provider, model, createdAt])
+  @@index([status, createdAt])
+  @@index([operation, createdAt])
+  @@map("model_call_logs")
+}
+
+/// 持久化配额计数（跨实例共享；主体键是 userId，不是 sessionId）。
+model ModelUsageCounter {
+  /// user:<userId> 或 anonymous
+  subjectKey       String   @map("subject_key") @db.VarChar(96)
+  /// UTC 自然日（YYYY-MM-DD）
+  periodKey        String   @map("period_key") @db.VarChar(16)
+  requestCount     Int      @map("request_count") @default(0)
+  imageCount       Int      @map("image_count") @default(0)
+  promptTokens     Int?     @map("prompt_tokens")
+  completionTokens Int?     @map("completion_tokens")
+  totalTokens      Int?     @map("total_tokens")
+  createdAt        DateTime @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime @map("updated_at") @db.DateTime(3)
+
+  @@id([subjectKey, periodKey])
+  @@index([periodKey])
+  @@map("model_usage_counters")
+}
+
+/// 管理员访问审计（只读阶段也记录访问与拒绝）。
+model AdminAuditLog {
+  id          String   @id @db.Char(26)
+  actorUserId String?  @map("actor_user_id") @db.Char(26)
+  requestId   String?  @map("request_id") @db.VarChar(64)
+  action      String   @db.VarChar(64)
+  targetType  String?  @map("target_type") @db.VarChar(48)
+  targetId    String?  @map("target_id") @db.VarChar(64)
+  /// allowed | denied | error
+  outcome     String   @db.VarChar(24)
+  route       String   @db.VarChar(128)
+  createdAt   DateTime @map("created_at") @db.DateTime(3)
+
+  @@index([createdAt])
+  @@index([action, createdAt])
+  @@index([actorUserId, createdAt])
+  @@map("admin_audit_logs")
 }

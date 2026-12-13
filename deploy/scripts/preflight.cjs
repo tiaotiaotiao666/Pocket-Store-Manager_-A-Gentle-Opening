@@ -64,6 +64,16 @@ if (!demoDist) {
   warnings.push(`CLOUD_DEMO_DIST_DIR 不存在（install/build 后会创建）：${demoDist}`);
 }
 
+// C5-A2：/admin 只读管理页。未设置就不挂载 /admin；设置了却缺文件属于硬错误（避免上线后 404）。
+const adminDist = text('CLOUD_ADMIN_DIST_DIR');
+if (adminDist && !fs.existsSync(adminDist)) {
+  problems.push(`CLOUD_ADMIN_DIST_DIR 不存在：${adminDist}`);
+} else if (adminDist && !fs.existsSync(`${adminDist}/index.html`)) {
+  problems.push(`CLOUD_ADMIN_DIST_DIR 缺少 index.html：${adminDist}`);
+} else if (!adminDist) {
+  warnings.push('CLOUD_ADMIN_DIST_DIR 未设置：API 不会托管 /admin 管理页（只提供管理 API）');
+}
+
 for (const message of warnings) console.warn('[preflight][warn] ' + message);
 if (problems.length > 0) {
   console.error('[preflight][FAIL] 环境不满足部署条件：');

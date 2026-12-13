@@ -8,6 +8,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TARGET="$(runtime_app_dir)"
 [ -d "$TARGET/server/node_modules" ] || fail "DEPENDENCIES_MISSING" "run install.sh first"
 [ -d "$TARGET/cloud-demo" ] || fail "DEMO_SOURCE_MISSING" "$TARGET/cloud-demo does not exist"
+[ -d "$TARGET/cloud-admin" ] || fail "ADMIN_SOURCE_MISSING" "$TARGET/cloud-admin does not exist"
 
 log "build API/Worker: $TARGET/server"
 cd "$TARGET/server"
@@ -36,4 +37,12 @@ mkdir -p "$TARGET/server/public"
 cp -R "$TARGET/cloud-demo" "$TARGET/server/public/cloud-demo"
 [ -f "$TARGET/server/public/cloud-demo/index.html" ] || fail "DEMO_BUILD_FAILED" "demo static copy failed"
 log "demo static: $TARGET/server/public/cloud-demo"
+
+# C5-A2：只读管理页静态资源（/admin）。与 cloud-demo 一样随 release 包分发。
+rm -rf "$TARGET/server/public/cloud-admin"
+cp -R "$TARGET/cloud-admin" "$TARGET/server/public/cloud-admin"
+for asset in index.html app.js styles.css; do
+  [ -f "$TARGET/server/public/cloud-admin/$asset" ] || fail "ADMIN_BUILD_FAILED" "admin static copy failed: $asset"
+done
+log "admin static: $TARGET/server/public/cloud-admin"
 log "build complete (no Vite/ts-node runtime dependency)"

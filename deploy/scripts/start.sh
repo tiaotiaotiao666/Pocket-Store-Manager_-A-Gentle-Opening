@@ -18,6 +18,12 @@ export CLOUD_DEMO_DIST_DIR="${CLOUD_DEMO_DIST_DIR:-$TARGET/server/public/cloud-d
 if [ "${CLOUD_DEMO_LOGIN_ENABLED:-false}" = "true" ] && [ ! -f "$CLOUD_DEMO_DIST_DIR/index.html" ]; then
   fail "DEMO_DIST_MISSING" "demo dist missing: $CLOUD_DEMO_DIST_DIR/index.html"
 fi
+
+# C5-A2：只读管理页 /admin 的静态目录；未显式配置时用 build.sh 复制出来的默认位置。
+export CLOUD_ADMIN_DIST_DIR="${CLOUD_ADMIN_DIST_DIR:-$TARGET/server/public/cloud-admin}"
+if [ ! -f "$CLOUD_ADMIN_DIST_DIR/index.html" ]; then
+  fail "ADMIN_DIST_MISSING" "admin dist missing: $CLOUD_ADMIN_DIST_DIR/index.html"
+fi
 export CLOUD_EXPORT_WORKER_ID="${CLOUD_EXPORT_WORKER_ID:-worker-$(hostname)}"
 
 for name in api worker; do

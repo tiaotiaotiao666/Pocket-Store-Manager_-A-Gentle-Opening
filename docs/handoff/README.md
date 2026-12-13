@@ -8,7 +8,8 @@
 
 | 文档 | 适用任务 | 当前状态 |
 | --- | --- | --- |
-| `C5-A1-统一模型出口与管理API交接.md` | **C5-A2 的入口**：服务端统一 ModelGateway、ModelCallLog、平台管理员与只读管理 API、纯模型代理 `POST /api/v1/model-proxy/chat` | **C5-A1 已完成（服务端 + focused 测试 + server 回归 + 真实 MySQL 8.0 迁移与双实例配额验证）。** 只覆盖 A1；`/admin` 页面、Electron 改造、OBS/云端海报打包**均未做**。真实模型调用、公网部署、微信运行时仍为 NOT_RUN |
+| `C5-A2-管理页面与Electron云代理交接.md` | **C5-A3 的入口**：同源 `/admin` 只读管理页、Electron 显式 `local-direct` / `cloud-proxy` 传输、云代理失败无静默回退 | **C5-A2 已实现并本地提交（未 push）。** `/admin` 页面 + 服务端静态托管 + 桌面云代理 transport + 无 fallback 测试 + 真实本地集成（伪上游）均已取到证据；真实模型仍为 `REAL_MODEL_NOT_RUN`，Windows 根构建仍为 `WINDOWS_ENV_BLOCKED`，云端海报/最终联合验收未做 |
+| `C5-A1-统一模型出口与管理API交接.md` | 服务端统一 ModelGateway、ModelCallLog、平台管理员与只读管理 API、纯模型代理 `POST /api/v1/model-proxy/chat` | **C5-A1 已完成（服务端 + focused 测试 + server 回归 + 真实 MySQL 8.0 迁移与双实例配额验证）。** `/admin` 页面与 Electron 云代理已由 C5-A2 落地；OBS/云端海报打包仍未做。真实模型调用、公网部署、微信运行时仍为 NOT_RUN |
 | `云端生成与本地微信运行交接.md` | C0–C4 云端生成、下载复验、安全导入与微信运行 | **当前活动。** 第 11–13 节记录合同、C1 Worker 和 C2-P 部署包。第 14 节记录 C3 操作步骤、复验证据、真实公网和微信状态。 |
 | `Workspace-Agent-E1-下一轮任务-2026-11-26.md` | **E1 目标与验收定义**：真实图片→源码→验证→采用的用户 UI、`continueTurn` 修复、product-card、独立真实验收 | 下一轮；E0 技术闭环已通过，E1 可开工 |
 | `Workspace-Agent-E1-AgentTeams执行方案-2026-11-26.md` | **交给 AgentTeams 的完整分工**：3 个屏障、7 个任务卡、文件所有权、DAG、建队参数、停止条件 | 按方案 staged plan 后执行 |
@@ -49,6 +50,10 @@
 > **C5-A1 只完成服务端侧**：统一 ModelGateway（唯一模型出口）+ `model_call_logs` / `model_usage_counters` / `admin_audit_logs` 三张表 + `users.is_platform_admin` + `PlatformAdminGuard` + 只读 `/api/v1/admin/**` + `POST /api/v1/model-proxy/chat`（`model-proxy.v1`）。
 > **不得把 A1 完成写成整个 C5-A 已完成**：C5-A2（/admin 页面、Electron 云模式接入 model-proxy、OBS/云端海报打包）仍未开工；
 > 真实数据库迁移与双实例配额已在一次性 MySQL 8.0 容器上取得真实证据（见该交接 10.1）；真实模型调用、当前 SHA 的公网部署与微信运行时仍为 NOT_RUN，详见该交接第 11 节。
+> 2026-12-13 追加：`C5-A2-管理页面与Electron云代理交接.md`（起始基线 `97c223f76700ac57076a8c59ad6804d32f15e031`）。
+> **C5-A2 只完成「只读管理页 + 模型传输切换」**：同源 `/admin`（数据全部来自 `PlatformAdminGuard` 保护的管理 API）+ Electron 显式 `local-direct` / `cloud-proxy` + 云代理失败无静默回退（direct spy=0 有测试）+ 本地工具与候选验证仍留在桌面端。
+> **不得把 A2 完成写成整个 C5-A 已完成**：OBS/S3/OSS、云端 ZIP 海报打包、`posterAssetId` 真实化与最终联合验收仍未做；
+> 真实模型调用为 `REAL_MODEL_NOT_RUN`（本地集成用的是明确标注的伪上游），Windows 根构建为 `WINDOWS_ENV_BLOCKED`，公网部署与微信运行时仍为 NOT_RUN。
 > 2026-12-05 追加：图片驱动前端重构已完成最终端到端闭环（真实 Electron UI + 真实 DeepSeek + 真实微信 + 重开恢复 + UI 采用），
 > 结论为 PASS（限该链路，含视觉非像素级、动态数据差异等边界）。见
 > [`docs/evidence/frontend-reconstruct/2026-12-05-final-acceptance.md`](../evidence/frontend-reconstruct/2026-12-05-final-acceptance.md)

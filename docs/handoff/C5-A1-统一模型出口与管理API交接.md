@@ -1,9 +1,18 @@
 # C5-A1 统一模型出口与管理 API 交接
 
-> 日期：2026-12-13。状态：服务端实现 + focused 测试 + server 全量回归完成；本地提交（未 push）。
+> 日期：2026-12-13。状态：服务端实现 + focused 测试 + server 全量回归 + **真实 MySQL 8.0 迁移/双实例验证**完成；本地提交（未 push）。
 > 起始基线：`main` @ `43cd0a89a776bc797094c1789e88db1b2e36cc12`。
 > 一句话结论：服务端所有真实上游模型 HTTP 请求现在只有一个出口（ModelGateway），每次真实上游请求落一条可重启持久化的 `model_call_logs`；平台管理员身份、AdminAuditLog、数据库配额、只读 `/api/v1/admin/**` 与 `POST /api/v1/model-proxy/chat` 已就绪，供 C5-A2 直接消费。
 > **本交接只覆盖 C5-A1。C5-A 整体（/admin 页面、Electron 改造、OBS/云端海报打包）未完成。**
+
+本地提交（均在 `main`，未 push、未 force）：
+
+| 提交 | 说明 |
+| --- | --- |
+| `c5c23308647633966591e0e944bc7961ee01f5b7` | feat(server)：C5-A1 统一模型出口、持久化台账与配额、平台管理员只读管理 API 与纯模型代理 |
+| `0781513d638edda2e0531b8d6984971f1ae82570` | docs(handoff)：新增 C5-A1 交接并更新交接索引 |
+| `d68ad0e` | fix(server)：纯模型代理保留多轮工具往返字段（`tool_calls` / `tool_call_id` / `name`）并收紧消息结构校验 |
+| `ae80321` | fix(server)：管理端分组别名加反引号（MySQL 保留字 `key`）并在查询失败时写 `error` 审计 |
 
 ## 1. 起始基线与工作区
 
@@ -146,7 +155,9 @@ node scripts/grant-platform-admin.cjs --user-id <userId> --revoke --confirm
 
 ```jsonc
 {
-  "messages": [ { "role": "system|user|assistant|tool", "content": "文本" | [ { "type": "text", "text": "…" }, { "type": "image_url", "image_url": { "url": "data:image/png;base64,…" } } ] } ],
+  "messages": [
+    { "role": "system|user|assistant|tool", "content": "文本" | [ { "type": "text", "text": "…" }, { "type": "image_url", "image_url": { "url": "data:image/png;base64,…" } } ] }
+  ],
   "tools": [ { "type": "function", "function": { "name": "read_file", "parameters": { } } } ],   // 可选
   "tool_choice": "auto|none|required|{ \"type\":\"function\", \"function\":{\"name\":\"…\"} }", // 可选
   "response_format": { "type": "json_object|text" },   // 可选
@@ -154,6 +165,28 @@ node scripts/grant-platform-admin.cjs --user-id <userId> --revoke --confirm
   "temperature": 0..2                                  // 可选
 }
 ```
+
+**消息级字段白名单**（`role` / `content` / `name` / `tool_calls` / `tool_call_id`）：白名单外字段一律 400 `MODEL_PROXY_INVALID_REQUEST`，**不静默丢弃**。
+
+多轮工具往返必须能原样带回（C5-A2 工具循环依赖它）：
+
+```jsonc
+{
+  "messages": [
+    { "role": "user", "content": "读文件" },
+    { "role": "assistant", "content": null,
+      "tool_calls": [ { "id": "call_1", "type": "function", "function": { "name": "read_file", "arguments": "{\"path\":\"a\"}" } } ] },
+    { "role": "tool", "tool_call_id": "call_1", "name": "read_file", "content": "file-content" }
+  ]
+}
+```
+
+消息结构校验（全部 400 `MODEL_PROXY_INVALID_REQUEST`）：
+
+- `role === 'tool'` 必须带 `tool_call_id`；非 `tool` 角色带 `tool_call_id` 拒绝。
+- 只有 `assistant` 可以带 `tool_calls`；`tool_calls` 1–32 个，`id` 匹配 `^[A-Za-z0-9_.-]{1,128}$`，`type` 只能 `function`，`function.name` 匹配 `^[A-Za-z0-9_.-]{1,64}$`，`function.arguments` 必须是字符串且 ≤ 20000 字符。
+- `content: null` 只允许「assistant 且带 `tool_calls`」；其它情况 `content` 必须是字符串或非空片段数组。
+- `name`（可选）匹配 `^[A-Za-z0-9_.-]{1,64}$`。
 
 **客户端禁止传入**（出现即 400 `MODEL_PROXY_FIELD_FORBIDDEN`）：`baseUrl` / `base_url` / `apiKey` / `api_key` / `key` / `authorization` / `Authorization` / `provider` / `model` / `endpoint` / `url` / `headers`。Provider、baseUrl、模型名、Key 全部由服务端控制。
 
@@ -192,14 +225,14 @@ node scripts/grant-platform-admin.cjs --user-id <userId> --revoke --confirm
 | --- | --- | --- |
 | `npx vitest run test/c5a1-model-gateway.test.ts` | 0 | 17 passed |
 | `npx vitest run test/c5a1-model-quota.test.ts` | 0 | 11 passed |
-| `npx vitest run test/c5a1-admin-and-proxy.test.ts` | 0 | 17 passed |
+| `npx vitest run test/c5a1-admin-and-proxy.test.ts` | 0 | 21 passed |
 
 回归：
 
 | 命令 | 退出码 | 结果 |
 | --- | --- | --- |
 | `npx tsc --noEmit -p tsconfig.json`（server） | 0 | 无类型错误 |
-| `npm test`（server，`vitest run`） | 1 | Test Files 12 failed / 48 passed (60)；Tests **834 passed / 140 skipped / 0 failed**。12 个失败文件与基线完全一致，全部是本机无 MySQL 导致的 DB 依赖用例（b1-*、c1-cloud-export.*、c2p-demo.slice）。基线为 12 failed / 789 passed / 140 skipped → 新增 45 条测试全部通过，无新增失败 |
+| `npm test`（server，`vitest run`） | 1 | Test Files 12 failed / 48 passed (60)；Tests **838 passed / 140 skipped / 0 failed**。12 个失败文件与基线完全一致，全部是 DB 依赖用例（b1-*、c1-cloud-export.*、c2p-demo.slice），它们连的是默认测试库 `127.0.0.1:3306`，本机该端口无库。基线为 12 failed / 789 passed / 140 skipped → 新增 49 条测试全部通过，无新增失败 |
 | `npm run build`（server，`nest build`） | 0 | 构建通过 |
 | `npm test`（根，`node --test test/*.test.cjs`） | 1 | 1828 tests：1817 pass / 4 fail / 7 cancelled。4 个失败全部读取**本阶段未修改**的文件（`src/App.jsx`、`src/components/**`、`miniprogram/` 镜像清单、templates base），属基线既有失败；7 个 cancelled 为超时/事件循环类用例 |
 | `npm run build`（根，`vite build`） | 1 | **环境阻塞**：esbuild 0.25.12 大输入临时文件删除被拒绝（`remove …: Access is denied`）。与本仓库代码无关，可用一行命令独立复现（见下） |
@@ -216,19 +249,51 @@ node -e "const esbuild=require('esbuild');const big='const a=1;'.repeat(400000);
 # FAIL remove C:\Users\…\Temp\esbuild-xxxx: Access is denied.
 ```
 
+### 10.1 真实 MySQL 验证（本机 MySQL 8.0.46 容器，端口 3307）
+
+> 说明：以下全部针对**真实 MySQL 8.0.46**（Docker 容器 `mysql:8.0`，仅本机 127.0.0.1:3307），不是内存替身。验证库为一次性库（`c5a1_empty` / `c5a1_upgrade2` / `c5a1_quota`），验证后容器已删除；未触碰任何既有容器或用户数据库。
+
+迁移（`DATABASE_URL` 指向一次性库）：
+
+| 检查 | 命令 | 退出码 | 结果 |
+| --- | --- | --- | --- |
+| 空库初始化 | `node scripts/migrate.cjs` | 0 | 6 条迁移全部执行（含 `20261213000000_c5a1_model_gateway_admin`，4 statements） |
+| 重复执行 | `node scripts/migrate.cjs` | 0 | 本次执行 0 条，当前 6/6（幂等，不破坏数据） |
+| 迁移状态 | `node scripts/migrate.cjs --check` | 0 | `ok`（期望 6，已应用 6） |
+| 空库结构核对 | `node scripts/verify-empty-migrations.cjs` | 0 | 通过 |
+| 从基线已有数据升级 | 先只应用前 5 条迁移并登记 + 写入 2 个用户 / 2 个会话，再执行 `node scripts/migrate.cjs` | 0 | **只执行新增的第 6 条**；升级后 `users=2 / sessions=2` 一条不丢；`model_call_logs` / `model_usage_counters` / `admin_audit_logs` 三表建成；`users.is_platform_admin` = `tinyint(1) NOT NULL DEFAULT 0`，两名既有用户均为 0（没有任何人自动变管理员） |
+| 升级后重复执行 + `--check` | 同上 | 0 / 0 | 0 条执行、`ok` |
+
+双实例共享同一数据库（**两个独立 `node dist/main.js` 进程**，端口 3310 / 3311，同一 `DATABASE_URL`；上游模型由本机伪服务代替，Gateway / 配额 / 台账 / 鉴权均为真实代码）：
+
+| 检查 | 结果 |
+| --- | --- |
+| 跨实例累计 | 实例 A 2 次 + 实例 B 1 次 → 全部 200；`model_usage_counters`：`subject_key=user:<userId>`、`period_key=2026-12-13`、`request_count=3`、`total_tokens=54`（3×18，来自上游真实 usage） |
+| 超限不发上游 | 第 4 次（换实例 B）→ 429 `MODEL_PROXY_QUOTA_EXCEEDED`；本机伪上游计数仍为 3 |
+| 台账 | `model_call_logs` 3 条 `success`（`operation=model-proxy-chat`、`provider=deepseek`、`model=deepseek-chat`、`upstream_status=200`、真实 token 11/7/18）；超限请求**不写**台账 |
+| 重启持久化 | 重启实例 B 后再发 → 仍 429 `MODEL_PROXY_QUOTA_EXCEEDED`（用量与台账在库里，不随进程丢失） |
+| 新建会话不清零 | 同一用户新建 session 行后再发 → 仍 429（主体是 `userId` 不是 `sessionId`） |
+| 主体隔离 | 另一用户 → 200，`model_call_logs` 增至 4 条 |
+| 管理员鉴权（真实库） | 无 Session → 401 `AUTH_REQUIRED`；非管理员用户 → 403 `PLATFORM_ADMIN_REQUIRED`；离线脚本授权后 → 7 个只读接口全部 200 |
+| 管理员参数负向 | `page=0` → 400 `ADMIN_QUERY_INVALID`；未知键 `orderBy` → 400 `ADMIN_QUERY_INVALID` |
+| 审计 | `admin_audit_logs` 落库：2 条 `admin.access.denied`（含无 Session 的 `actor_user_id=NULL`）+ 各接口 `admin.<x>.read` allowed |
+
+> 这轮真实库验证还**抓到并修掉一个真实缺陷**：`overview` / `jobs` / `artifacts` 的分组别名原来写成 `AS key`，而 `key` 是 MySQL 保留字，真实库直接 1064 语法错误（单测用的假库发现不了）。已改为反引号别名，并补了「分组 SQL 必须是反引号别名」的回归用例；管理读路径同时改为失败也写 `outcome=error` 审计。
+
 ## 11. NOT_RUN / BLOCKED
 
 | 项 | 状态 | 原因 / 复现命令 |
 | --- | --- | --- |
-| 空库初始化迁移 | **BLOCKED** | 本机无 MySQL/Docker：`node scripts/verify-empty-migrations.cjs` → `Can't reach database server at 127.0.0.1:3306` |
-| 从基线已有数据升级 | **BLOCKED** | 同上；`npm run db:migrate:check` → 退出码 3 `EXPORT_DB_UNAVAILABLE` |
-| 重复执行迁移不破坏数据 | **BLOCKED** | 同上（幂等逻辑在 `scripts/migrate.cjs` 的 `_prisma_migrations` 记录，需真实库验证） |
-| 两个独立应用实例共享同一数据库证明配额 | **BLOCKED** | 需可连 MySQL；`server/test/c5a1-model-quota.test.ts` 里的跨实例/重启/换会话语义是**内存替身**（`FakeQuotaDb` 按实际 SQL 语义模拟），**不是真实 DB 证据** |
-| 真实最小文本调用 / 真实生图调用 | **NOT_RUN** | 本机未提供可用模型配置；未用 Mock 冒充真实模型 |
+| 真实最小文本调用 / 真实生图调用 | **NOT_RUN** | 本机未提供可用模型配置；10.1 的双实例验证用的是**本机伪上游服务**（只证明 Gateway/配额/台账/鉴权真实），**不是真实模型调用**，未用 Mock 冒充真实模型 |
+| server 全量里 12 个 DB 依赖失败文件 | **BASELINE**（非本阶段引入） | 它们连默认测试库 `127.0.0.1:3306`；本阶段用一次性容器库（3307）完成迁移与双实例验证，没有改动这些用例的库配置 |
+| 根 `npm run build`（vite） | **BLOCKED（环境）** | esbuild 0.25.12 大输入临时文件删除被拒（`remove …: Access is denied`），已用与仓库无关的一行命令独立复现；未改 `node_modules` / `package.json` 绕过 |
+| `npm run build:wechat` | **NOT_AVAILABLE** | 根 `package.json` 无该脚本 |
 | 部署 preflight 之外的 release / healthcheck / verify-artifacts | **NOT_RUN** | 需要真实部署环境与运行中的服务；本阶段不部署 |
 | 当前 SHA 的公网部署 | **NOT_RUN** | 本阶段禁止部署 |
 | 真实 Electron 云模式（消费 model-proxy） | **NOT_RUN** | C5-A2 工作 |
 | 微信运行时 / C4 验收 | **NOT_RUN** | 不在本阶段范围 |
+
+已从 BLOCKED 转为**真实证据**（详见 10.1）：空库初始化、从基线已有数据升级、重复执行迁移不破坏数据、两个独立应用实例共享同一数据库（配额跨实例 / 重启持久化 / 新建会话不清零 / 超限不发上游）、管理员鉴权与审计落库。
 
 ## 12. 部署端需要执行的新步骤（本阶段未执行）
 

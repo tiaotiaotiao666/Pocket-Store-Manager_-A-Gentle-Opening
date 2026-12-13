@@ -346,6 +346,86 @@ describe('纯模型代理 model-proxy.v1', () => {
     expect(result.finishReason).toBe('tool_calls');
   });
 
+  it('多轮工具往返：assistant.tool_calls 与 tool.tool_call_id 原样透传给上游', async () => {
+    let sentBody = '';
+    const rawFetch = vi.fn(async (_input: string, init?: RequestInit) => {
+      sentBody = String(init?.body ?? '');
+      return chatCompletion();
+    });
+    const { proxy } = createProxyHarness(rawFetch);
+
+    await proxy.chat({
+      body: {
+        messages: [
+          { role: 'user', content: '读文件' },
+          {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              { id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } },
+            ],
+          },
+          { role: 'tool', tool_call_id: 'call_1', name: 'read_file', content: 'file-content' },
+        ],
+        tools: [{ type: 'function', function: { name: 'read_file', parameters: { type: 'object' } } }],
+      },
+      requestId: 'req-proxy-roundtrip',
+    });
+
+    const parsed = JSON.parse(sentBody);
+    expect(parsed.messages[1].content).toBeNull();
+    expect(parsed.messages[1].tool_calls).toEqual([
+      { id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{"path":"a"}' } },
+    ]);
+    expect(parsed.messages[2]).toEqual({
+      role: 'tool',
+      content: 'file-content',
+      name: 'read_file',
+      tool_call_id: 'call_1',
+    });
+  });
+
+  it('消息结构校验：未知字段、缺 tool_call_id、角色错配都被拒绝', async () => {
+    const rawFetch = vi.fn(async () => chatCompletion());
+    const { proxy } = createProxyHarness(rawFetch);
+
+    // 未知消息字段：不允许静默丢弃。
+    await expect(
+      proxy.chat({
+        body: { messages: [{ role: 'user', content: 'x', foo: 'bar' }] },
+        requestId: 'r',
+      }),
+    ).rejects.toMatchObject({ status: 400, code: MODEL_PROXY_ERROR_CODES.invalidRequest });
+
+    // tool 消息必须带 tool_call_id。
+    await expect(
+      proxy.chat({ body: { messages: [{ role: 'tool', content: 'result' }] }, requestId: 'r' }),
+    ).rejects.toMatchObject({ status: 400, code: MODEL_PROXY_ERROR_CODES.invalidRequest });
+
+    // 非 assistant 消息不能带 tool_calls。
+    await expect(
+      proxy.chat({
+        body: {
+          messages: [
+            {
+              role: 'user',
+              content: 'x',
+              tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'read_file', arguments: '{}' } }],
+            },
+          ],
+        },
+        requestId: 'r',
+      }),
+    ).rejects.toMatchObject({ status: 400, code: MODEL_PROXY_ERROR_CODES.invalidRequest });
+
+    // content 为 null 但没有 tool_calls：非法。
+    await expect(
+      proxy.chat({ body: { messages: [{ role: 'assistant', content: null }] }, requestId: 'r' }),
+    ).rejects.toMatchObject({ status: 400, code: MODEL_PROXY_ERROR_CODES.invalidRequest });
+
+    expect(rawFetch).not.toHaveBeenCalled();
+  });
+
   it('客户端传入 baseUrl / apiKey / provider / model 一律被拒绝', async () => {
     const rawFetch = vi.fn(async () => chatCompletion());
     const { proxy } = createProxyHarness(rawFetch);

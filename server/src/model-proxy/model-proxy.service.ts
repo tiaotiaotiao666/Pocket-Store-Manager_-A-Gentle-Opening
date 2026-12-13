@@ -42,8 +42,18 @@ export const MODEL_PROXY_LIMITS = Object.freeze({
   maxTextCharsTotal: 64_000,
   maxTools: 32,
   maxToolNameChars: 64,
+  maxToolArgumentsChars: 20_000,
   maxTokens: 32_000,
 });
+
+/**
+ * 消息级字段白名单。
+ *
+ * C5-A2 要跑多轮工具循环，就必须能把「上一轮 assistant 的 tool_calls」和
+ * 「tool 结果消息的 tool_call_id」原样带回来；这些字段既不能丢，也不能让客户端
+ * 借机塞任意字段。因此：白名单内的字段做结构校验后原样透传，白名单外一律 400。
+ */
+const ALLOWED_MESSAGE_FIELDS = Object.freeze(['role', 'content', 'name', 'tool_calls', 'tool_call_id']);
 
 /** 客户端不允许出现的字段（服务端控制项）。 */
 const FORBIDDEN_FIELDS = Object.freeze([
@@ -267,68 +277,110 @@ export class ModelProxyService {
         throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'messages 元素必须是对象。');
       }
       const entry = message as Record<string, unknown>;
+      for (const key of Object.keys(entry)) {
+        if (!ALLOWED_MESSAGE_FIELDS.includes(key)) {
+          throw new AppError(
+            400,
+            MODEL_PROXY_ERROR_CODES.invalidRequest,
+            `messages 元素含不支持的字段：${key}`,
+          );
+        }
+      }
       const role = entry.role;
       if (role !== 'system' && role !== 'user' && role !== 'assistant' && role !== 'tool') {
         throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'messages.role 不在白名单内。');
       }
+
+      // 多轮工具循环必须能原样带回：assistant.tool_calls 与 tool.tool_call_id。
+      const name = entry.name === undefined ? null : normalizeOptionalName(entry.name);
+      const toolCalls = entry.tool_calls === undefined ? null : normalizeAssistantToolCalls(entry.tool_calls);
+      const toolCallId = entry.tool_call_id === undefined ? null : normalizeToolCallId(entry.tool_call_id);
+
+      if (role === 'tool' && toolCallId === null) {
+        throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'tool 消息必须带 tool_call_id。');
+      }
+      if (role !== 'tool' && toolCallId !== null) {
+        throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '只有 tool 消息可以带 tool_call_id。');
+      }
+      if (role !== 'assistant' && toolCalls !== null) {
+        throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '只有 assistant 消息可以带 tool_calls。');
+      }
+
       const content = entry.content;
-      if (typeof content === 'string') {
+      let normalizedContent: unknown;
+      if (content === null) {
+        if (toolCalls === null) {
+          throw new AppError(
+            400,
+            MODEL_PROXY_ERROR_CODES.invalidRequest,
+            'content 为 null 时必须带 tool_calls。',
+          );
+        }
+        normalizedContent = null;
+      } else if (typeof content === 'string') {
         const chars = Array.from(content).length;
         if (chars > MODEL_PROXY_LIMITS.maxTextCharsPerMessage || totalTextChars + chars > MODEL_PROXY_LIMITS.maxTextCharsTotal) {
           throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '消息文本超过长度上限。');
         }
         totalTextChars += chars;
-        normalizedMessages.push({ role, content });
-        continue;
-      }
-      if (!Array.isArray(content) || content.length === 0) {
+        normalizedContent = content;
+      } else if (Array.isArray(content) && content.length > 0) {
+        const parts: Array<Record<string, unknown>> = [];
+        for (const part of content) {
+          if (!part || typeof part !== 'object' || Array.isArray(part)) {
+            throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'content 片段必须是对象。');
+          }
+          const typed = part as Record<string, unknown>;
+          if (typed.type === 'text') {
+            const text = typeof typed.text === 'string' ? typed.text : '';
+            if (!text.trim()) {
+              throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '文本片段不能为空。');
+            }
+            const chars = Array.from(text).length;
+            if (chars > MODEL_PROXY_LIMITS.maxTextCharsPerMessage || totalTextChars + chars > MODEL_PROXY_LIMITS.maxTextCharsTotal) {
+              throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '消息文本超过长度上限。');
+            }
+            totalTextChars += chars;
+            parts.push({ type: 'text', text });
+            continue;
+          }
+          if (typed.type === 'image_url') {
+            const url = (typed.image_url as { url?: unknown } | undefined)?.url;
+            if (typeof url !== 'string' || !IMAGE_DATA_URL_PATTERN.test(url)) {
+              throw new AppError(
+                400,
+                MODEL_PROXY_ERROR_CODES.invalidRequest,
+                '图片必须是 PNG/JPEG/WebP 的内联 data URL。',
+              );
+            }
+            if (url.length > MODEL_PROXY_LIMITS.maxImageDataUrlChars) {
+              throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '图片 data URL 超过长度上限。');
+            }
+            imageCount += 1;
+            if (imageCount > MODEL_PROXY_LIMITS.maxImageParts) {
+              throw new AppError(
+                400,
+                MODEL_PROXY_ERROR_CODES.invalidRequest,
+                `图片数量超过上限（${MODEL_PROXY_LIMITS.maxImageParts}）。`,
+              );
+            }
+            parts.push({ type: 'image_url', image_url: { url } });
+            continue;
+          }
+          throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'content 片段类型不支持。');
+        }
+        normalizedContent = parts;
+      } else {
         throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'messages.content 必须是字符串或片段数组。');
       }
-      const parts: Array<Record<string, unknown>> = [];
-      for (const part of content) {
-        if (!part || typeof part !== 'object' || Array.isArray(part)) {
-          throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'content 片段必须是对象。');
-        }
-        const typed = part as Record<string, unknown>;
-        if (typed.type === 'text') {
-          const text = typeof typed.text === 'string' ? typed.text : '';
-          if (!text.trim()) {
-            throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '文本片段不能为空。');
-          }
-          const chars = Array.from(text).length;
-          if (chars > MODEL_PROXY_LIMITS.maxTextCharsPerMessage || totalTextChars + chars > MODEL_PROXY_LIMITS.maxTextCharsTotal) {
-            throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '消息文本超过长度上限。');
-          }
-          totalTextChars += chars;
-          parts.push({ type: 'text', text });
-          continue;
-        }
-        if (typed.type === 'image_url') {
-          const url = (typed.image_url as { url?: unknown } | undefined)?.url;
-          if (typeof url !== 'string' || !IMAGE_DATA_URL_PATTERN.test(url)) {
-            throw new AppError(
-              400,
-              MODEL_PROXY_ERROR_CODES.invalidRequest,
-              '图片必须是 PNG/JPEG/WebP 的内联 data URL。',
-            );
-          }
-          if (url.length > MODEL_PROXY_LIMITS.maxImageDataUrlChars) {
-            throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, '图片 data URL 超过长度上限。');
-          }
-          imageCount += 1;
-          if (imageCount > MODEL_PROXY_LIMITS.maxImageParts) {
-            throw new AppError(
-              400,
-              MODEL_PROXY_ERROR_CODES.invalidRequest,
-              `图片数量超过上限（${MODEL_PROXY_LIMITS.maxImageParts}）。`,
-            );
-          }
-          parts.push({ type: 'image_url', image_url: { url } });
-          continue;
-        }
-        throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'content 片段类型不支持。');
-      }
-      normalizedMessages.push({ role, content: parts });
+
+      normalizedMessages.push({
+        role,
+        content: normalizedContent,
+        ...(name === null ? {} : { name }),
+        ...(toolCalls === null ? {} : { tool_calls: toolCalls }),
+        ...(toolCallId === null ? {} : { tool_call_id: toolCallId }),
+      });
     }
 
     const result: NormalizedRequest = { messages: normalizedMessages, imageCount };
@@ -370,6 +422,72 @@ export function readMaxBodyBytes(env: NodeJS.ProcessEnv = process.env): number {
   const parsed = Number(raw);
   if (!Number.isInteger(parsed) || parsed < 65_536 || parsed > 8 * 1024 * 1024) return 2 * 1024 * 1024;
   return parsed;
+}
+
+function normalizeOptionalName(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(value)) {
+    throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'messages.name 格式非法。');
+  }
+  return value;
+}
+
+function normalizeToolCallId(value: unknown): string {
+  if (typeof value !== 'string' || !/^[A-Za-z0-9_.-]{1,128}$/.test(value)) {
+    throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'messages.tool_call_id 格式非法。');
+  }
+  return value;
+}
+
+/**
+ * assistant 消息里回传的 tool_calls（上一轮模型要求调用的工具）。
+ * 结构与响应侧解析结果一致，只做结构校验，不改写参数内容。
+ */
+function normalizeAssistantToolCalls(value: unknown): Array<Record<string, unknown>> {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MODEL_PROXY_LIMITS.maxTools) {
+    throw new AppError(
+      400,
+      MODEL_PROXY_ERROR_CODES.invalidRequest,
+      `tool_calls 必须是 1–${MODEL_PROXY_LIMITS.maxTools} 个调用。`,
+    );
+  }
+  return value.map((item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) {
+      throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'tool_calls 元素必须是对象。');
+    }
+    const entry = item as Record<string, unknown>;
+    const id = typeof entry.id === 'string' ? entry.id : '';
+    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(id)) {
+      throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'tool_calls[].id 格式非法。');
+    }
+    if (entry.type !== undefined && entry.type !== 'function') {
+      throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'tool_calls[].type 必须是 function。');
+    }
+    const fn = entry.function;
+    if (!fn || typeof fn !== 'object' || Array.isArray(fn)) {
+      throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'tool_calls[].function 必须是对象。');
+    }
+    const record = fn as Record<string, unknown>;
+    const name = typeof record.name === 'string' ? record.name : '';
+    if (!/^[A-Za-z0-9_.-]{1,64}$/.test(name)) {
+      throw new AppError(400, MODEL_PROXY_ERROR_CODES.invalidRequest, 'tool_calls[].function.name 格式非法。');
+    }
+    const args = record.arguments;
+    if (typeof args !== 'string') {
+      throw new AppError(
+        400,
+        MODEL_PROXY_ERROR_CODES.invalidRequest,
+        'tool_calls[].function.arguments 必须是字符串。',
+      );
+    }
+    if (args.length > MODEL_PROXY_LIMITS.maxToolArgumentsChars) {
+      throw new AppError(
+        400,
+        MODEL_PROXY_ERROR_CODES.invalidRequest,
+        'tool_calls[].function.arguments 超过长度上限。',
+      );
+    }
+    return { id, type: 'function', function: { name, arguments: args } };
+  });
 }
 
 function normalizeTools(value: unknown): Array<Record<string, unknown>> {

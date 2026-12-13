@@ -242,6 +242,8 @@ node scripts/grant-platform-admin.cjs --user-id <userId> --revoke --confirm
 | `npm run migrations:check`（server） | 0 | 迁移清单检查通过（6 条） |
 | `node deploy/scripts/preflight.cjs`（用 `cloud.env.example` 取值 + 占位访问码/SHA） | 0 | 环境变量检查通过（仅 `CLOUD_DEMO_DIST_DIR` 不存在告警）→ C5-A1 新增变量不破坏 preflight |
 
+> 2026-12-13 验收收口补充（本表之后的新证据）：server 全量已在**真实 MySQL** 上全绿、根测试已与起始基线 `43cd0a8` 逐项对照、根构建已在干净 Linux 环境通过 —— 详见第 14 节。
+
 esbuild 环境问题复现（与仓库代码无关）：
 
 ```
@@ -285,8 +287,8 @@ node -e "const esbuild=require('esbuild');const big='const a=1;'.repeat(400000);
 | 项 | 状态 | 原因 / 复现命令 |
 | --- | --- | --- |
 | 真实最小文本调用 / 真实生图调用 | **NOT_RUN** | 本机未提供可用模型配置；10.1 的双实例验证用的是**本机伪上游服务**（只证明 Gateway/配额/台账/鉴权真实），**不是真实模型调用**，未用 Mock 冒充真实模型 |
-| server 全量里 12 个 DB 依赖失败文件 | **BASELINE**（非本阶段引入） | 它们连默认测试库 `127.0.0.1:3306`；本阶段用一次性容器库（3307）完成迁移与双实例验证，没有改动这些用例的库配置 |
-| 根 `npm run build`（vite） | **BLOCKED（环境）** | esbuild 0.25.12 大输入临时文件删除被拒（`remove …: Access is denied`），已用与仓库无关的一行命令独立复现；未改 `node_modules` / `package.json` 绕过 |
+| server 全量里 12 个 DB 依赖失败文件 | **BASELINE**（非本阶段引入）→ **2026-12-13 已解除** | 它们连默认测试库 `127.0.0.1:3306`；2026-12-13 收口时用一次性真实 MySQL 容器 + 仓库支持的环境变量复跑 server 全量，60/60 文件、978 测试全通过（见 14.2） |
+| 根 `npm run build`（vite） | **BLOCKED（环境）→ Windows 仍阻塞，Linux 已通过** | esbuild 0.25.12 大输入临时文件删除被拒（`remove …: Access is denied`），已用与仓库无关的一行命令独立复现；2026-12-13 在干净 Linux 容器 `npm ci` + `npm run build` 退出码 0（见 14.3） |
 | `npm run build:wechat` | **NOT_AVAILABLE** | 根 `package.json` 无该脚本 |
 | 部署 preflight 之外的 release / healthcheck / verify-artifacts | **NOT_RUN** | 需要真实部署环境与运行中的服务；本阶段不部署 |
 | 当前 SHA 的公网部署 | **NOT_RUN** | 本阶段禁止部署 |
@@ -308,3 +310,100 @@ node -e "const esbuild=require('esbuild');const big='const a=1;'.repeat(400000);
 - 实现 `/admin` 页面时直接消费第 5 节的只读接口；鉴权失败按 401 / 403 / 503 区分处理。
 - 需要新增管理写操作时，先复用 `AdminAuditService.record(...)` 写审计；本阶段**没有**实现 Provider 密钥替换、用户状态修改、任务状态修改，也不要伪造这些审计。
 - 配额展示以 `/api/v1/admin/quotas` 的 `limits.enforced` 为准，未启用时不要显示成「限额已生效」。
+
+## 14. 验收收口附录（2026-12-13，窄范围，不进入 C5-A2）
+
+本附录只回答三个证据问题：根测试 4 fail / 7 cancelled 是否属于基线、server 全量能否在真实数据库运行、根构建是否存在可用环境。**本轮未发现 C5-A1 回归，因此没有修改任何实现代码**，只新增本附录。
+
+### 14.1 根测试：当前 19e41e4 与起始基线 43cd0a8 逐项对照
+
+方法（不是「读未修改文件」推断，而是真跑基线）：
+
+- 在 agent 自己的工作区用 `git worktree add --detach <tmp>/baseline-wt 43cd0a89a776bc797094c1789e88db1b2e36cc12` 建临时 worktree（HEAD 精确为该 SHA，`git status` 干净、无 `.env`、不含两个用户保留脚本）；`node_modules` 用 Junction 只读复用主仓库，未重装依赖、未改主仓库工作区。
+- 同一 Node v22.23.2 / npm 10.9.8、同一环境变量口径下，两边都跑根 `npm test`（`node --test test/*.test.cjs`）。
+
+计数：
+
+| 运行 | tests | pass | fail | cancelled | skipped | 退出码 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 当前 19e41e4（主仓库） | 1828 | 1817 | 4 | 7 | 0 | 1 |
+| 基线 43cd0a8（第 1 次，worktree 缺 `.tmp/`） | 1828 | 1814 | 5 | 7 | 2 | 1 |
+| 基线 43cd0a8（第 2 次，补建空 `.tmp/` 后） | 1828 | 1815 | 4 | 7 | 2 | 1 |
+
+逐项对照（文件:行、测试名、failureType、错误文本两边完全一致）：
+
+| # | 文件:行 | 测试 | 当前 | 基线 | 脱敏错误 |
+| --- | --- | --- | --- | --- | --- |
+| 234 | `test/agent-workspace.c4-slice.test.cjs:103` | C4 人工切片：B1 attempt → B2 版本 → C3 overlay 导出 | fail | fail | compose 失败 `SOURCE_BUNDLE_FILE_HASH_MISMATCH` `pages/menu/index.wxml`（expected `sha256:1547a4fe…` / actual `sha256:4545944b…`，两边哈希逐字相同） |
+| 1032 | `test/frontend-code-edit.ui.test.cjs:450` | T23-1 App.jsx 注入真实身份 | fail | fail | `必须从 domain 引入 FRONTEND_CODE_EDIT_ROUNDS` |
+| 1038 | `test/frontend-code-edit.ui.test.cjs:690` | T27-1 DSL 三按钮单开关下线 | fail | fail | `dslEnabled 分支必须闭合在动作行的 </div> 之后` |
+| 1799 | `test/w5d-table-source.test.cjs:137` | miniprogram/ 是受控镜像 | fail | fail | 镜像内容与清单摘要不一致（镜像已陈旧），需重跑 `node scripts/sync-miniprogram-mirror.cjs` |
+| 908 | `test/export-service.test.cjs:176` | Composer 校验：IPC 抛异常或超时 | cancelled | cancelled | `cancelledByParent` / `Promise resolution is still pending but the event loop has already resolved` |
+| 909 | `test/export-service.test.cjs:196` | 目标预检：IPC 无回执超时 | cancelled | cancelled | 同上 |
+| 910 | `test/export-service.test.cjs:213` | 打开目录失败可重试文案 | cancelled | cancelled | 同上 |
+| 1813 | `test/workspace-agent-service.test.cjs:104` | facade 超时 / AbortSignal | cancelled | cancelled | 同上 |
+| 1814 | `test/workspace-agent-service.test.cjs:121` | facade onProgress / cancelRun | cancelled | cancelled | 同上 |
+| 1815 | `test/workspace-agent-service.test.cjs:145` | 默认单例解析 | cancelled | cancelled | 同上 |
+| 1816 | `test/workspace-agent-service.test.cjs:157` | 静态边界 | cancelled | cancelled | 同上 |
+
+结论：**ROOT_BASELINE_FAILURE**。基线在同一环境下逐项出现完全相同的 4 fail + 7 cancelled（连 #234 的 expected/actual sha256 都一致），当前既无新增失败也无失败内容变化 → 不是 C5-A1 回归；按要求不修历史失败，**不得宣称根全量测试通过**。
+
+两处「只在基线 worktree 出现」的差异已查清，均为**临时 worktree 环境**造成，不是代码差异：
+
+- 第 1 次基线多出的 #148（`test/agent-source-facts.test.cjs:113`）报 `ENOENT: mkdtemp '…\.tmp\c1-facts-test-XXXXXX'`：`.tmp/` 被 `.gitignore` 忽略、不进 worktree，而主仓库存在该目录。在 worktree 补建空 `.tmp/` 后重跑，#148 变为 `ok`，fail 回到 4。
+- 基线 2 个 skipped（#1671 / #1672）的原因写在用例里：`t.skip('工作区级 start-all.ps1 不存在（干净克隆环境）')` —— 该脚本在用户工作区（仓库父目录）存在且不在版本库内，临时 worktree 的父目录没有它。当前 SHA 在真实工作区跑时这两条是**执行并通过**的（0 skipped）。
+
+### 14.2 server 全量测试（真实 MySQL）
+
+- 临时库：本轮自建一次性容器 `c5a1-srvtest-mysql`（`mysql:8.0` / MySQL 8.0.46，端口 3308，`MYSQL_ALLOW_EMPTY_PASSWORD=1`）。连接串无密码段，**命令行与本文档都不含任何数据库密码**；未停止 Docker Desktop、未删除或重启 `artex-postgres`、未触碰任何既有容器或用户数据库，验证后容器已删除。
+- 实际命令（`server/` 目录）：`npm test`（即 `vitest run`），在同一条 shell 里设置仓库支持的环境变量：
+  - `TEST_DATABASE_URL` —— `server/test/helpers/b1-fixtures.ts` 读取（默认 `mysql://root@127.0.0.1:3306/smart_store_test`）
+  - `CLOUD_EXPORT_TEST_DATABASE_URL` —— `server/test/helpers/c1-cloud-export.ts` 读取
+  - `DATABASE_URL` —— `C1_SOURCE_DATABASE_URL` 的缺省回退
+  - 三者均指向 `mysql://root@127.0.0.1:3308/c5a1_server_test`（库名含 `test` 以通过测试守卫；迁移由 `prepareDatabase()` 自行 `CREATE DATABASE IF NOT EXISTS` + `npx prisma migrate deploy` 完成，6 条全部 applied）
+  - 未改任何测试文件硬编码库地址、未删 DB 依赖用例、未把连接失败改成 skip、未用 focused 替代全量。
+- 结果：**退出码 0**；`Test Files 60 passed (60)`；`Tests 978 passed (978)`；fail 0 / skipped 0 / cancelled 0；耗时 225.28s（vitest v5.0.5）。
+- 本阶段新增用例在真实库下全部通过：`c5a1-model-gateway.test.ts`(17)、`c5a1-model-quota.test.ts`(11)、`c5a1-admin-and-proxy.test.ts`(21)。
+- 与上一轮对照：无库时 `Test Files 12 failed | 48 passed (60)`、`Tests 838 passed | 140 skipped | 0 failed`；接入真实临时库后 12 个 DB 依赖文件全部恢复执行，140 条 skipped 全部真实跑过 → **A1_SERVER_PASS**（真实数据库下的 server 全量，不是 focused）。
+
+### 14.3 根 `npm run build`
+
+Linux（干净环境，与 19e41e4 完全相同的代码）：
+
+- 环境：`node:22-slim` 容器，Debian GNU/Linux 12 (bookworm)，内核 `6.6.87.2-microsoft-standard-WSL2`；Node **v22.24.0** / npm **10.9.9**；源码为 `git archive HEAD`（19e41e4）解包，不含任何未跟踪文件与凭据。
+- 命令：`npm ci` → 退出码 0；`npm run build`（真实脚本 `vite build`）→ **退出码 0**。
+- 产物：`dist/index.html` 951 B、`dist/assets/index-sPNa0MDN.css` 189.80 kB、`dist/assets/index-DuoxbN4y.js` 1,054.06 kB（gzip 331.60 kB），`dist/` 共 1.3 MB；`✓ 1746 modules transformed`、`✓ built in 2.31s`（仅 chunk > 500 kB 提示）。
+- 唯一环境适配：本机 GitHub Release 不可达，`electron` postinstall 下载二进制会挂起，因此只设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`（及 `ELECTRON_BUILDER_BINARIES_MIRROR`）让同一 lockfile 的二进制走国内镜像；**未改 `package.json`、未改 lockfile、未改构建脚本、未删除或替换 node_modules**，`vite build` 本身不消费 electron 二进制。
+- 判定：**BUILD_PASS_LINUX**。
+
+Windows（当前 SHA，保留）：**WINDOWS_ENV_BLOCKED** —— `vite build` 退出码 1，`[vite:esbuild-transpile] remove C:\Users\…\Temp\esbuild-…: Access is denied.`（esbuild 0.25.12）；与仓库代码无关的一行独立复现同样报 `Access is denied`。未改 Windows Defender / 权限 / 系统策略，未删改 node_modules，未改构建脚本绕过 esbuild。
+
+### 14.4 微信小程序构建脚本
+
+- `npm run build:wechat`：**NOT_AVAILABLE**（根 `package.json` 无该脚本，全仓库 grep 0 命中；未新增该脚本迎合旧 Prompt）。
+- 按 `package.json` 中真实存在的脚本，在同一 Linux 环境实际运行：
+
+| 脚本 | 退出码 | 结果 |
+| --- | --- | --- |
+| `npm run mini:check`（`scripts/validate-miniprogram.cjs`） | 1 | 8 页面 / 15 组件目录 / 55 JS / 26 WXSS 静态校验通过，但「镜像身份校验失败：镜像内容与清单摘要不一致（镜像已陈旧）」——与根测试 #1799 同一基线问题 |
+| `npm run mirror:check`（`--check` 只读） | 1 | 同一镜像陈旧原因 |
+| `npm run mini:dup-check` | 0 | 137 个文件一致、允许差异 0、错误 0（13 条「仅镜像存在」警告），镜像一致性检查通过 |
+| `npm run mini:pages` | 1 | 「B2 页面级集成冒烟（真实后端）」等待超时：首页加载门店 —— 需要运行中的真实后端，本轮容器内未起服务，属环境限制 |
+
+### 14.5 仍未运行 / 需在 C5-A2 或最终联合验收完成
+
+| 项 | 状态 |
+| --- | --- |
+| release / healthcheck / verify-artifacts | NOT_RUN（需真实部署环境与运行中服务） |
+| 真实模型调用（最小文本 / 真实生图） | NOT_RUN（10.1 双实例用的是本机伪上游服务，未用 Mock 冒充真实模型） |
+| 当前 SHA 的公网部署 | NOT_RUN（本阶段禁止部署） |
+| 真实 Electron 云模式（消费 model-proxy） | NOT_RUN（C5-A2） |
+| 微信运行时 / C4 验收 | NOT_RUN（不在本阶段范围） |
+| 根全量测试「通过」 | 不成立：4 fail + 7 cancelled 为基线既有，按要求保留 |
+| `miniprogram/` 镜像陈旧（#1799 / mini:check / mirror:check） | 基线既有，本阶段未修（属镜像同步，不在本阶段范围） |
+
+### 14.6 本轮收尾
+
+- 未发现 C5-A1 回归 → **未修改任何实现代码**，仅新增本附录（文档）。
+- 临时资源已清理：一次性 MySQL 容器、基线临时 worktree（含 Junction）、Linux 构建容器（`--rm` 自删）、临时构建源目录。
+- 未 push、未 force、未 reset、未 clean、未改写历史；未读取或修改 `scripts/dev-desktop.cjs` 与 `scripts/huawei-probe.py`；工作区仍只有这两个用户保留脚本未跟踪。

@@ -76,7 +76,7 @@ export function buildAdoptionRecord(options = {}) {
     candidate: {
       candidateId: result.candidateId || candidate.candidateId,
       candidateVersion: result.candidateVersion || candidate.candidateVersion,
-      integrity: candidate.digest || candidate.integrity || null,
+      integrity: result.integrity || candidate.digest || candidate.integrity || null,
       runId: options.runId,
       projectId: options.projectId,
       attempt: Number.isInteger(result.attempt) ? result.attempt : candidate.attempt,
@@ -100,6 +100,8 @@ export function buildAdoptionRecord(options = {}) {
       checkedAt: adoptedAt,
     },
     adoptedAt,
+    // 用户自己验收的直接代码候选：没有 DSL overlay，导出走候选工程目录 + 树摘要复核。
+    userAccepted: result.userAccepted === true,
     previous: previousSource,
   });
   if (record && record.previous && previousSource) {

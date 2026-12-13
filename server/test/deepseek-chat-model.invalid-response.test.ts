@@ -5,7 +5,7 @@ import {
   type DeepseekChatSettings,
   type DeepseekResponseInvalidReason,
 } from '../src/agent/runtime/adapters/deepseek-chat-model';
-import { AgentModelError } from '../src/agent/runtime/runtime.errors';
+import { AgentAbortedError, AgentModelError } from '../src/agent/runtime/runtime.errors';
 import type { AgentLogEvent, ChatCompletionRequest, RuntimeFetch } from '../src/agent/runtime';
 import { createModelCallScheduler } from '../src/agent/model-scheduler';
 
@@ -54,6 +54,7 @@ const ALLOWED_LOG_KEYS = [
   'event',
   'level',
   'model',
+  'phase',
   'status',
   'responseBytes',
   'reason',
@@ -73,6 +74,7 @@ interface StubOptions {
   bodyText?: string;
   /** 模拟 response.text() 抛错（响应体读失败）。 */
   readError?: Error;
+  bodyDelayMs?: number;
   /** 模拟 fetch 本身失败（网络/超时）。 */
   fetchError?: Error;
 }
@@ -89,6 +91,15 @@ function stubFetch(options: StubOptions, captured?: CapturedRequest): RuntimeFet
       ok: status >= 200 && status < 300,
       status,
       text: async () => {
+        if (options.bodyDelayMs !== undefined) {
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(resolve, options.bodyDelayMs);
+            init?.signal?.addEventListener('abort', () => {
+              clearTimeout(timer);
+              reject(new DOMException('cancelled', 'AbortError'));
+            }, { once: true });
+          });
+        }
         if (options.readError) throw options.readError;
         return options.bodyText ?? '';
       },
@@ -139,6 +150,60 @@ function bodyObject(value: Record<string, unknown>): string {
 }
 
 describe('deepseek_response_invalid：6 类失败原因', () => {
+  it('单次请求超时覆盖响应正文读取', async () => {
+    const logs: AgentLogEvent[] = [];
+    const model = makeModel(stubFetch({
+      bodyDelayMs: 40,
+      bodyText: bodyObject({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }),
+    }), logs);
+    let caught: unknown;
+    try {
+      await model.complete(TEXT_REQUEST, { timeoutMs: 10 });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(AgentModelError);
+    expect((caught as AgentModelError).code).toBe('DEEPSEEK_TIMEOUT');
+    expect(logs[0]).toMatchObject({
+      event: 'deepseek_request_failed',
+      cause: 'timeout',
+      phase: 'response_body',
+    });
+  });
+
+  it('模型默认超时由本次 code-turn 预算覆盖', async () => {
+    const logs: AgentLogEvent[] = [];
+    const model = makeModel(stubFetch({
+      bodyDelayMs: 40,
+      bodyText: bodyObject({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }),
+    }), logs);
+
+    await expect(model.complete(TEXT_REQUEST, { timeoutMs: 120 })).resolves.toMatchObject({
+      message: { content: 'ok' },
+    });
+  });
+
+  it('调用方取消在读取响应正文期间仍能中止请求', async () => {
+    const logs: AgentLogEvent[] = [];
+    const model = makeModel(stubFetch({
+      bodyDelayMs: 40,
+      bodyText: bodyObject({ choices: [{ message: { content: 'ok' }, finish_reason: 'stop' }] }),
+    }), logs);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 5);
+
+    let caught: unknown;
+    try {
+      await model.complete(TEXT_REQUEST, { signal: controller.signal });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(AgentAbortedError);
+    expect(logs).toHaveLength(0);
+  });
+
   it('body_read_failed：响应体读失败，responseBytes 记 0', async () => {
     const { log, captured } = await runInvalidResponse({
       readError: new Error('upstream socket hang up: private-body'),

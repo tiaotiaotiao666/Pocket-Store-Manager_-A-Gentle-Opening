@@ -370,3 +370,41 @@ test('S-R9 恢复可重复执行：fromDocument 后再次恢复也不会清掉�
   assert.ok(twice.analysis?.draft);
   assert.doesNotMatch(twice.notice || '', /不兼容的旧版本/);
 });
+
+test('candidateRestoreTarget：已采用/已丢弃一律不复核，只有 codeEdit 记录时按它的 runId+attempt 复核', async () => {
+  const session = await loadSession();
+  const domain = await loadDomain();
+
+  // 已采用：验收记录是唯一事实源，重开项目不许再去复核候选。
+  assert.equal(
+    session.candidateRestoreTarget({ status: domain.FRONTEND_STATUS.ADOPTED, runId: 'frun-a', candidate: { attempt: 1 } }),
+    null,
+  );
+  // 用户主动丢弃过：同样不再复核。
+  assert.equal(
+    session.candidateRestoreTarget({ status: 'ready', discardedAt: '2026-12-14T00:00:00.000Z', runId: 'frun-a', candidate: { attempt: 1 } }),
+    null,
+  );
+  // 未采用：按 runId + attempt 复核。
+  assert.deepEqual(
+    session.candidateRestoreTarget({ status: 'ready', runId: 'frun-a', candidate: { attempt: 2 } }),
+    { runId: 'frun-a', attempt: 2 },
+  );
+  // 预览模式（直接改代码）只留 codeEdit：身份从 codeEdit 里取，且必须与快照 runId 同源。
+  assert.deepEqual(
+    session.candidateRestoreTarget({ status: 'ready', runId: 'frun-b', codeEdit: { code: 'CODE_LOOP_PREVIEW_ONLY', runId: 'frun-b', attempt: 3 } }),
+    { runId: 'frun-b', attempt: 3 },
+  );
+  assert.equal(
+    session.candidateRestoreTarget({ status: 'ready', runId: 'frun-c', codeEdit: { code: 'CODE_LOOP_PREVIEW_ONLY', runId: 'frun-other', attempt: 3 } }),
+    null,
+  );
+  // 别的 code：不认。
+  assert.equal(
+    session.candidateRestoreTarget({ status: 'ready', runId: 'frun-d', codeEdit: { code: 'SOMETHING_ELSE', runId: 'frun-d', attempt: 3 } }),
+    null,
+  );
+  // 什么都没有：null，调用方据此不发起 IPC。
+  assert.equal(session.candidateRestoreTarget(null), null);
+  assert.equal(session.candidateRestoreTarget({ status: 'ready' }), null);
+});

@@ -149,7 +149,9 @@ function pickAnalysis(analysis) {
 
 function pickCandidate(candidate) {
   if (!isPlainObject(candidate)) return null;
-  const cloned = cloneSafeJson(candidate);
+  // 预览 HTML 只从复核过的候选工程读取，不写项目快照。
+  const { preview, ...summary } = candidate;
+  const cloned = cloneSafeJson(summary);
   return isPlainObject(cloned) ? cloned : null;
 }
 
@@ -304,6 +306,15 @@ function statusForAnalysis(analysis) {
   return null;
 }
 
+export function candidateRestoreTarget(saved) {
+  if (!saved || saved.status === FRONTEND_STATUS.ADOPTED || saved.discardedAt) return null;
+  if (saved.runId && Number.isInteger(saved.candidate?.attempt)) return { runId: saved.runId, attempt: saved.candidate.attempt };
+  const edit = saved.codeEdit;
+  if (edit?.code !== 'CODE_LOOP_PREVIEW_ONLY' || !edit.runId || !Number.isInteger(edit.attempt)) return null;
+  if (saved.runId && edit.runId !== saved.runId) return null;
+  return { runId: edit.runId, attempt: edit.attempt };
+}
+
 /**
  * project.json 的 `frontendReconstruct` → 内存状态。
  *
@@ -339,7 +350,8 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
   let runtimeVerification = restoreRuntime(saved.runtimeVerification);
   let candidateUnavailable = false;
 
-  if (isPlainObject(saved.candidate)) {
+  const checkedEdit = options.candidateCheck?.ok && options.candidateCheck.codeEdit;
+  if (isPlainObject(saved.candidate) || candidateRestoreTarget(saved)) {
     if (options.candidateCheck !== undefined) {
       const checked = restoreCandidateCheck(options.candidateCheck);
       if (!checked || !checked.candidate) {
@@ -372,7 +384,9 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
   if (savedStatus === FRONTEND_STATUS.ADOPTED) {
     status = FRONTEND_STATUS.ADOPTED;
   } else if (candidate) {
-    if (runtimeVerification && runtimeVerification.status === FRONTEND_RUNTIME_STATUS.PASS) {
+    if (checkedEdit || (saved.codeEdit?.code === 'CODE_LOOP_PREVIEW_ONLY' && !options.candidateCheck)) {
+      status = FRONTEND_STATUS.PARTIAL;
+    } else if (runtimeVerification && runtimeVerification.status === FRONTEND_RUNTIME_STATUS.PASS) {
       status = FRONTEND_STATUS.READY;
     } else if (staticVerification && staticVerification.ok === true) {
       status = FRONTEND_STATUS.PARTIAL;
@@ -391,7 +405,7 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
     );
   }
 
-  if (BUSY_STATUSES.has(savedStatus)) {
+  if (BUSY_STATUSES.has(savedStatus) && !checkedEdit) {
     if (!candidate && !analysis) {
       status = FRONTEND_STATUS.FAILED;
       error = {
@@ -416,7 +430,7 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
   const restored = createInitialFrontendReconstructState({
     schemaVersion: FRONTEND_RECONSTRUCT_SESSION_VERSION,
     status,
-    runId: text(saved.runId, 80) || null,
+    runId: text(checkedEdit?.runId || saved.runId, 80) || null,
     revision: Number.isInteger(saved.revision) && saved.revision >= 0 ? saved.revision : 0,
     request: {
       ...base.request,
@@ -446,7 +460,9 @@ export function restoreFrontendReconstructSession(saved, options = {}) {
 
   // T4：实验模式只回读摘要，状态一律回到 NOT_RUN —— 重开项目绝不自动重跑，
   // 也不把上次的 PASS 当成这一次的证据。
-  return { ...restored, codeEdit: restoreCodeEdit(saved.codeEdit) };
+  const codeEdit = checkedEdit ? pickCodeEditSession({ ...saved.codeEdit, ...checkedEdit, status: 'NOT_RUN' })
+    : restoreCodeEdit(saved.codeEdit);
+  return { ...restored, codeEdit };
 }
 
 /* ------------------------------------------------------------------------- *
@@ -521,11 +537,11 @@ export const FRONTEND_CODE_EDIT_STAGE_LABELS = Object.freeze({
 });
 
 const CODE_EDIT_STATUS_LABELS = Object.freeze({
-  NOT_RUN: '尚未运行',
-  RUNNING: '正在跑编辑—验证循环',
-  PASS: '微信真实验证 PASS',
-  FAIL: '本轮未通过',
-  BLOCKED: '微信验证 BLOCKED（不计通过）',
+  NOT_RUN: '尚未生成候选',
+  RUNNING: '正在生成候选',
+  PASS: '候选已生成，待你验收',
+  FAIL: '本轮未生成候选',
+  BLOCKED: '候选生成 BLOCKED（未验收）',
   CANCELLED: '已取消',
   UNAVAILABLE: '暂不可用（主进程未开启通道）',
 });
@@ -609,12 +625,12 @@ export function describeCodeEditFailure(code, detailMessage) {
   }
   if (value === 'CODE_TURN_ABORTED' || value === 'CODE_LOOP_CANCELLED') return '已取消，最近的修改已回滚。';
   if (value === 'CODE_LOOP_RUNTIME_BLOCKED') return '微信验证不可用（BLOCKED），不构成通过。';
-  if (value === 'CODE_LOOP_ROUNDS_EXHAUSTED') return '轮次用尽仍未拿到微信真实 PASS。';
+  if (value === 'CODE_LOOP_ROUNDS_EXHAUSTED') return '本轮没有生成可用候选，请调整要求后重试。';
   if (value === 'CODE_LOOP_APPLY_REJECTED') return '补丁被沙箱拒绝，本轮没有写盘。';
   // 同一个 attempt 再跑一轮时，投影目录（overlay-<round>）已存在会必然 EEXIST：
   // 这是 fail-closed 设计而不是偶发 bug —— 必须说清楚「要重建候选」，别让用户反复重试。
   if (value === 'CODE_LOOP_PROJECTION_FAILED') {
-    return '本次候选已经跑过一轮（投影目录已存在），请重新构建候选后再试；本轮没有写盘。';
+    return '候选文件刷新失败，请重试；不会自动调用微信验收。';
   }
   // 回滚失败不能当普通失败静默处理：可能已有部分写入，必须让用户重建候选。
   if (value === 'CODE_LOOP_ROLLBACK_FAILED') {
@@ -624,7 +640,10 @@ export function describeCodeEditFailure(code, detailMessage) {
   // 预览模式（用户主动勾选）：补丁已落盘、静态校验已跑，没跑微信真实验证。
   // 用户要「能采用候选按骨架继续生成小程序」，所以文案指向「可采用」而不是「不算通过」。
   if (value === 'CODE_LOOP_PREVIEW_ONLY') {
-    return '预览模式：补丁已落盘，未跑微信真实验证；勾选确认后即可采用候选按骨架继续制作。';
+    return '候选已生成：请预览确认，验收由你自行完成；不满意可继续修改。';
+  }
+  if (value === 'CODE_EDIT_DUPLICATE_COMPONENT') {
+    return '已拒绝重复造组件：请修改 Base 已有组件，不能保留模板和复刻两套同职责实现。';
   }
   // 2026-12-07：下面这两个码原来会被 /^CODE_EDIT_/ 兜住，拿到「本轮无可用补丁（模型提案
   // 未通过 code-edit 校验）」这句与事实无关的解释 —— 用户以为模型没写出东西，实际补丁已落盘、
@@ -789,27 +808,33 @@ export function buildCodeEditProcessView(input = {}) {
   }
 
   const passed = status === FRONTEND_CODE_EDIT_STATUS.PASS;
+  const candidateGenerated = code === 'CODE_LOOP_PREVIEW_ONLY' || result?.candidateGenerated === true;
   // 主进程/服务端返回的具体 message（如「不认识的参数：previewOnly」）：
   // 入参校验类错误必须把它透给 describeCodeEditFailure，否则用户只看到笼统话无从排查。
   const resultMessage = result && typeof result.message === 'string' ? result.message : '';
-  const adoptBlockedReason = !mode
+  // 有候选（预览生成 / 旧 PASS 记录）就不再给「不能采用」的理由：验收由用户自己做。
+  const adoptBlockedReason = !mode || candidateGenerated || passed
     ? null
-    : (passed ? null : (code ? describeCodeEditFailure(code, resultMessage) : CODE_EDIT_STATUS_LABELS[status]));
+    : (code ? describeCodeEditFailure(code, resultMessage) : CODE_EDIT_STATUS_LABELS[status]);
 
   const summary = result && typeof result.summary === 'string' ? text(safeString(result.summary), 240) : '';
-  const fallbackHeadline = passed
-    ? CODE_EDIT_STATUS_LABELS.PASS
-    : (code ? describeCodeEditFailure(code, resultMessage) : CODE_EDIT_STATUS_LABELS[status]);
-  const headline = status === FRONTEND_CODE_EDIT_STATUS.RUNNING
+  const fallbackHeadline = candidateGenerated
+    ? '请预览后自行验收，未运行微信实时验收。'
+    : (passed
+      ? CODE_EDIT_STATUS_LABELS.PASS
+      : (code ? describeCodeEditFailure(code, resultMessage) : CODE_EDIT_STATUS_LABELS[status]));
+  const headline = candidateGenerated
+    ? (result?.staticOk === false ? '本地静态编译未通过，请检查候选。' : '请预览后决定是否采用。')
+    : status === FRONTEND_CODE_EDIT_STATUS.RUNNING
     ? '正在按参考图改候选代码…'
-    : (status === FRONTEND_CODE_EDIT_STATUS.NOT_RUN
-      ? '实验模式还没有跑过：本轮不会产生任何修改。'
+    : (status === FRONTEND_CODE_EDIT_STATUS.NOT_RUN && !candidateGenerated && !code
+      ? '上传参考图后开始。'
       : (summary || fallbackHeadline));
 
   return {
     mode,
     status,
-    statusLabel: CODE_EDIT_STATUS_LABELS[status],
+    statusLabel: candidateGenerated ? '候选已生成，待你验收' : CODE_EDIT_STATUS_LABELS[status],
     tone: CODE_EDIT_STATUS_TONES[status],
     headline: safeString(headline) || '',
     // T8：过程卡要显示「起点 + runId + attempt」：Base 起跑时这两个值由主进程给出。
@@ -839,7 +864,7 @@ export function buildCodeEditProcessView(input = {}) {
     rollbackLabel: result && isPlainObject(result.rollback) && result.rollback.ok === true
       ? '已回滚到本轮之前的快照'
       : (result && isPlainObject(result.rollback) && result.rollback.ok === false ? '回滚未完全成功' : null),
-    canAdopt: !mode || passed,
+    canAdopt: !mode || candidateGenerated,
     adoptBlockedReason,
     persisted: {
       mode: mode ? FRONTEND_CODE_EDIT_MODES.CODE : FRONTEND_CODE_EDIT_MODES.DSL,
@@ -895,6 +920,7 @@ export function normalizeCodeEditStartPayload(input = {}) {
     return { ok: false, code: 'TARGET_PAGES_MISSING', message: describeCodeEditFailure('TARGET_PAGES_MISSING') };
   }
   const payload = {
+    revision: Number.isInteger(source.revision) && source.revision >= 0 ? source.revision : 0,
     projectId,
     mode,
     attempt: mode === FRONTEND_CODE_EDIT_START_MODES.ATTEMPT ? attempt : null,
@@ -912,7 +938,8 @@ export function normalizeCodeEditStartPayload(input = {}) {
   }
   // 2026-12-07 用户要求：先看 AI 写出来的结果，暂不跑 dryRun/微信验证/可观察项对照。
   // 只认严格的 true；缺省或其它值一律按完整流程跑（不猜、不夹取）。
-  if (source.previewOnly === true) payload.previewOnly = true;
+  // 参考图主流程始终只生成候选；实时微信验收已移除，不再发送历史 previewOnly 开关。
+  payload.previewOnly = true;
   const image = isPlainObject(source.image) ? source.image : null;
   if (image && typeof image.dataBase64 === 'string' && image.dataBase64
     && typeof image.mediaType === 'string' && image.mediaType) {

@@ -151,10 +151,9 @@ export class DeepseekChatModel implements ChatModel {
     const parentSignal = options.signal;
     if (parentSignal?.aborted) throw new AgentAbortedError();
 
-    const timeoutMs =
-      typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs)
-        ? Math.max(1, Math.min(settings.timeoutMs, Math.floor(options.timeoutMs)))
-        : settings.timeoutMs;
+    const timeoutMs = typeof options.timeoutMs === 'number' && Number.isFinite(options.timeoutMs)
+      ? Math.min(MAX_TIMEOUT_MS, Math.max(1, Math.floor(options.timeoutMs)))
+      : settings.timeoutMs;
 
     // 上游并发上限 3（rev15 §14.6.1）：计时、发请求、读响应体全部在槽位内执行。
     // 排队不消耗请求 timeout；槽位要等响应体读完/明确失败/超时/取消之后才释放。
@@ -214,6 +213,9 @@ export class DeepseekChatModel implements ChatModel {
     }
 
     let response: Response;
+    let bodyText = '';
+    let bodyReadFailed = false;
+    let phase: 'request' | 'response_body' = 'request';
     try {
       response = await this.fetchImpl(
         `${settings.baseUrl}/chat/completions`,
@@ -236,6 +238,17 @@ export class DeepseekChatModel implements ChatModel {
           },
         ),
       );
+      // 响应体读取与请求共用同一个超时/取消语义：读 body 时超时或取消，
+      // 必须如实归成 TIME_LIMIT / ABORTED，不能被后面误判成「响应不合法」。
+      phase = 'response_body';
+      try {
+        bodyText = typeof response.text === 'function' ? await response.text() : '';
+      } catch {
+        if (slotSignal.aborted) throw new AgentAbortedError();
+        bodyReadFailed = true;
+      }
+      if (slotSignal.aborted) throw new AgentAbortedError();
+      if (timedOut) throw new Error('DeepSeek 响应超时。');
     } catch (error) {
       if (slotSignal.aborted) throw new AgentAbortedError();
       const aborted = timedOut || (error instanceof Error && error.name === 'AbortError');
@@ -243,6 +256,7 @@ export class DeepseekChatModel implements ChatModel {
         event: 'deepseek_request_failed',
         level: 'warn',
         model,
+        phase,
         latencyMs: Date.now() - startedAt,
         cause: aborted ? 'timeout' : 'network',
       });
@@ -259,15 +273,6 @@ export class DeepseekChatModel implements ChatModel {
     } finally {
       clearTimeout(timer);
       slotSignal.removeEventListener('abort', onParentAbort);
-    }
-
-    let bodyText = '';
-    let bodyReadFailed = false;
-    try {
-      bodyText = typeof response.text === 'function' ? await response.text() : '';
-    } catch {
-      bodyText = '';
-      bodyReadFailed = true;
     }
 
     const status = Number(response.status ?? 0);

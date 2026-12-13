@@ -37,6 +37,7 @@ import {
 import type { AgentLogEvent, AgentLogSink, AgentRunResult, ChatModel } from '../runtime';
 import {
   CODE_TURN_RUN_BUDGET,
+  CODE_TURN_REQUEST_LIMITS,
   CODE_TURN_OUTCOME_PROPOSAL,
   CODE_TURN_ERROR_CODES,
   CodeTurnError,
@@ -68,8 +69,8 @@ export const CODE_TURN_FACTS_RESOLVER = Symbol('CODE_TURN_FACTS_RESOLVER');
 
 export type CodeTurnFactsResolver = () => CodeTurnFacts;
 
-/** 单次 code-turn 输出上限：比对话默认值高，但仍受适配器硬上限（8000）约束。 */
-export const CODE_TURN_MODEL_MAX_TOKENS = 16_000;
+/** code-edit.v1 单轮提案允许 49 KiB 补丁，预留推理与 JSON 的 32k token 预算。 */
+export const CODE_TURN_MODEL_MAX_TOKENS = 32_000;
 
 /** 默认墙钟上限；契约要求不得低于 90 秒（历史成功请求约 70 秒）。 */
 export const CODE_TURN_DEFAULT_TIMEOUT_MS = 120_000;
@@ -395,6 +396,8 @@ export class CodeTurnService {
       tools: CODE_TURN_TOOL_ALLOWLIST,
       systemPrompt: CODE_TURN_SYSTEM_PROMPT,
       userMessage: userContent,
+      maxUserTextChars: CODE_TURN_REQUEST_LIMITS.maxUserTextChars,
+      modelTimeoutMs: timeoutMs,
       limits,
       maxTokens,
       requestId: context.requestId,

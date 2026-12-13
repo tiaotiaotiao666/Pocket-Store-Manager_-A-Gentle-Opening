@@ -650,6 +650,8 @@ function sameCandidateIdentity(state, action) {
 function pendingMatches(state, action, op) {
   if (state.status !== FRONTEND_STATUS.VALIDATING) return false;
   if (state.pendingOp !== op) return false;
+  // 首次生成时还没有 candidateId，复核的是主进程刚分配的 attempt。
+  if (op === 'code-edit') return strictRunMatches(state, action) && state.codeEdit.attempt === action.attempt;
   return sameCandidateIdentity(state, action);
 }
 
@@ -730,6 +732,7 @@ export function frontendReducer(state, action) {
       patch.runId = null;
       patch.analysis = null;
       patch.candidate = null;
+      patch.codeEdit = null;
       patch.staticVerification = null;
       patch.runtimeVerification = null;
       patch.pendingOp = null;
@@ -845,6 +848,40 @@ export function frontendReducer(state, action) {
         progress: null,
         history: pushHistory(current, { at: Date.now(), stage: 'analyze', status: 'failed', code: failure.code }),
       });
+    }
+
+    // ---- AI 代码候选完成：只读复核已落盘候选，不运行微信验收 ----
+    case 'FRONTEND_CODE_EDIT_REQUEST': {
+      const runId = cleanText(act.runId, 80);
+      if (!runId || act.revision !== current.revision || !Number.isInteger(act.attempt)) return sameState(current);
+      return withViewState(current, {
+        status: FRONTEND_STATUS.VALIDATING, runId, pendingOp: 'code-edit',
+        codeEdit: { mode: 'code', runId, attempt: act.attempt, status: 'NOT_RUN', code: 'CODE_LOOP_PREVIEW_ONLY' },
+        candidate: null, staticVerification: null, runtimeVerification: null,
+        progress: null, error: null, notice: null, adoption: null, discardedAt: null,
+      });
+    }
+    case 'FRONTEND_CODE_EDIT_SUCCESS': {
+      if (!pendingMatches(current, act, 'code-edit')) return sameState(current);
+      const parsed = parseFrontendBuildResult(act.result);
+      const candidateReady = parsed.ok && parsed.candidate.attempt === act.attempt;
+      return withViewState(current, {
+        status: candidateReady ? FRONTEND_STATUS.PARTIAL : FRONTEND_STATUS.FAILED,
+        candidate: candidateReady ? parsed.candidate : null,
+        codeEdit: { ...current.codeEdit, ...act.result.codeEdit },
+        staticVerification: parsed.staticVerification,
+        runtimeVerification: null,
+        pendingOp: null,
+        progress: null,
+        error: candidateReady ? null : { code: parsed.code || 'FRONTEND_BUILD_FAILED', message: parsed.message || '候选只读复核未通过' },
+        notice: null,
+        history: pushHistory(current, { at: Date.now(), stage: 'code-edit', status: candidateReady ? 'done' : 'failed' }),
+      });
+    }
+    case 'FRONTEND_CODE_EDIT_FAILURE': {
+      if (!pendingMatches(current, act, 'code-edit')) return sameState(current);
+      const failure = failureOf(act, 'FRONTEND_BUILD_FAILED');
+      return withViewState(current, { status: FRONTEND_STATUS.FAILED, pendingOp: null, progress: null, error: failure });
     }
 
     // ---- 构建（本地物化 + 静态门禁） ----
@@ -1026,9 +1063,12 @@ export function frontendReducer(state, action) {
       if (requestInFlight(current)) return sameState(current);
       // 采用必须绑定到「当前候选 + 当前 run/revision」：旧候选的点击不能落到新候选上。
       if (!sameCandidateIdentity(current, act)) return sameState(current);
-      if (!current.staticVerification || current.staticVerification.ok !== true) return sameState(current);
+      // AI 代码候选由用户自己验收：静态/微信脚本结论不再拦采用，只要求「候选确实存在」。
+      const codeMode = current.codeEdit && current.codeEdit.mode === 'code';
+      if (!codeMode && (!current.staticVerification || current.staticVerification.ok !== true)) return sameState(current);
+      if (!current.candidate) return sameState(current);
       const runtimeStatus = current.runtimeVerification ? current.runtimeVerification.status : FRONTEND_RUNTIME_STATUS.NOT_RUN;
-      if (runtimeStatus !== FRONTEND_RUNTIME_STATUS.PASS && act.partialConfirmed !== true) {
+      if (!codeMode && runtimeStatus !== FRONTEND_RUNTIME_STATUS.PASS && act.partialConfirmed !== true) {
         return withViewState(current, {
           error: {
             code: 'FRONTEND_PARTIAL_CONFIRM_REQUIRED',
@@ -1097,6 +1137,7 @@ export function frontendReducer(state, action) {
         status: FRONTEND_STATUS.IDLE,
         pendingOp: null,
         candidate: null,
+        codeEdit: null,
         staticVerification: null,
         runtimeVerification: null,
         adoption: null,
@@ -1214,6 +1255,7 @@ export function describeFrontendStatus(status) {
 }
 
 function progressView(state) {
+  if (state.pendingOp === 'code-edit') return null;
   if (state.progress && state.progress.stage) {
     const stage = state.progress.stage;
     const total = FRONTEND_PROGRESS_STAGES.length;
@@ -1372,11 +1414,15 @@ export function buildFrontendReconstructView(state) {
   const runtimePass = Boolean(verification && verification.runtimePass);
   const hasCandidate = Boolean(candidate);
   const adopted = s.status === FRONTEND_STATUS.ADOPTED;
-  const requiresPartialConfirmation = Boolean(verification && verification.requiresPartialConfirmation);
-  const canAdopt = hasCandidate && staticOk && !busy && !adopted;
+  const requiresPartialConfirmation = Boolean(verification && verification.requiresPartialConfirmation)
+    && s.codeEdit?.mode !== 'code';
+  // AI 代码候选由用户验收；静态/微信脚本结果不再是采用条件。DSL 兼容链保持原口径。
+  const codeMode = s.codeEdit?.mode === 'code';
+  const preview = codeMode && hasCandidate && s.status === FRONTEND_STATUS.PARTIAL;
+  const canAdopt = hasCandidate && (codeMode || staticOk) && !busy && !adopted;
   let adoptBlockedReason = null;
   if (!hasCandidate) adoptBlockedReason = '还没有可采用的候选。';
-  else if (!staticOk) adoptBlockedReason = FRONTEND_ERROR_TEXT.FRONTEND_STATIC_GATES_FAILED;
+  else if (!staticOk && !codeMode) adoptBlockedReason = FRONTEND_ERROR_TEXT.FRONTEND_STATIC_GATES_FAILED;
   else if (adopted) adoptBlockedReason = '这个候选已经采用过了。';
   else if (busy) adoptBlockedReason = '任务正在运行，等它结束再采用。';
 
@@ -1392,8 +1438,10 @@ export function buildFrontendReconstructView(state) {
     status: s.status,
     tone: copy.tone,
     busy,
-    title: copy.title,
-    body: copy.body,
+    title: preview ? '候选已生成，待你验收' : copy.title,
+    body: preview
+      ? (staticOk ? '本地静态检查通过，未运行微信实时验收。' : '本地静态编译未通过，未运行微信实时验收。')
+      : copy.body,
     request: {
       utterance: s.request.utterance,
       image: s.request.image
@@ -1410,13 +1458,14 @@ export function buildFrontendReconstructView(state) {
     analysis,
     candidate,
     verification,
+    codeEdit: codeMode && hasCandidate ? s.codeEdit : null,
     adoption: s.adoption,
     error,
     notice: s.notice,
     history: Array.isArray(s.history) ? s.history.slice(0, FRONTEND_LIMITS.maxHistory) : [],
     canAnalyze: Boolean(s.request.image) && !busy && !adopted,
     canBuild: Boolean(analysis && analysis.status === 'planned' && analysis.hasDraft) && !busy && !hasCandidate,
-    canVerify: Boolean(hasCandidate && staticOk) && !busy,
+    canVerify: Boolean(hasCandidate && staticOk && !codeMode) && !busy,
     // 复核（只读重查 dry-run 证据/overlay）也是候选级动作，必须绑定同一个候选。
     canValidate: hasCandidate && !busy,
     canAdopt,

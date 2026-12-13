@@ -382,10 +382,10 @@ test('返回体回传 runId：base 模式给出 frun-base-*，用 runId+attempt 
   assert.equal(first.ok, false, '模型不可用不得给 ok:true');
   assert.equal(first.status, 'BLOCKED');
 
-  // 返回键集合固定：只比 t20 多一个 runId，没有夹带别的字段
+  // 返回键集合固定：只比 t20 多 candidateGenerated/staticOk/runId，没有夹带别的字段
   assert.deepEqual(Object.keys(first).sort(), [
-    'attempt', 'code', 'evidenceRelative', 'issues', 'message', 'mode', 'ok',
-    'rollback', 'rounds', 'runId', 'runtimeStatus', 'status', 'summary', 'turns',
+    'attempt', 'candidateGenerated', 'code', 'evidenceRelative', 'issues', 'message', 'mode', 'ok',
+    'rollback', 'rounds', 'runId', 'runtimeStatus', 'staticOk', 'status', 'summary', 'turns',
   ]);
   assert.doesNotMatch(JSON.stringify(first), /[A-Za-z]:[\\/]/, '返回体不得带绝对路径');
   assert.match(first.evidenceRelative, /^projects\/p_base1234\/frontend-runs\/frun-[^/]+\/attempts\/attempt-1\//);
@@ -532,9 +532,10 @@ test('回灌归一：dry-run/verify 的小写码被映射成 CODE_LOOP_*，回�
     runId: seeded.runId,
     attempt: seeded.attempt,
     targetPages: ['home'],
+    previewOnly: false, // 仅覆盖历史重放分支；生产不传时始终跳过微信验收。
   });
 
-  assert.equal(requests.length, 2, '第 1 轮编译失败后必须进第 2 轮');
+  assert.equal(requests.length, 2, '第 1 轮编译失败后必须进第 2 轮：' + JSON.stringify(result));
   const replayed = requests[1].issues;
   assert.ok(replayed.length >= 1, '第 2 轮必须带上上一轮的结构化 issues');
   for (const issue of replayed) {

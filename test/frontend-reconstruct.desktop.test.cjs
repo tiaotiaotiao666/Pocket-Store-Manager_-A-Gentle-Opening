@@ -662,7 +662,9 @@ test('采用门槛：静态通过但微信未跑必须单独确认；确认后�
 
   const identity = { projectId: 'p_adopt1234', runId: 'frun-ipc-adopt', attempt: 1,
     requestId: 'fr-frun-ipc-adopt', revision: 0, candidateId: built.candidate.candidateId, partialConfirmed: true };
-  for (const mismatch of [{ requestId: undefined }, { requestId: 'old' }, { revision: 1 }, { candidateId: 'old' }, { attempt: 2 }, { projectId: 'p_another1' }]) {
+  // 用户验收制：requestId 属于已下线 DSL 的分配记录，不再是采用门禁；
+  // 真正决定「这次点击是否作用在当前候选上」的是 revision/candidateId/attempt/projectId。
+  for (const mismatch of [{ revision: 1 }, { candidateId: 'old' }, { attempt: 2 }, { projectId: 'p_another1' }]) {
     const rejected = await created.handlers['frontend:adopt-candidate'](event, { ...identity, ...mismatch });
     assert.equal(rejected.ok, false);
   }

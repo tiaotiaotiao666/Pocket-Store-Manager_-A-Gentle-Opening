@@ -70,6 +70,7 @@ import {
 } from './domain/saveSwitchGuard.mjs';
 import {
   FRONTEND_CODE_EDIT_ROUNDS,
+  candidateRestoreTarget,
   pickFrontendReconstructSession,
   restoreFrontendReconstructSession,
 } from './domain/frontendReconstructSession.mjs';
@@ -607,6 +608,8 @@ function readImageFileAsBase64(file) {
  * 写进 project.json 的内容与既有 DSL 链路完全一致。
  */
 function withCodeEditSummary(frontendState, codeEditSummary) {
+  if (frontendState.codeEdit?.code === 'CODE_LOOP_PREVIEW_ONLY'
+    && (!codeEditSummary?.code || codeEditSummary.runId !== frontendState.runId)) return frontendState;
   return codeEditSummary ? { ...frontendState, codeEdit: codeEditSummary } : frontendState;
 }
 
@@ -829,6 +832,7 @@ export default function App() {
     return {
       projectId: cloudLocalId ?? null,
       runId: frontendState.runId ?? null,
+      revision: frontendState.revision,
       attempt: frontendState.candidate && Number.isInteger(frontendState.candidate.attempt)
         ? frontendState.candidate.attempt
         : null,
@@ -836,7 +840,7 @@ export default function App() {
       // 轮次默认值只认 domain 常量（与契约 roundsDefault 同值），不在 App 里手写 3。
       maxRounds: FRONTEND_CODE_EDIT_ROUNDS.default,
     };
-  }, [cloudLocalId, frontendState.runId, frontendState.candidate, state.screenRef.image]);
+  }, [cloudLocalId, frontendState.runId, frontendState.revision, frontendState.candidate, state.screenRef.image]);
   // 自动保存只看稳定会话字段，不因 progress 每 250ms 变化而反复写 project.json。
   const frontendSessionDoc = useMemo(
     () => pickFrontendReconstructSession(withCodeEditSummary(frontendState, frontendCodeEditSummary)),
@@ -852,6 +856,7 @@ export default function App() {
       frontendState.adoption,
       frontendState.history,
       frontendState.discardedAt,
+      frontendState.codeEdit,
       frontendCodeEditSummary,
     ],
   );
@@ -1694,15 +1699,10 @@ export default function App() {
     const savedReconstruct = result.doc?.frontendReconstruct
       ?? result.doc?.unmappedFields?.frontendReconstruct;
     let candidateCheck;
-    if (savedReconstruct?.candidate
-      && savedReconstruct.status !== 'adopted'
-      && Number.isInteger(savedReconstruct.candidate.attempt)) {
+    const restoreTarget = candidateRestoreTarget(savedReconstruct);
+    if (restoreTarget) {
       if (service.mode === 'desktop') {
-        const checked = await frontendService.restoreCandidate({
-          projectId,
-          runId: savedReconstruct.runId,
-          attempt: savedReconstruct.candidate.attempt,
-        });
+        const checked = await frontendService.restoreCandidate({ projectId, ...restoreTarget });
         if (hydrationToken !== frontendHydrationSeq.current) return;
         candidateCheck = checked.ok
           ? checked
@@ -3954,7 +3954,7 @@ export default function App() {
           status: 'adopted',
           candidateId: candidate.candidateId,
           candidateVersion: candidate.candidateVersion,
-          integrity: candidate.digest || null,
+          integrity: result.adoption?.integrity || candidate.digest || null,
           runId,
           projectId,
           attempt: candidate.attempt,
@@ -4036,11 +4036,24 @@ export default function App() {
     setFrontendCodeEditSummary(null);
   };
 
-  /**
-   * T4b：面板每次视图变化都会回传实验摘要，这里只做「要不要落盘」的判断。
-   * 默认关闭且从没跑过时是 dsl/NOT_RUN → 存 null，文档与既有链路完全一致；
-   * 跑过（mode=code）或已有真实结论（非 NOT_RUN）才进 project.json。
-   */
+  const handleFrontendCodeEditComplete = useCallback(async (outcome) => {
+    if (!outcome || !outcome.runId || !Number.isInteger(outcome.attempt)) return;
+    const { projectId, runId, revision, attempt } = outcome;
+    const current = () => frontendLive.current.projectId === projectId && frontendLive.current.state.revision === revision;
+    if (!current()) return;
+    frontendScope.current = runId;
+    const identity = { runId, revision, attempt };
+    frontendDispatch({ type: 'FRONTEND_CODE_EDIT_REQUEST', ...identity });
+    const result = await frontendService.restoreCandidate({ projectId, runId, attempt });
+    if (!current() || frontendScope.current !== runId) return;
+    if (result.ok && result.candidate) {
+      frontendDispatch({ type: 'FRONTEND_CODE_EDIT_SUCCESS', ...identity, result });
+    } else {
+      frontendDispatch({ type: 'FRONTEND_CODE_EDIT_FAILURE', ...identity, error: { code: result.code, message: result.message } });
+      setNotice(result.message || '候选已写入，但只读复核没有成功，请重试。');
+    }
+  }, [frontendService]);
+
   const handleFrontendCodeEditSummary = useCallback((summary) => {
     const usable = summary && (summary.mode === 'code' || summary.status !== 'NOT_RUN');
     setFrontendCodeEditSummary(usable ? summary : null);
@@ -5177,6 +5190,7 @@ export default function App() {
   // 通过 cloneElement 注入到候选面板里，包 Fragment 会让上传入口整个消失。
   const frontendCandidatePanel = (
     <FrontendCandidatePanel
+      key={cloudLocalId}
       view={frontendView}
       imageReady={Boolean(state.screenRef.image)}
       desktopMode={frontendService.mode === 'desktop'}
@@ -5198,6 +5212,7 @@ export default function App() {
       onReset={handleFrontendReset}
       codeEditIdentity={frontendCodeEditIdentity}
       onCodeEditSummary={handleFrontendCodeEditSummary}
+      onCodeEditComplete={handleFrontendCodeEditComplete}
     />
   );
 

@@ -739,6 +739,7 @@ export function createEmptyFrontendCandidateState() {
     verification: pickFrontendCandidateVerification(null),
     evidence: pickFrontendCandidateEvidence(null),
     adoptedAt: null,
+    userAccepted: false,
     previous: null,
     issue: null,
     // verified 只存在于内存：重开项目后由桌面层校验 overlay 摘要再置 true。
@@ -791,13 +792,15 @@ export function pickFrontendCandidate(raw, options = {}) {
     verification,
     evidence,
     adoptedAt,
+    // 用户验收的直接代码候选没有 DSL overlay，只有候选工程目录 + 摘要。
+    userAccepted: raw.userAccepted === true,
   };
 
   if (!candidateId || !candidateVersion) {
     return unavailableCandidate('FRONTEND_CANDIDATE_INVALID', '候选记录缺少 id/version，已回退到 Base 页面。', identity);
   }
   if (declared === 'adopted') {
-    if (!overlayRelative) {
+    if (!overlayRelative && !identity.userAccepted) {
       return unavailableCandidate('FRONTEND_OVERLAY_MISSING', '候选 overlay 引用缺失，已回退到 Base 页面。', { ...identity, integrity, registryDigest });
     }
     if (!integrity) {
@@ -892,6 +895,7 @@ export function buildFrontendAdoption(input = {}) {
     verification: source.verification,
     evidence: source.evidence ?? candidate.evidence,
     adoptedAt: source.adoptedAt,
+    userAccepted: candidate.userAccepted === true || source.userAccepted === true,
     previous: source.previous ?? null,
   });
 }

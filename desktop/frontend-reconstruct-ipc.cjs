@@ -29,6 +29,7 @@ const { isTrustedSender } = require('./composer-ipc.cjs');
 const { createDesktopCredentialProvider } = require('./desktop-session.cjs');
 const { applyAppid: defaultApplyAppid } = require('./appid-postprocess.cjs');
 const defaultReconstruct = require('./frontend-reconstruct/index.cjs');
+const composerDigest = require('../scripts/composer/digest.cjs');
 
 /** 契约既有常量（版本/目标页/上限/ID 正则）只从生成模块取，不再本地复制。 */
 const {
@@ -230,6 +231,7 @@ const ALLOWED_KEYS = Object.freeze({
     'projectId', 'runId', 'attempt', 'mode', 'targetPages', 'image', 'instructions', 'maxRounds', 'wallClockMs',
     // 2026-12-07 用户要求：先看 AI 写出来的结果，暂不跑 dryRun/微信验证/可观察项对照。
     // 可选布尔，缺省 false（默认行为完全不变）。开启时终态如实为 NOT_RUN，绝不写 PASS。
+    'revision',
     'previewOnly',
   ]),
 });
@@ -1322,7 +1324,11 @@ function createFrontendReconstructIpc(options) {
     if (checked.error) return checked.error;
     const resolved = resolveAttempt(state, payload);
     if (resolved.error) return resolved.error;
-    const verified = reconstruct.verifyOverlay ? reconstruct.verifyOverlay({ overlayRoot: path.join(resolved.attemptDir, 'overlay') }) : null;
+    // AI 直接改代码的候选只有 candidate/ 工程，没有旧 DSL overlay：这类候选不做 overlay 校验。
+    const directCandidate = fs.existsSync(path.join(resolved.attemptDir, 'candidate', 'app.json'));
+    const verified = !directCandidate && reconstruct.verifyOverlay
+      ? reconstruct.verifyOverlay({ overlayRoot: path.join(resolved.attemptDir, 'overlay') })
+      : null;
     if (verified && verified.ok !== true) {
       return fail(CODES.WORKSPACE_INVALID, '候选 overlay 注册表校验失败：' + bounded(verified.message || verified.code, 120));
     }
@@ -1356,13 +1362,50 @@ function createFrontendReconstructIpc(options) {
     if (checked.error) return checked.error;
     const resolved = resolveAttempt(state, payload);
     if (resolved.error) return resolved.error;
-    const verified = reconstruct.verifyOverlay ? reconstruct.verifyOverlay({ overlayRoot: path.join(resolved.attemptDir, 'overlay') }) : null;
+    // AI 直接改代码的候选只有 candidate/ 工程，没有旧 DSL overlay：这类候选不做 overlay 校验。
+    const directCandidate = fs.existsSync(path.join(resolved.attemptDir, 'candidate', 'app.json'));
+    const verified = !directCandidate && reconstruct.verifyOverlay
+      ? reconstruct.verifyOverlay({ overlayRoot: path.join(resolved.attemptDir, 'overlay') })
+      : null;
     if (verified && verified.ok !== true) {
       return fail(CODES.WORKSPACE_INVALID, '候选 overlay 注册表校验失败：' + bounded(verified.message || verified.code, 120));
     }
     const dry = latestDryRun(resolved.attemptDir);
     if (!dry.ok) return fail(dry.code, dry.message);
     const evidence = dry.evidence;
+    // AI 直接改代码：candidate/ 就是交付候选，不再要求旧 DSL overlay 或脚本验收结果。
+    if (evidence.previewOnly === true) {
+      const loop = require('./frontend-reconstruct/code-loop.cjs');
+      if (!directCandidate || evidence.candidate?.id !== resolved.meta.candidate.id
+        || evidence.code !== loop.CODES.PREVIEW_ONLY) {
+        return fail(CODES.VERIFICATION_MISSING, '候选工程缺失或与生成记录不一致');
+      }
+      const candidate = describeAttempt(resolved.meta);
+      const checks = (evidence.checks || []).map(check => ({ ...check, status: String(check.status).toLowerCase() }));
+      const staticOk = evidence.staticOk ?? (checks.length > 0 && checks.every(check => check.status === 'pass'));
+      const staticResult = staticGateOf({ ...evidence, ok: staticOk, checks });
+      const pages = evidence.targetPages || TARGET_PAGES;
+      candidate.pages = TARGET_PAGES.filter(page => pages.includes(page));
+      candidate.preview = [];
+      if (staticOk) {
+        const { buildStaticPreview } = require('./frontend-reconstruct/static-preview.cjs');
+        for (const page of candidate.pages) {
+          try {
+            candidate.preview.push(buildStaticPreview(path.join(resolved.attemptDir, 'candidate'), page));
+          } catch {
+            // 静态预览仅支持部分 WXML，无法展示时仍保留已生成的工程。
+          }
+        }
+      }
+      return ok({
+        code: 'FRONTEND_CANDIDATE_READY',
+        message: '候选已恢复；请预览并自行验收，未运行微信实时验收',
+        candidate,
+        codeEdit: { mode: 'code', code: evidence.code, runId: checked.runId, attempt: resolved.attempt },
+        verification: { static: staticResult, runtime: { status: 'NOT_RUN' }, repairs: 0, repairStatus: 'not_available' },
+        artifacts: { attemptRelative: attemptRelative(state, resolved.attemptDir) },
+      });
+    }
     if (!isPlainObject(evidence) || evidence.candidateId !== resolved.meta.candidate.id) {
       return fail(CODES.VERIFICATION_MISSING, 'dry-run 证据与候选身份不一致');
     }
@@ -1495,6 +1538,11 @@ function createFrontendReconstructIpc(options) {
     }
   }
 
+  /** 候选树摘要：与物化/导出同一个 `treeSha256`，保证采用记录能通过重开与导出复核。 */
+  function currentCandidateIntegrity(attemptDir) {
+    return composerDigest.treeSha256(path.join(attemptDir, 'candidate'));
+  }
+
   async function adoptCandidate(event, payload) {
     const checked = validateAttemptPayload(payload, 'frontend:adopt-candidate');
     if (checked.error) return checked.error;
@@ -1507,18 +1555,39 @@ function createFrontendReconstructIpc(options) {
     // Old registered attempts predate preview revisions. New previews are transient
     // and must be rebuilt after restart; saved adoptions use project:load instead.
     const legacy = !latest && !fs.existsSync(path.join(resolved.attemptDir, 'preview-identity.json'));
-    const expected = legacy ? { runId: checked.runId, requestId: `fr-${checked.runId}`, revision: 0,
-      attempt: resolved.attempt, candidateId: resolved.meta.candidate.id } : latest;
-    if (!expected || expected.runId !== checked.runId || expected.requestId !== payload.requestId
-      || expected.revision !== payload.revision || expected.attempt !== resolved.attempt
+    // 用户验收制：只核对当前候选的真实归属、id、attempt 与修订版本。
+    // requestId 属于已下线 DSL 的分配记录，不再是采用门禁；运行时脚本也不参与。
+    // revision 必须与本次 attempt 落盘的预览身份一致，否则就是「旧候选的点击落到新候选上」。
+    const previewFile = path.join(resolved.attemptDir, 'preview-identity.json');
+    let recordedRevision = null;
+    if (fs.existsSync(previewFile)) {
+      const identityRead = readJsonBounded(previewFile, 4096);
+      const identity = identityRead.ok && isPlainObject(identityRead.value) ? identityRead.value : null;
+      if (!identity
+        || identity.runId !== checked.runId
+        || identity.attempt !== resolved.attempt
+        || identity.candidateId !== resolved.meta.candidate.id) {
+        return fail(CODES.WORKSPACE_INVALID, '候选预览身份记录与当前候选不一致');
+      }
+      recordedRevision = Number.isSafeInteger(identity.revision) && identity.revision >= 0 ? identity.revision : null;
+    }
+    const expected = { runId: checked.runId, revision: payload.revision,
+      attempt: resolved.attempt, candidateId: resolved.meta.candidate.id };
+    if (!expected || expected.runId !== checked.runId
+      || !Number.isInteger(expected.revision)
+      || (recordedRevision !== null && expected.revision !== recordedRevision)
+      || expected.attempt !== resolved.attempt
       || expected.candidateId !== payload.candidateId || resolved.meta.candidate.id !== payload.candidateId) {
       return fail(CODES.WORKSPACE_INVALID, '采用请求与当前项目的最新候选不一致');
     }
     const dry = latestDryRun(resolved.attemptDir);
-    if (!dry.ok) return fail(dry.code, dry.message);
-    const staticGates = staticGateOf(dry.evidence);
-    if (!staticGates.ok) {
-      return fail(CODES.STATIC_GATES_FAILED, '静态门禁未通过，不能采用这个候选', { code: staticGates.code });
+    const isUserAcceptedCandidate = dry.ok && dry.evidence.previewOnly === true;
+    if (!isUserAcceptedCandidate) {
+      if (!dry.ok) return fail(dry.code, dry.message);
+      const staticGates = staticGateOf(dry.evidence);
+      if (!staticGates.ok) {
+        return fail(CODES.STATIC_GATES_FAILED, '静态门禁未通过，不能采用这个候选', { code: staticGates.code });
+      }
     }
     const runtime = latestRuntimeEvidence(resolved.attemptDir);
     const recordedRuntime = runtime && isPlainObject(runtime.evidence) ? runtime.evidence : null;
@@ -1526,7 +1595,7 @@ function createFrontendReconstructIpc(options) {
       ? recordedRuntime.status
       : 'NOT_RUN';
     // B1：证据必须属于当前候选（否则就是重建后用旧证据冒充）。
-    if (recordedRuntime) {
+    if (recordedRuntime && !isUserAcceptedCandidate) {
       const evidenceCandidate = isPlainObject(recordedRuntime.candidate) ? recordedRuntime.candidate : null;
       const expected = resolved.meta.candidate;
       if (!evidenceCandidate
@@ -1540,16 +1609,21 @@ function createFrontendReconstructIpc(options) {
         );
       }
     }
+    // 用户验收制：候选的 integrity 以「此刻磁盘上的真实候选树」为准（代码编辑后 attempt.json
+    // 里的旧摘要已过期）；沿用旧摘要会让重开/导出把刚验收的候选判成漂移。
+    const adoptedIntegrity = isUserAcceptedCandidate
+      ? currentCandidateIntegrity(resolved.attemptDir)
+      : resolved.meta.candidate.integrity;
     const partialConfirmed = payload.partialConfirmed === true;
     // B1：FAIL 一律拒绝，partial 确认不覆盖真实失败。
-    if (runtimeStatus === 'FAIL') {
+    if (!isUserAcceptedCandidate && runtimeStatus === 'FAIL') {
       return fail(
         CODES.RUNTIME_FAILED,
         '微信验证结果是 FAIL（真实编译或关键交互未通过）；该候选不能采用，确认 partial 也不能覆盖',
         { runtimeStatus },
       );
     }
-    if (runtimeStatus !== RUNTIME_PASS && !partialConfirmed) {
+    if (!isUserAcceptedCandidate && runtimeStatus !== RUNTIME_PASS && !partialConfirmed) {
       return fail(
         CODES.PARTIAL_CONFIRM_REQUIRED,
         '微信验证未完成；采用前需要单独确认 partial',
@@ -1557,6 +1631,7 @@ function createFrontendReconstructIpc(options) {
       );
     }
     const adoption = {
+      integrity: adoptedIntegrity,
       schemaVersion: ADOPTION_SCHEMA_VERSION,
       status: 'adopted',
       projectId: checked.projectId,
@@ -1564,11 +1639,10 @@ function createFrontendReconstructIpc(options) {
       attempt: resolved.attempt,
       candidateId: resolved.meta.candidate.id,
       candidateVersion: resolved.meta.candidate.version,
-      integrity: resolved.meta.candidate.integrity,
       staticGates: 'pass',
+      userAccepted: isUserAcceptedCandidate,
       runtimeStatus,
-      // PASS 时不存在「部分采用」；非 PASS 必须在记录里留下显式确认。
-      partialConfirmed: runtimeStatus === RUNTIME_PASS ? false : partialConfirmed,
+      partialConfirmed: isUserAcceptedCandidate ? false : (runtimeStatus === RUNTIME_PASS ? false : partialConfirmed),
       evidence: recordedRuntime
         ? {
           dirName: runtime.dirName,
@@ -1588,15 +1662,19 @@ function createFrontendReconstructIpc(options) {
         candidateId: adoption.candidateId,
         candidateVersion: adoption.candidateVersion,
         attempt: adoption.attempt,
+        integrity: adoption.integrity,
         runtimeStatus,
+        userAccepted: adoption.userAccepted,
         partialConfirmed: adoption.partialConfirmed,
         adoptedAt: adoption.adoptedAt,
         recordRelative: relativeInside(state.userDataDir, path.join(resolved.attemptDir, 'adopted.json')),
       },
       // B1：非 PASS 的采用只是「部分采用」，不得在任何呈现层被叫作验收通过。
-      message: runtimeStatus === RUNTIME_PASS
-        ? '候选已采用（微信运行时验证 PASS）'
-        : '已记录为部分采用（微信验证 ' + runtimeStatus + '），不构成验收通过',
+      message: isUserAcceptedCandidate
+        ? '候选已由用户验收并采用；未运行微信实时验收'
+        : (runtimeStatus === RUNTIME_PASS
+          ? '候选已采用（微信运行时验证 PASS）'
+          : '已记录为部分采用（微信验证 ' + runtimeStatus + '），不构成验收通过'),
     });
   }
 
@@ -2229,9 +2307,8 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
         instructions: typeof payload.instructions === 'string' ? payload.instructions.slice(0, 500) : '',
         maxRounds: rounds.rounds,
         wallClockMs: wallClock.wallClockMs,
-        // 预览模式：只落盘，跳过投影/静态校验/微信真实验证/可观察项对照。
-        // 只认严格的 true，缺省或任何其它值一律按完整流程跑（不猜、不夹取）。
-        previewOnly: payload.previewOnly === true,
+        // 唯一流程：生成候选后交给用户验收，不调用微信实时验证或据此卡采用。
+        previewOnly: payload.previewOnly !== false,
         signal: session.signal,
         transport,
         dryRun: dryRunFor,
@@ -2258,8 +2335,10 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
       // attempt 模式用 workspace 解析出来的值。渲染进程给不了任意串。
       const resultRunId = typeof runId === 'string' && RUN_ID_PATTERN.test(runId) ? runId : null;
       return ok({
-        // `ok` 只代表「真实 PASS」：非 PASS 一律 false，避免 UI 把 BLOCKED/FAIL 当成功。
-        ok: status === RUNTIME_PASS,
+        // ok 永远只代表「脚本级验证通过」；本链路已不做脚本验收，所以恒为 false。
+        // 候选是否真的落盘由 candidateGenerated 表达，是否可用由用户自己验收决定。
+        ok: false,
+        candidateGenerated: Boolean(result && result.code === codeLoop.CODES.PREVIEW_ONLY),
         status,
         mode,
         // UI 回填过程卡要用：本次真正跑的 attempt 号（Base 模式下由主进程新分配）。
@@ -2271,12 +2350,14 @@ function createCodeLoopHandlers(state, opts, reconstruct) {
           : (bounded(result && result.code, 60) || CODES.CODE_LOOP_FAILED),
         summary: startFailed ? bounded(startFailure.message, MAX_MESSAGE_CHARS) : bounded(result && result.summary, MAX_MESSAGE_CHARS),
         rounds: Number.isInteger(result && result.rounds) ? result.rounds : 0,
+        // 静态编译是否通过只是事实，不是采用门禁（采用由用户自己验收）。
+        staticOk: result && result.staticOk === true,
         turns: Number.isInteger(result && result.turns) ? result.turns : 0,
         runtimeStatus: status,
         // PASS 只来自真实 verifyRuntime；其它状态一律如实回传，不提供"部分通过"字段。
-        message: status === RUNTIME_PASS
-          ? '微信真实运行验证 PASS，可观察项对照通过'
-          : '未取得微信真实运行 PASS（' + status + '），不构成验收通过',
+        message: result && result.code === codeLoop.CODES.PREVIEW_ONLY
+          ? '候选已生成，未运行微信实时验收；请预览后自行验收'
+          : '候选生成未完成：' + status,
         issues: (Array.isArray(result && result.issues) ? result.issues : []).slice(0, MAX_ISSUES).map((issue) => ({
           code: bounded(issue && issue.code, 60) || CODES.CODE_LOOP_FAILED,
           path: issue && typeof issue.path === 'string' ? bounded(issue.path, 160) : null,

@@ -12,6 +12,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const { writeFileAtomic, ProjectStoreError, PROJECT_ID_RE } = require('./project-store.cjs');
+// C5-A2：显式模型传输模式的唯一取值来源（默认永远是本机直连）。
+const {
+  MODEL_TRANSPORT_MODES,
+  DEFAULT_MODEL_TRANSPORT_MODE,
+} = require('./model-transport.cjs');
 
 const SCHEMA_VERSION = 1;
 const MAX_CONFIG_BYTES = 16 * 1024;
@@ -26,6 +31,8 @@ const DEFAULT_CONFIG = Object.freeze({
   modelApiBaseUrl: 'https://api.deepseek.com',
   modelName: 'deepseek-flash',
   modelTimeoutMs: 60000,
+  // C5-A2：模型传输模式。默认本机直连；云端代理必须由用户显式选择，绝不静默切换。
+  modelTransport: DEFAULT_MODEL_TRANSPORT_MODE,
   agentTransport: 'direct',
   agentEndpoint: '/api/v1/agent/turn',
   agentTimeoutMs: 30000,
@@ -87,6 +94,9 @@ function validateConfig(input) {
   }
   if (typeof source.modelName !== 'string' || !MODEL_NAME_RE.test(source.modelName)) {
     errors.push({ field: 'modelName', message: '模型名称不合法' });
+  }
+  if (!MODEL_TRANSPORT_MODES.includes(source.modelTransport)) {
+    errors.push({ field: 'modelTransport', message: '模型传输模式只能是本机直连或云端代理' });
   }
   if (!Number.isInteger(source.modelTimeoutMs) || source.modelTimeoutMs < 5000 || source.modelTimeoutMs > 120000) {
     errors.push({ field: 'modelTimeoutMs', message: '模型超时必须是 5000–120000 的整数毫秒' });

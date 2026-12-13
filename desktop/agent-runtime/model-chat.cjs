@@ -15,6 +15,7 @@
  */
 
 const { ModelCredentialError } = require('../model-credentials.cjs');
+const { resolveModelTransportMode } = require('../model-transport.cjs');
 
 function isPlainObject(value) {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -53,18 +54,51 @@ function normalizeCompletion(raw) {
  * @param {(payload: object) => Promise<object>} [options.chat] 测试用注入：直接替换底层调用
  * @param {boolean} [options.supportsVision] 该模型是否支持视觉输入（X2：**必须显式声明**，
  *   未声明即视为不支持，direct 循环会以 `AGENT_VISION_UNAVAILABLE` 拒绝发图，绝不静默降级）
+ * @param {{chat: Function}} [options.cloudTransport] C5-A2：云端代理传输（显式模式才使用）
+ * @param {() => (string|object|Promise<string|object>)} [options.getTransportMode] 显式传输模式读取
  */
 function createModelChat(options) {
   const opts = isPlainObject(options) ? options : {};
   const injected = typeof opts.chat === 'function' ? opts.chat : null;
   const credentials = opts.credentials;
   const supportsVision = opts.supportsVision === true;
+  const cloud = opts.cloudTransport && typeof opts.cloudTransport.chat === 'function' ? opts.cloudTransport : null;
+  const getTransportMode = typeof opts.getTransportMode === 'function' ? opts.getTransportMode : null;
+
+  async function resolveMode() {
+    if (!getTransportMode) return 'local-direct';
+    try {
+      return resolveModelTransportMode(await getTransportMode());
+    } catch (error) {
+      return 'local-direct';
+    }
+  }
 
   async function chat(payload) {
     const source = isPlainObject(payload) ? payload : {};
     if (!Array.isArray(source.messages) || source.messages.length === 0) {
       throw new ModelCredentialError('MODEL_REQUEST_INVALID', '对话内容为空。');
     }
+    const mode = await resolveMode();
+
+    if (mode === 'cloud-proxy') {
+      if (!cloud) {
+        throw new ModelCredentialError('MODEL_TRANSPORT_NOT_WIRED', '云端代理传输未接线。');
+      }
+      // 云端代理模式：不读本机 Key、不传 model/baseUrl；失败直接抛错，绝不回退到 direct。
+      const raw = await cloud.chat({
+        messages: source.messages,
+        tools: source.tools,
+        tool_choice: source.tool_choice,
+        response_format: source.response_format,
+        maxTokens: source.maxTokens,
+        temperature: source.temperature,
+        timeoutMs: source.timeoutMs,
+        signal: source.signal,
+      });
+      return normalizeCompletion(raw);
+    }
+
     const call = injected || (credentials && typeof credentials.chat === 'function' ? credentials.chat : null);
     if (!call) {
       throw new ModelCredentialError('DEEPSEEK_NOT_CONFIGURED', '模型通道未接线（缺少 credentials.chat）。');
@@ -90,10 +124,12 @@ function createModelChat(options) {
     chat,
     describe: () => ({
       transport: 'direct',
-      wired: Boolean(injected || credentials),
+      wired: Boolean(injected || credentials || cloud),
       // X2：视觉能力随模型一起声明；下游用 describe().supportsVision 决定能不能发图。
       supportsVision,
     }),
+    /** C5-A2：当前显式传输模式（异步读取配置）。 */
+    transportMode: resolveMode,
   };
 }
 

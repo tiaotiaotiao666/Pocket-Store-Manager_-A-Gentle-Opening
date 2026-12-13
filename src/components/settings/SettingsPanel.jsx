@@ -12,6 +12,7 @@ import {
 
 import DiagnosticsList from './DiagnosticsList.jsx';
 import StorageSection from './StorageSection.jsx';
+import { settingsService } from '../../services/settingsService.js';
 
 const APPID_RE = /^wx[0-9a-f]{16}$/;
 
@@ -76,6 +77,23 @@ export default function SettingsPanel({
   const [draft, setDraft] = useState(config);
   const [appidError, setAppidError] = useState('');
   const [apiKeyInput, setApiKeyInput] = useState('');
+  // C5-A2：显式模型传输模式的真实状态（只读，不含 Token）。
+  const [transportStatus, setTransportStatus] = useState(null);
+
+  useEffect(() => {
+    let alive = true;
+    settingsService.model
+      .transportStatus?.()
+      .then((result) => {
+        if (alive) setTransportStatus(result || null);
+      })
+      .catch(() => {
+        if (alive) setTransportStatus(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     setDraft(config);
@@ -161,6 +179,35 @@ export default function SettingsPanel({
           {saveError ? <div className="settings-error">{saveError.message}</div> : null}
 
           <div className="settings-form">
+            <Field
+              label="模型传输"
+              hint="本机直连：继续用这台电脑上保存的 Key；云端代理：只用云端会话与服务端模型配置，不读本机 Key。云端代理失败时会直接报错，不会自动切回本机直连。"
+              wide
+            >
+              <select
+                value={draft.modelTransport === 'cloud-proxy' ? 'cloud-proxy' : 'local-direct'}
+                onChange={(event) => update('modelTransport', event.target.value)}
+                aria-label="模型传输模式"
+              >
+                <option value="local-direct">本机直连（local-direct）</option>
+                <option value="cloud-proxy">云端代理（cloud-proxy）</option>
+              </select>
+            </Field>
+
+            <p className="settings-field-hint" aria-live="polite">
+              当前实际模式：
+              <strong>
+                {transportStatus?.mode === 'cloud-proxy' ? '云端代理（cloud-proxy）' : '本机直连（local-direct）'}
+              </strong>
+              {transportStatus?.mode === 'cloud-proxy' ? (
+                <>
+                  {' · '}云端会话：{transportStatus.cloud?.signedIn ? '已登录' : '未登录（请先在「云端导出」里登录）'}
+                  {transportStatus.cloud?.environment ? ` · ${transportStatus.cloud.environment}` : ''}
+                </>
+              ) : null}
+              {transportStatus && transportStatus.supported === false ? ' · 当前环境不支持云端代理' : ''}
+            </p>
+
             <Field label="使用方式" hint="目前只支持 DeepSeek 官方 API；其他厂商协议不同，暂未接入。" wide>
               <select value={channel} onChange={(event) => update('modelChannel', event.target.value)}>
                 <option value="deepseek">直连 DeepSeek（填自己的 API Key，推荐）</option>

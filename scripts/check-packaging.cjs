@@ -119,6 +119,9 @@ function collectRequiredFiles() {
     'desktop/preload.cjs',
     'desktop/composer-ipc.cjs',
     'desktop/devtools-cli.cjs',
+    // C5-A2：显式模型传输（local-direct / cloud-proxy）的两个运行时模块必须随包分发。
+    'desktop/model-transport.cjs',
+    'desktop/model-cloud-transport.cjs',
     'scripts/validate-miniprogram.cjs',
     // P0：安装版要走同一条真实微信验证链，固定脚本必须随包分发。
     'scripts/wechat-devtools-run.cjs',

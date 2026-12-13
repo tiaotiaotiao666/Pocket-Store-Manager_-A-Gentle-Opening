@@ -156,6 +156,8 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
   modelKeyClear: () => ipcRenderer.invoke('settings:model-key:clear'),
   modelTest: (payload) => ipcRenderer.invoke('settings:model:test', payload),
   modelChat: (payload) => ipcRenderer.invoke('settings:model:chat', payload),
+  // C5-A2：当前模型传输模式与云会话状态（只读，不含 Token）。
+  modelTransportGet: () => ipcRenderer.invoke('settings:model-transport:get'),
   openDataDirectory: () => ipcRenderer.invoke('settings:reveal-data-dir'),
   diagnosticsRun: (payload) => ipcRenderer.invoke('diagnostics:run', payload),
   diagnosticsSaveSnapshot: (payload) => ipcRenderer.invoke('diagnostics:save-snapshot', payload),

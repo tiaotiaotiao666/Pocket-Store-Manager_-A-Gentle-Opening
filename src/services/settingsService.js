@@ -12,6 +12,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
   modelApiBaseUrl: 'https://api.deepseek.com',
   modelName: 'deepseek-flash',
   modelTimeoutMs: 60000,
+  // C5-A2：模型传输模式。默认本机直连；云端代理必须由用户显式选择。
+  modelTransport: 'local-direct',
   agentTransport: 'direct',
   agentEndpoint: '/api/v1/agent/turn',
   agentTimeoutMs: 30000,
@@ -232,7 +234,35 @@ function createModelService(mode) {
     return { status: 'ok', ...(result.data || {}) };
   }
 
-  return { status, saveKey, clearKey, test };
+  /**
+   * C5-A2：当前模型传输模式与云会话状态（只读，不含 Token）。
+   * 浏览器端如实返回「不可用」，绝不伪造已登录。
+   */
+  async function transportStatus() {
+    if (mode !== 'desktop') {
+      return { status: 'ok', mode: 'local-direct', supported: false, cloud: { environment: null, signedIn: false } };
+    }
+    const api = bridge();
+    if (!api || typeof api.modelTransportGet !== 'function') {
+      return { status: 'ok', mode: 'local-direct', supported: false, cloud: { environment: null, signedIn: false } };
+    }
+    const result = await withTimeout(api.modelTransportGet(), 2500, null);
+    if (!result || result.ok !== true) {
+      return { status: 'ok', mode: 'local-direct', supported: true, cloud: { environment: null, signedIn: false } };
+    }
+    const data = result.data || {};
+    return {
+      status: 'ok',
+      supported: true,
+      mode: data.mode === 'cloud-proxy' ? 'cloud-proxy' : 'local-direct',
+      cloud: {
+        environment: typeof data.cloud?.environment === 'string' ? data.cloud.environment : null,
+        signedIn: data.cloud?.signedIn === true,
+      },
+    };
+  }
+
+  return { status, saveKey, clearKey, test, transportStatus };
 }
 
 export const settingsService = createSettingsService();

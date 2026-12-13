@@ -19,6 +19,10 @@ const { registerPreviewIpc } = require('./preview-channel.cjs');
 const { registerFrontendReconstructIpc } = require('./frontend-reconstruct-ipc.cjs');
 const { createModelCredentials } = require('./model-credentials.cjs');
 const { registerModelIpc } = require('./model-ipc.cjs');
+// C5-A2：显式模型传输（local-direct / cloud-proxy）。云代理只替换模型传输，
+// 本地工具执行与候选验证仍在桌面端；云代理失败绝不回退到本机 direct。
+const { createCloudModelTransport } = require('./model-cloud-transport.cjs');
+const { createModelTransportSelector } = require('./model-transport.cjs');
 const { openExternalLink, isAllowedAppUrl } = require('./external-link.cjs');
 const { registerWindowZoom } = require('./window-zoom.cjs');
 const { registerAgentToolsIpc } = require('./agent-tools-ipc.cjs');
@@ -294,7 +298,7 @@ function createWindow() {
   });
 }
 
-registerCloudExport(ipcMain, {
+const cloudExport = registerCloudExport(ipcMain, {
   userDataDir,
   senderAllowed(event) {
     const frame = event.senderFrame;
@@ -304,6 +308,31 @@ registerCloudExport(ipcMain, {
       : 'http://127.0.0.1:5173/';
     return frame.url === appUrl;
   },
+});
+
+/**
+ * C5-A2：云端模型代理传输 + 显式传输选择层。
+ *
+ * - 云代理复用云导出的 origin 与 Bearer Session（同一套云 URL，不新增第二份配置）；
+ * - 模式来自设置里的 `modelTransport`，默认 `local-direct`；
+ * - 云代理失败时选择层没有任何降级分支：本机 direct 不会被调用。
+ */
+const cloudModelTransport = createCloudModelTransport({
+  getSession: () => cloudExport.modelProxy.session(),
+  invalidateSession: () => cloudExport.modelProxy.invalidate(),
+});
+const readModelTransportMode = async () => {
+  try {
+    const loaded = await settingsStore.loadConfig();
+    return loaded && loaded.config ? loaded.config.modelTransport : undefined;
+  } catch (error) {
+    return undefined;
+  }
+};
+const modelTransport = createModelTransportSelector({
+  direct: (request, callOptions) => modelCredentials.chat(request, callOptions),
+  cloud: cloudModelTransport,
+  getMode: readModelTransportMode,
 });
 
 registerComposerIpc(ipcMain, {
@@ -338,6 +367,8 @@ registerProjectIpc(ipcMain, {
 registerModelIpc(ipcMain, {
   credentials: modelCredentials,
   settings: settingsStore,
+  transport: modelTransport,
+  cloudStatus: () => cloudExport.modelProxy.status(),
 });
 
 // 真实渲染截图回传（C-REAL-PREVIEW@1）：只打开已导出工程目录 + 读取本地截图，
@@ -410,6 +441,9 @@ const workspaceRunCoordinator = createRunCoordinator({
     coordinator: () => workspaceRunCoordinator,
     credentials: modelCredentials,
     userDataDir,
+    // C5-A2：显式传输模式；cloud-proxy 时只替换模型传输，工具执行与候选验证仍在本机。
+    cloudTransport: cloudModelTransport,
+    getTransportMode: readModelTransportMode,
     // D0 已实测 deepseek-flash 支持图片和工具；视觉仍由请求通道显式门控。
     vision: true,
     onProgress: (event) => broadcastAgentProgress({

@@ -431,7 +431,27 @@ function createCloudExport(options) {
     }
   }
 
-  return { invoke, channels: Object.keys(methods) };
+  /**
+   * C5-A2：主进程内部的模型代理会话出口（**不在 `channels` 里**，渲染进程无法通过 IPC 取到 Token）。
+   *
+   * 复用同一套云 URL 与同一套 Bearer Session，避免维护两套互相矛盾的云配置；
+   * 不依赖 CloudIDE Cookie。
+   */
+  const modelProxy = {
+    session() {
+      if (!origin) return { ok: false, code: 'CLOUD_ORIGIN_INVALID' };
+      if (!session) return { ok: false, code: 'CLOUD_AUTH_REQUIRED' };
+      return { ok: true, origin, authorization: `Bearer ${session.token}` };
+    },
+    invalidate() {
+      session = null;
+      switchScope(scope.localId);
+      return { signedIn: false };
+    },
+    status() { return { environment: origin, signedIn: Boolean(session) }; },
+  };
+
+  return { invoke, channels: Object.keys(methods), modelProxy };
 }
 
 function registerCloudExport(ipcMain, options) {

@@ -215,7 +215,13 @@ function createDirectWorkspaceRuntime(options) {
   };
   const modelChat = opts.modelChat && typeof opts.modelChat.chat === 'function'
     ? opts.modelChat
-    : createModelChat({ credentials: opts.credentials, chat: opts.chat });
+    : createModelChat({
+      credentials: opts.credentials,
+      chat: opts.chat,
+      // C5-A2：显式传输模式；cloud-proxy 时只换模型传输，工具执行与候选验证仍在本机。
+      cloudTransport: opts.cloudTransport,
+      getTransportMode: opts.getTransportMode,
+    });
   const systemPrompt = typeof opts.systemPrompt === 'string' && opts.systemPrompt.trim()
     ? opts.systemPrompt
     : DEFAULT_SYSTEM_PROMPT;

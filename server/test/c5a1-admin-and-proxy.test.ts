@@ -24,10 +24,13 @@ import type { ModelCallLogEntry } from '../src/model-gateway/model-gateway.types
 interface FakeOptions {
   session?: { id: string; userId: string; displayName: string } | null;
   adminFlag?: number | Error;
+  /** 让包含该片段的查询抛错，用于验证失败路径的审计。 */
+  failSqlIncludes?: string;
 }
 
 function createFakePrisma(options: FakeOptions) {
   const audits: Array<Record<string, unknown>> = [];
+  const sqls: string[] = [];
   const prisma = {
     session: {
       findUnique: async () =>
@@ -40,6 +43,10 @@ function createFakePrisma(options: FakeOptions) {
           : null,
     },
     $queryRawUnsafe: async (sql: string) => {
+      sqls.push(sql);
+      if (options.failSqlIncludes && sql.includes(options.failSqlIncludes)) {
+        throw new Error('simulated db failure');
+      }
       if (sql.includes('is_platform_admin')) {
         if (options.adminFlag instanceof Error) throw options.adminFlag;
         return [{ flag: options.adminFlag ?? 0 }];
@@ -68,11 +75,15 @@ function createFakePrisma(options: FakeOptions) {
       return 1;
     },
   };
-  return { prisma, audits };
+  return { prisma, audits, sqls };
 }
 
-async function createAdminApp(options: FakeOptions): Promise<{ app: INestApplication; audits: Array<Record<string, unknown>> }> {
-  const { prisma, audits } = createFakePrisma(options);
+async function createAdminApp(options: FakeOptions): Promise<{
+  app: INestApplication;
+  audits: Array<Record<string, unknown>>;
+  sqls: string[];
+}> {
+  const { prisma, audits, sqls } = createFakePrisma(options);
   const moduleRef = await Test.createTestingModule({
     imports: [ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }), AdminModule],
     providers: [{ provide: APP_FILTER, useClass: AllExceptionsFilter }],
@@ -84,7 +95,7 @@ async function createAdminApp(options: FakeOptions): Promise<{ app: INestApplica
   const app = moduleRef.createNestApplication();
   app.setGlobalPrefix('api/v1');
   await app.init();
-  return { app, audits };
+  return { app, audits, sqls };
 }
 
 describe('PlatformAdminGuard（真实路由 /api/v1/admin/**）', () => {
@@ -145,6 +156,46 @@ describe('PlatformAdminGuard（真实路由 /api/v1/admin/**）', () => {
       expect(response.body).toHaveProperty('users');
       expect(response.body).toHaveProperty('modelCalls');
       expect(audits.some((row) => row.action === 'admin.overview.read' && row.outcome === 'allowed')).toBe(true);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('分组别名必须加反引号（key 是 MySQL 保留字，真实库会 1064）', async () => {
+    const { app, sqls } = await createAdminApp({
+      session: { id: 'session-admin', userId: 'user-admin', displayName: '平台管理员' },
+      adminFlag: 1,
+    });
+    try {
+      for (const route of ['overview', 'jobs', 'artifacts']) {
+        const response = await request(app.getHttpServer())
+          .get(`/api/v1/admin/${route}`)
+          .set('Authorization', 'Bearer token-abcdefghijklmnop');
+        expect(response.status).toBe(200);
+      }
+      const groupSql = sqls.filter((sql) => sql.includes('GROUP BY'));
+      expect(groupSql.length).toBeGreaterThan(0);
+      for (const sql of groupSql) {
+        expect(sql).toContain('AS `key`');
+        expect(sql).not.toMatch(/AS\s+key\b/i);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('管理查询失败 → 500，并写一条 outcome=error 审计（失败也要留痕）', async () => {
+    const { app, audits } = await createAdminApp({
+      session: { id: 'session-admin', userId: 'user-admin', displayName: '平台管理员' },
+      adminFlag: 1,
+      failSqlIncludes: 'cloud_export_jobs',
+    });
+    try {
+      const response = await request(app.getHttpServer())
+        .get('/api/v1/admin/jobs')
+        .set('Authorization', 'Bearer token-abcdefghijklmnop');
+      expect(response.status).toBe(500);
+      expect(audits.some((row) => row.action === 'admin.jobs.read' && row.outcome === 'error')).toBe(true);
     } finally {
       await app.close();
     }

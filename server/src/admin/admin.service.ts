@@ -66,7 +66,7 @@ export class AdminService {
     const [users, cloudProjects, jobRows, artifacts, stores, products, modelCalls] = await Promise.all([
       this.count('SELECT COUNT(*) AS total FROM `users`'),
       this.count('SELECT COUNT(*) AS total FROM `cloud_projects`'),
-      this.group('SELECT `state` AS key, COUNT(*) AS total FROM `cloud_export_jobs` GROUP BY `state`'),
+      this.group('SELECT `state` AS `key`, COUNT(*) AS total FROM `cloud_export_jobs` GROUP BY `state`'),
       this.sumRow(
         'SELECT COUNT(*) AS total, COALESCE(SUM(`bytes`), 0) AS bytes FROM `cloud_export_artifacts`',
       ),
@@ -170,7 +170,7 @@ export class AdminService {
   }
 
   async jobs(): Promise<AdminJobsSummary> {
-    const rows = await this.group('SELECT `state` AS key, COUNT(*) AS total FROM `cloud_export_jobs` GROUP BY `state`');
+    const rows = await this.group('SELECT `state` AS `key`, COUNT(*) AS total FROM `cloud_export_jobs` GROUP BY `state`');
     const byState = toStateMap(rows);
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const recent = (await this.prisma.$queryRawUnsafe(
@@ -186,7 +186,7 @@ export class AdminService {
 
   async artifacts(): Promise<AdminArtifactsSummary> {
     const rows = await this.group(
-      'SELECT `state` AS key, COUNT(*) AS total FROM `cloud_export_artifacts` GROUP BY `state`',
+      'SELECT `state` AS `key`, COUNT(*) AS total FROM `cloud_export_artifacts` GROUP BY `state`',
     );
     const byState = toStateMap(rows);
     const bytesRow = await this.sumRow(

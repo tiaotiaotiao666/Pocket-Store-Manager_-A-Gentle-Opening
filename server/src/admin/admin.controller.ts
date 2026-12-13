@@ -23,9 +23,7 @@ export class AdminController {
 
   @Get('overview')
   async overview(@Req() request: AppRequest) {
-    const data = await this.admin.overview();
-    await this.recordAccess(request, 'admin.overview.read');
-    return data;
+    return this.read(request, 'admin.overview.read', () => this.admin.overview());
   }
 
   @Get('model-calls')
@@ -40,61 +38,69 @@ export class AdminController {
         status: { kind: 'enum', values: ['success', 'failed'] },
       },
     });
-    const data = await this.admin.modelCalls({
-      page: parsed.page,
-      pageSize: parsed.pageSize,
-      from: parsed.values.from,
-      to: parsed.values.to,
-      provider: parsed.values.provider,
-      model: parsed.values.model,
-      operation: parsed.values.operation,
-      status: parsed.values.status,
-    });
-    await this.recordAccess(request, 'admin.model-calls.read');
-    return data;
+    return this.read(request, 'admin.model-calls.read', () =>
+      this.admin.modelCalls({
+        page: parsed.page,
+        pageSize: parsed.pageSize,
+        from: parsed.values.from,
+        to: parsed.values.to,
+        provider: parsed.values.provider,
+        model: parsed.values.model,
+        operation: parsed.values.operation,
+        status: parsed.values.status,
+      }),
+    );
   }
 
   @Get('providers')
   async providers(@Req() request: AppRequest, @Query() query: Record<string, unknown>) {
     parseAdminQuery(query);
-    const data = this.admin.providers();
-    await this.recordAccess(request, 'admin.providers.read');
-    return data;
+    return this.read(request, 'admin.providers.read', () => this.admin.providers());
   }
 
   @Get('quotas')
   async quotas(@Req() request: AppRequest, @Query() query: Record<string, unknown>) {
     const parsed = parseAdminQuery(query);
-    const data = await this.admin.quotas(parsed.page, parsed.pageSize);
-    await this.recordAccess(request, 'admin.quotas.read');
-    return data;
+    return this.read(request, 'admin.quotas.read', () => this.admin.quotas(parsed.page, parsed.pageSize));
   }
 
   @Get('audit-logs')
   async auditLogs(@Req() request: AppRequest, @Query() query: Record<string, unknown>) {
     const parsed = parseAdminQuery(query, { filters: { action: { kind: 'token' } } });
-    const data = await this.admin.auditLogs(parsed.page, parsed.pageSize, parsed.values.action ?? null);
-    await this.recordAccess(request, 'admin.audit-logs.read');
-    return data;
+    return this.read(request, 'admin.audit-logs.read', () =>
+      this.admin.auditLogs(parsed.page, parsed.pageSize, parsed.values.action ?? null),
+    );
   }
 
   @Get('jobs')
   async jobs(@Req() request: AppRequest, @Query() query: Record<string, unknown>) {
     parseAdminQuery(query);
-    const data = await this.admin.jobs();
-    await this.recordAccess(request, 'admin.jobs.read');
-    return data;
+    return this.read(request, 'admin.jobs.read', () => this.admin.jobs());
   }
 
   @Get('artifacts')
   async artifacts(@Req() request: AppRequest, @Query() query: Record<string, unknown>) {
     parseAdminQuery(query);
-    const data = await this.admin.artifacts();
-    await this.recordAccess(request, 'admin.artifacts.read');
-    return data;
+    return this.read(request, 'admin.artifacts.read', () => this.admin.artifacts());
   }
 
-  private async recordAccess(request: AppRequest, action: string): Promise<void> {
+  /**
+   * 统一读路径：成功写 allowed 审计；查询失败写 error 审计后原样抛出。
+   *
+   * 失败也要留痕：管理接口「访问了但报错」同样是管理员行为，不能因为 500 就消失。
+   */
+  private async read<T>(request: AppRequest, action: string, run: () => Promise<T> | T): Promise<T> {
+    try {
+      const data = await run();
+      await this.recordAccess(request, action, 'allowed');
+      return data;
+    } catch (error) {
+      await this.recordAccess(request, action, 'error').catch(() => {});
+      throw error;
+    }
+  }
+
+  private async recordAccess(request: AppRequest, action: string, outcome: 'allowed' | 'error'): Promise<void> {
     const route = typeof request.originalUrl === 'string' ? request.originalUrl.split('?')[0] ?? '' : '';
     await this.audit.record({
       actorUserId: request.user?.id ?? null,
@@ -102,7 +108,7 @@ export class AdminController {
       action,
       targetType: 'route',
       targetId: route.slice(0, 64),
-      outcome: 'allowed',
+      outcome,
       route: route.slice(0, 128),
     });
   }

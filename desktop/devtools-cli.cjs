@@ -17,6 +17,8 @@
 const path = require('node:path');
 const fs = require('node:fs');
 
+const { DIRECT_PRODUCT_SOURCE } = require('./output-consistency.cjs');
+
 const DEVTOOLS_CLI_CANDIDATES = Object.freeze([
   'E:\\微信web开发者工具\\cli.bat',
   'D:\\微信web开发者工具\\cli.bat',
@@ -202,16 +204,27 @@ function classifyAppid(appid) {
 }
 
 /**
- * 工程目录是否为 Composer 产物。
- * 只有 Composer 产物才带 composition.lock.json + generation-report.json 这套摘要。
+ * 工程目录身份：Composer 产物 / 直接代码候选产物 / 两者都不是。
+ *
+ * - Composer 产物带 composition.lock.json + generation-report.json 这套摘要；
+ * - 直接代码候选产物（`copyDirectCandidate` 复制而来）没有 lock，靠
+ *   generation-report.json 的 `source: frontend-code-candidate` 标识（启发式，非沙箱）。
+ *
  * @param {string} projectPath
- * @returns {{ composer: boolean, missing: string[] }}
+ * @returns {{ composer: boolean, directCandidate: boolean, missing: string[] }}
  */
 function detectComposerOutput(projectPath) {
   const missing = [];
   if (!fs.existsSync(path.join(projectPath, 'composition.lock.json'))) missing.push('composition.lock.json');
   if (!fs.existsSync(path.join(projectPath, 'generation-report.json'))) missing.push('generation-report.json');
-  return { composer: missing.length === 0, missing };
+  let directCandidate = false;
+  try {
+    const report = JSON.parse(fs.readFileSync(path.join(projectPath, 'generation-report.json'), 'utf8'));
+    directCandidate = Boolean(report && report.source === DIRECT_PRODUCT_SOURCE);
+  } catch (error) {
+    directCandidate = false;
+  }
+  return { composer: missing.length === 0, directCandidate, missing };
 }
 
 /**
@@ -244,13 +257,16 @@ function inspectDevtoolsTarget(input) {
   const base = {
     projectPath: directory.path,
     composer: identity.composer,
+    directCandidate: identity.directCandidate,
     missing: identity.missing,
     appid,
     appidKind,
     appidMasked: maskAppid(appid),
   };
 
-  if (opts.requireComposer === true && !identity.composer) {
+  // 直接代码候选产物：没有 Composer 摘要，但它是本应用导出、并由用户验收的候选工程。
+  // 「必须是 Composer 产物」这条要求对它不成立，改为由调用方按候选树摘要口径复核。
+  if (opts.requireComposer === true && !identity.composer && !identity.directCandidate) {
     return {
       ...base,
       ok: false,

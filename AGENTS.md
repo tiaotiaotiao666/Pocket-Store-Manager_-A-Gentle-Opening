@@ -83,15 +83,31 @@ npm run app:assistant:smoke       # 统一会话 UIA 走查（需先 npm run age
   仓库目录名，小程序约定是 `app.json` 与 `pages/` 同在工程根；禁改
   `app.*`/`project.config.json`/`env.js`/`sitemap.json`/`templates/**`/`miniprogram/**`），
   写前快照、失败可字节级回滚；拒绝一律返回契约 `CODE_EDIT_*` 码 + 更细 `reason`。
-- 循环 `code-loop.cjs`：每轮 `code-turn → 落盘 → 投影刷新 → dryRun → 微信 verifyRuntime → compareObservable`；
-  **投影刷新不能省**（`candidate/` 改了必须重建 Composer 读的 overlay，否则会拿旧副本验出假 PASS）。
-  `PASS` 只能来自真实 `verifyRuntime` + 可观察项；微信不可用 → `BLOCKED`（证据 `NOT_RUN`）。
+- 循环 `code-loop.cjs`：每轮 `code-turn → 落盘 → 投影刷新 → dryRun`，**到此为止就返回候选**；
+  **不跑微信实时验收**（2026-12-13 用户要求下线：脚本不卡门禁，验收由用户自己在界面上完成）。
+  **投影刷新不能省**（`candidate/` 改了必须重建 Composer 读的 overlay，否则后续构建拿旧副本）。
+  终态只写 `NOT_RUN` + `CODE_LOOP_PREVIEW_ONLY`（并附 `staticOk`/issues 事实），**永不写 `PASS`**；
+  静态编译没通过时 summary 必须写明「本地静态编译未通过」，但仍不替用户决定是否采用。
   轮次默认 3、硬上限 5（契约 `roundsDefault/roundsLimit`，越界拒绝不夹取）。
+- **组件策略（2026-12-14 改口）**：原「禁止第二套组件」已撤销。现在**允许在 `components/` 下新建组件、也允许删除**
+  不用的旧组件（沙箱守卫已删，`REASONS.DUPLICATE_COMPONENT` 常量保留但不再产生）。约束上移到提示词：
+  「不许留两套同职责实现，不用的旧组件请 delete」，新建组件须在目标页 `index.json` 的 `usingComponents` 注册。
+  写白名单仍是 `pages/**` + `components/**`，`app.*`/`project.config.json`/`templates/**`/`miniprogram/**` 照旧拒收。
+- **模型必须看得见要改的页面（2026-12-14）**：请求 `candidateFiles[]` 允许 `content`（只给目标页四件套，
+  单文件 ≤`maxFileContentChars`=12000、整轮 ≤`maxTotalFileContentChars`=16000，超限 400 不静默截断）；
+  其它键（`data`/`text`/`source`…）仍然整包 400。清单截断前先排序（`prioritizeCandidateFiles`：目标页优先），
+  否则 `components/` 会把 `pages/` 挤出 32 条上限、模型连页面文件名都看不到（2026-12-14 前真实如此）。预览模式还有默认指令（用户没写要求时）与
+  「第一轮不算结构性（没动 `.wxml/.json`、只写一个文件）就再来一轮」的 `previewStepSize` 规则，
+  逐轮 `preview.step` 记进 `round.json`。终态仍是 `NOT_RUN` + `CODE_LOOP_PREVIEW_ONLY`，绝不写 `PASS`。
+  详见 [`docs/frontend-code-edit.md`](docs/frontend-code-edit.md) §5.4。
+  起因：一轮只 patch 一个 `.wxss`（+32 行）、零拒收，成品和模板一模一样。
 - IPC 通道 `frontend:run-code-loop` **默认不注册**，由 `desktop/main.cjs` 的 `enableCodeLoop: true` 打开；
-  payload 只认 9 个键（`projectId/runId/attempt/mode/targetPages/image/instructions/maxRounds/wallClockMs`；
-  `attempt` 缺省或 `null` 且 `mode:'base'` 时从 Base 骨架起跑，`mode:'attempt'` 必须带 `attempt`），
+  payload 只认 9 个键（`projectId/runId/attempt/mode/targetPages/image/instructions/maxRounds/wallClockMs`，
+  另有内部键 `previewOnly`，生产恒为 `true`；`attempt` 缺省或 `null` 且 `mode:'base'` 时从 Base 骨架起跑，
+  `mode:'attempt'` 必须带 `attempt`），
   返回体回传 `runId`+`attempt`（UI 重跑同一 attempt 用它，不要自己从前缀抠值），
-  返回 `ok = (status === 'PASS')`，**BLOCKED/FAIL 不得以 ok:true 交给 UI**；回灌 issues 只送契约合法大写码。
+  **`ok` 恒为 false**（脚本结论不当验收），候选是否落盘看 `candidateGenerated`，
+  `staticOk`/`issues` 只是事实；回灌 issues 只送契约合法大写码。
 - 模型侧能力：7 个**只读**契约工具（`list_components / get_component_contract / list_services /
   get_service_contract / get_backend_routes / get_store_shape / list_data_paths`），全部从能力快照读、零 IO；
   预算走统一 `turn-budget`（模型调用 ≤6 / 工具调用 ≤6），**预算耗尽必须 5xx + 明确 `CODE_TURN_*`，
@@ -101,8 +117,14 @@ npm run app:assistant:smoke       # 统一会话 UIA 走查（需先 npm run age
   （`schemaVersion=frontend-code-edit-request-domains.v1`，只收域名与 `*.父域`，不收 IP）。缺失即 **fail-closed**。
 - 边界诚实：文件级 symlink 检测在 Windows 需特权、本机为 `BLOCKED`（只有目录 junction 真实验过）；
   白名单只挡字面量绝对 URL，挡不住 `'https://'+host` 拼接；内容扫描是启发式，不是沙箱级隔离。
-- 全过程**不许**声称"真实 DeepSeek / 真实微信运行时已验收"——那需要一张真实参考图跑通编译 + 微信截图 +
-  采用 + 撤销，并由用户确认视觉。
+- 全过程**不许**声称"真实 DeepSeek / 真实微信运行时已验收"。微信实时验收已于 2026-12-13 下线：
+  采用记录写 `userAccepted: true`，`runtimeStatus` 如实为 `NOT_RUN`，任何呈现层都不得把它读成"验收通过"；
+  验收只有一条真实来源 —— 用户自己在界面上预览后点采用。
+- 采用后的导出走**整棵复制**（`copyDirectCandidate`），产物**不是** Composer 产物：没有 `composition.lock.json`。
+  AppID 写入与预览打开对它有独立口径（`applyAppidToDirectProduct` / `inspectDirectProduct`，判据是
+  `generation-report.json.source === 'frontend-code-candidate'`）；**任何人不得给它补一份假的 lock**。
+  分叉点只在 `desktop/composer-ipc.cjs` 的 `composer:apply-appid` 与 `desktop/devtools-launch.cjs`，
+  详见 [`docs/frontend-code-edit.md`](docs/frontend-code-edit.md) §6.1。
 
 ## 小程序目录的身份：`miniprogram/` 是只读镜像，不是交付物
 

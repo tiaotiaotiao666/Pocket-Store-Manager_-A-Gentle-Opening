@@ -62,11 +62,14 @@ const EXPECTED_REQUEST_LIMITS = {
   maxCandidateFiles: 32,
   maxIssues: 16,
   maxExcerptChars: 600,
+  // 2026-12-14：目标页正文下发（模型要看得见要改的页面，否则只能盲写）。
+  maxFileContentChars: 12000,
+  maxTotalFileContentChars: 16000,
   maxFileSummaryChars: 160,
   maxInstructionChars: 600,
   maxIssueMessageChars: 240,
   maxDigestChars: 71,
-  maxUserTextChars: 20000,
+  maxUserTextChars: 30000,
 };
 
 function bytes(value) {
@@ -222,8 +225,11 @@ test('契约不含写盘执行语义：只有提案形状/上限/禁区，执行
     assert.ok(!raw.includes(forbidden), '契约出现了执行语义字段：' + forbidden);
   }
   assert.strictEqual(contract.policies.executionBoundary.desktopMainProcessApplies, true);
-  assert.strictEqual(contract.policies.executionBoundary.adoptRequiresRuntimePass, true);
-  assert.strictEqual(contract.policies.executionBoundary.runtimeUnavailableMeansBlocked, true);
+  // 2026-12-13：微信实时验收下线，脚本结论不再卡采用/导出。
+  assert.strictEqual(contract.policies.executionBoundary.adoptRequiresRuntimePass, false);
+  assert.strictEqual(contract.policies.executionBoundary.runtimeUnavailableMeansBlocked, false);
+  assert.strictEqual(contract.policies.executionBoundary.userAcceptsCandidate, true);
+  assert.strictEqual(contract.policies.executionBoundary.acceptanceScriptGated, false);
   assert.ok(
     contract.enums.turnOutcomes.includes('truncated') && contract.enums.turnOutcomes.includes('rejected'),
     'turnOutcomes 必须能如实表达 truncated/rejected',

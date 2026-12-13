@@ -27,7 +27,7 @@ const CONTRACT_PATH = path.join(REPO, 'contracts', 'frontend-code-edit.v1.json')
 /**
  * 主进程 `frontend:run-code-loop` 的入参白名单（t26 起 9 键，含 mode；多一个键主进程会整单拒收）。
  */
-const PAYLOAD_KEYS = ['projectId', 'runId', 'attempt', 'mode', 'targetPages', 'image', 'instructions', 'maxRounds', 'wallClockMs'];
+const PAYLOAD_KEYS = ['projectId', 'runId', 'attempt', 'mode', 'targetPages', 'image', 'instructions', 'maxRounds', 'wallClockMs', 'revision', 'previewOnly'];
 
 const PERSISTED_KEYS = [
   'attempt', 'code', 'elapsedMs', 'maxRounds', 'mode', 'rounds', 'runId', 'status', 'steps', 'turns', 'updatedAt',
@@ -59,12 +59,7 @@ test('T4-2 入口在参考图重构阶段可见：有可读名称与稳定 id（
   assert.match(stage, /aria-label="用 AI 重构前端（实验）"/);
   // T8：单按钮流程 —— 不再有「先勾选启用实验模式」的开关。
   assert.doesNotMatch(stage, /id="frontend-code-edit-mode"/, '单按钮流程里不应该再有启用开关');
-  // 2026-12-07 用户要求加了「只预览结果」勾选框（id=frontend-code-edit-preview-only），
-  // 它不是「启用实验模式」开关：主流程仍然常开，这个只决定跑不跑后续校验。
-  // 因此这里改为：除预览框之外不得有其它勾选框。
-  const checkboxes = [...stage.matchAll(/<input[^>]*type="checkbox"[^>]*>/g)].map((match) => match[0]);
-  const nonPreview = checkboxes.filter((tag) => !/id="frontend-code-edit-preview-only"/.test(tag));
-  assert.deepEqual(nonPreview, [], '除「只预览结果」外不得有其它勾选框：' + JSON.stringify(nonPreview));
+  assert.doesNotMatch(stage, /type="checkbox"/, '用户验收主流程不再提供微信验证开关');
 
   const panel = read(PANEL_PATH);
   assert.match(panel, /import \{ CodeEditExperimentCard, useCodeEditExperiment \} from '\.\/FrontendReconstructStage\.jsx';/);
@@ -86,13 +81,13 @@ test('T4-3 默认关闭时既有 DSL 门槛与文案一字不改', () => {
   assert.match(panel, /const adoptDisabled = !safe\.canAdopt \|\| \(needsPartialConfirm && !partialConfirmed\);/);
   // 2026-12-07：预览模式（isPreviewResult）例外放行采用（走 partialConfirmed），
   // 非预览时仍然是「没 PASS 就禁用」。
-  assert.match(panel, /const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
+  assert.match(panel, /const codeEditBlocksAdopt = codeEdit\.running;/);
   // 既有按钮、文案、id、回调都不动。
   assert.match(panel, /id="frontend-adopt-button"/);
-  assert.match(panel, /采用候选 · 按这个骨架继续制作/);
+  assert.match(panel, /验收并采用 · 继续制作/);
   // 2026-12-07：预览模式（isPreviewResult）采用时直接传 partialConfirmed=true
   // （用户已在预览勾选框里显式确认过「知道没跑微信验证」）；非预览仍走原逻辑。
-  assert.match(panel, /if \(typeof onAdopt === 'function'\) onAdopt\(isPreviewResult \? true : \(needsPartialConfirm \? partialConfirmed : false\)\);/);
+  assert.match(panel, /if \(typeof onAdopt === 'function'\) onAdopt\(true\);/);
   assert.match(panel, /id="frontend-discard-button"/);
   assert.match(panel, /id="frontend-verify-button"/);
   assert.match(panel, /id="frontend-build-button"/);
@@ -232,7 +227,9 @@ test('T4-5 过程卡只按真实事件渲染：无数据是 NOT_RUN，绝不伪�
     endedAt: 13500,
   });
   assert.equal(pass.status, 'PASS');
-  assert.equal(pass.canAdopt, true, 'PASS 后沿用既有采用按钮');
+  assert.equal(pass.canAdopt, false, '旧 PASS 不再代表用户已验收');
+  const userAccepted = session.buildCodeEditProcessView({ mode: true, phase: 'done', result: { ok: true, status: 'NOT_RUN', code: 'CODE_LOOP_PREVIEW_ONLY' } });
+  assert.equal(userAccepted.canAdopt, true, '候选生成后由用户自行验收采用');
   assert.equal(pass.adoptBlockedReason, null);
   assert.equal(pass.rounds.label, '第 2/3 轮');
   assert.equal(pass.elapsedLabel, '12.5s');
@@ -411,7 +408,7 @@ test('T4-9 未 PASS 时采用按钮禁用并给人话原因，PASS 后沿用既�
   const panel = read(PANEL_PATH);
   // 采用按钮的 disabled 只看两件事：既有门槛 + 实验未 PASS。
   assert.match(panel, /disabled=\{adoptGateDisabled\}/);
-  assert.match(panel, /const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
+  assert.match(panel, /const codeEditBlocksAdopt = codeEdit\.running;/);
   assert.match(panel, /codeEdit\.view\.adoptBlockedReason/, '未 PASS 必须给出人话原因');
   // 原因文案来自纯函数（人话映射），面板里不写第二套判断。
   assert.doesNotMatch(panel, /实验模式还没有跑过/, '面板不得自己拼状态文案');
@@ -421,11 +418,17 @@ test('T4-10 通道未开启：界面显示「暂不可用（未开启）」并�
   const stage = read(STAGE_PATH);
   assert.match(stage, /实验通道暂不可用（未开启）/);
   assert.match(stage, /disabled=\{!safe\.canStart\}/);
-  assert.match(stage, /const canStart = enabled && !running && bridge\.available && !identityMissing && hasTargetPage;/);
+  // 启动闸门必须同时压住「通道不可用 / 缺身份 / 没目标页」；允许将来再加别的门（如 !busy），
+  // 但不得把这几条必要条件弱化掉。
+  assert.match(
+    stage,
+    /const canStart = enabled &&[^;\n]*bridge\.available &&[^;\n]*!identityMissing &&[^;\n]*hasTargetPage;/,
+  );
   assert.match(stage, /startBlockedReason = describeCodeEditFailure\('CHANNEL_UNAVAILABLE'\)/);
   // 进度只认既有广播的受控阶段；未知阶段不渲染。
   assert.match(stage, /const CODE_EDIT_PROGRESS_STAGES = new Set\(Object\.keys\(FRONTEND_CODE_EDIT_STAGE_LABELS\)\);/);
-  assert.match(stage, /if \(!CODE_EDIT_PROGRESS_STAGES\.has\(stage\)\) return;/);
+  // 未登记阶段一律丢弃（`done` 允许一并挡掉，具体写法可演进，但必须走这个白名单集合）。
+  assert.match(stage, /if \(!CODE_EDIT_PROGRESS_STAGES\.has\(stage\)(?:[^)\n]*)?\) return;/);
   // 过程卡只显示白名单标签，不回显原始 stage 名。
   assert.doesNotMatch(stage, /\{step\.stage\}/, '过程卡不直接显示内部阶段名');
 });
@@ -442,7 +445,7 @@ test('T4-10 通道未开启：界面显示「暂不可用（未开启）」并�
 function readCodeEditIdentityBlock() {
   const app = read(APP_PATH);
   const start = app.indexOf('const frontendCodeEditIdentity = useMemo(');
-  const end = app.indexOf('}, [cloudLocalId, frontendState.runId, frontendState.candidate, state.screenRef.image]);');
+  const end = app.indexOf('}, [cloudLocalId, frontendState.runId, frontendState.revision, frontendState.candidate, state.screenRef.image]);');
   assert.ok(start > 0 && end > start, 'App.jsx 必须用 useMemo 构造 codeEditIdentity');
   return app.slice(start, end);
 }
@@ -623,10 +626,9 @@ test('T24-1 describeCodeEditFailure：投影已存在要求重建候选，回滚
   const session = await loadSession();
 
   const projection = session.describeCodeEditFailure('CODE_LOOP_PROJECTION_FAILED');
-  assert.match(projection, /投影目录已存在/, '必须说明投影目录已存在');
-  assert.match(projection, /跑过一轮/, '必须说明同一 attempt 已跑过一轮');
-  assert.match(projection, /重新构建候选/, '必须要求重建候选');
-  assert.match(projection, /没有写盘/, '必须说明本轮没有写盘');
+  assert.match(projection, /刷新失败/, '必须说明候选文件刷新失败');
+  assert.match(projection, /重试/, '必须给出用户可操作的下一步');
+  assert.match(projection, /不.*微信/, '不得引入实时微信验收');
 
   const rollback = session.describeCodeEditFailure('CODE_LOOP_ROLLBACK_FAILED');
   assert.match(rollback, /部分写入/, '必须明确可能已有部分写入');
@@ -650,8 +652,8 @@ test('T24-2 两码经 adoptBlockedReason 带到过程卡与采用按钮旁；UI 
   });
   assert.equal(projectionView.status, 'FAIL', '投影失败不得被算成通过');
   assert.equal(projectionView.canAdopt, false, '投影失败绝不放行采用');
-  assert.match(projectionView.adoptBlockedReason, /重新构建候选/, 'adoptBlockedReason 必须带出重建提示');
-  assert.match(projectionView.headline, /重新构建候选/, '过程卡标题必须是这条人话');
+  assert.match(projectionView.adoptBlockedReason, /重试/, 'adoptBlockedReason 必须给出下一步');
+  assert.match(projectionView.headline, /重试/, '过程卡标题必须是这条人话');
 
   const rollbackView = session.buildCodeEditProcessView({
     mode: true,
@@ -726,7 +728,7 @@ test('T27-2 没有候选也能启动：payload 是 {attempt:null, mode:"base"}�
   // 与主进程 t26 的 9 键白名单逐字对齐（不自造字段）。
   assert.deepEqual(
     [...PAYLOAD_KEYS].sort(),
-    ['attempt', 'image', 'instructions', 'maxRounds', 'mode', 'projectId', 'runId', 'targetPages', 'wallClockMs'],
+    ['attempt', 'image', 'instructions', 'maxRounds', 'mode', 'previewOnly', 'projectId', 'revision', 'runId', 'targetPages', 'wallClockMs'],
     'payload 白名单必须与 t26 的 ALLOWED_KEYS 同形',
   );
 
@@ -819,8 +821,8 @@ test('T27-4 未 PASS 时采用按钮禁用；撤销沿用既有入口、不自�
 
   const panel = read(PANEL_PATH);
   assert.match(panel, /disabled=\{adoptGateDisabled\}/);
-  assert.match(panel, /const codeEditAttempted = codeEdit\.running \|\| codeEdit\.view\.status !== 'NOT_RUN';/);
-  assert.match(panel, /const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit\.view\.canAdopt !== true;/);
+  assert.match(panel, /const codeEditBlocksAdopt = codeEdit\.running;/);
+  assert.match(panel, /const codeEditBlocksAdopt = codeEdit\.running;/);
   // 撤销沿用项目既有入口：面板不新增第二个撤销按钮，也不自动重跑。
   assert.doesNotMatch(panel, /id="frontend-undo/, '撤销不新增第二个入口（沿用项目既有）');
   assert.doesNotMatch(panel, /setTimeout|setInterval/, '面板不得自动重试');

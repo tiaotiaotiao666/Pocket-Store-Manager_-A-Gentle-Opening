@@ -17,7 +17,11 @@
     "旧值会让模型照提示词写出 src/pages/home/index.wxml，而沙箱在候选里找不到该文件，",
     "整轮零写入（CODE_EDIT_DIFF_MALFORMED / DIFF_TARGET_MISSING），用户只看到「本轮未通过」。",
     "因此改为 pages/ 与 components/，与候选目录、与 forbiddenAbsolutePaths（app.json 等必须在根）一致。",
-    "注意：DSL 链路的 desktop/frontend-reconstruct/render.cjs 仍写 src/pages/**，那是另一条链路的既有产物，不要跟着改。"
+    "注意：DSL 链路的 desktop/frontend-reconstruct/render.cjs 仍写 src/pages/**，那是另一条链路的既有产物，不要跟着改。",
+    "2026-12-13 修正 policies.executionBoundary：微信实时验收已下线（用户要求「不用脚本卡门禁、用户自己验收」）。",
+    "因此 adoptRequiresRuntimePass / runtimeUnavailableMeansBlocked 改为 false，并新增 userAcceptsCandidate=true、",
+    "acceptanceScriptGated=false：候选生成后由用户在界面上自己预览、自己验收、自己点采用，脚本结论不再阻断采用或导出。",
+    "桌面侧仍保留静态事实（staticOk / issues）与 integrity 树摘要复核，只是不再把它当验收结论。"
   ],
   "contractVersion": "frontend-code-edit.v1",
   "proposalSchemaVersion": "code-edit.v1",
@@ -86,11 +90,13 @@
       "maxCandidateFiles": 32,
       "maxIssues": 16,
       "maxExcerptChars": 600,
+      "maxFileContentChars": 12000,
+      "maxTotalFileContentChars": 16000,
       "maxFileSummaryChars": 160,
       "maxInstructionChars": 600,
       "maxIssueMessageChars": 240,
       "maxDigestChars": 71,
-      "maxUserTextChars": 20000
+      "maxUserTextChars": 30000
     }
   },
   "limitNotes": {
@@ -109,14 +115,16 @@
     "requestLimits": {
       "maxRequestBytes": "code-turn 请求体字节上限：2097152（2MiB），超出按请求非法拒收。",
       "maxTargetPages": "单次请求声明的目标页上限：8 个页面 id。",
-      "maxCandidateFiles": "候选文件清单条数上限：32（只送路径与有界摘要，不送整份源码）。",
+      "maxCandidateFiles": "候选文件清单条数上限：32。默认只送路径与有界摘要；目标页文件额外可送正文（见 maxFileContentChars）。",
       "maxIssues": "上一轮 issues 条数上限：16。",
       "maxExcerptChars": "单个候选文件 excerpt 字符上限：600（有界摘录，不是全文）。",
+      "maxFileContentChars": "单个候选文件随请求下发的正文（content）字符上限：12000。只对目标页文件下发正文；超出按字符裁剪或拒收，不做静默截断落盘。",
+      "maxTotalFileContentChars": "整轮下发的正文总量上限：16000（按目标页顺序裁剪，保证模型看到的是完整文件而不是半截；必须明显小于 maxUserTextChars，否则规则与用户要求会被挤出提示词）。",
       "maxFileSummaryChars": "单个候选文件 summary 字符上限：160。",
       "maxInstructionChars": "用户补充要求字符上限：600。",
       "maxIssueMessageChars": "单条 issue message 字符上限：240。",
       "maxDigestChars": "候选文件 sha256 摘要字符串上限：71（'sha256:' + 64 位十六进制）。",
-      "maxUserTextChars": "发给模型的 user 文本总字符上限：20000（防提示词无限膨胀，超长按边界裁剪）。"
+      "maxUserTextChars": "发给模型的 user 文本总字符上限：30000（防提示词无限膨胀；2026-12-14 从 20000 上调，给目标页正文留出空间，超长仍按边界裁剪）。"
     }
   },
   "patterns": {
@@ -181,8 +189,10 @@
       "proposalOnly": true,
       "serverWritesDisk": false,
       "desktopMainProcessApplies": true,
-      "adoptRequiresRuntimePass": true,
-      "runtimeUnavailableMeansBlocked": true
+      "adoptRequiresRuntimePass": false,
+      "runtimeUnavailableMeansBlocked": false,
+      "userAcceptsCandidate": true,
+      "acceptanceScriptGated": false
     },
     "successOutcome": "proposal",
     "payloadFieldByOperation": {

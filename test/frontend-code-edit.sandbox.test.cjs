@@ -245,6 +245,29 @@ test('策略层错误码/上限/正则同源于 generated 契约，不手写第�
  * 1. 合法提案可应用 + 快照回滚字节级一致
  * ------------------------------------------------------------------ */
 
+test('新建组件：修改 Base 已有组件可写，新建同名职责的新组件也允许（2026-12-14 用户决策）', (t) => {
+  const ctx = makeAttempt(t);
+  const changed = codeEdit.applyProposal({
+    proposal: proposalWith([writeOp('components/card/index.wxml', '<view class="card">只保留这一套</view>\n')]),
+    attemptDir: ctx.attemptDir,
+  });
+  assert.equal(changed.ok, true, JSON.stringify(changed));
+  assert.match(readText(ctx.candidate, 'components/card/index.wxml'), /只保留这一套/);
+
+  // 旧口径是「components/ 下新建目录一律拒收（DUPLICATE_COMPONENT）」；
+  // 现在允许新建：模型要照参考图重做页面，就得能拆自己的组件。
+  // 「不许留两套同职责实现」由提示词约束 + 用户可以整轮不要，不再靠沙箱一刀切。
+  const created = codeEdit.applyProposal({
+    proposal: proposalWith([
+      writeOp('components/reference-card/index.wxml', '<view>新组件</view>\n'),
+      writeOp('components/reference-card/index.json', '{\n  "component": true\n}\n'),
+    ]),
+    attemptDir: ctx.attemptDir,
+  });
+  assert.equal(created.ok, true, JSON.stringify(created));
+  assert.equal(existsIn(ctx.candidate, 'components/reference-card/index.wxml'), true);
+});
+
 test('合法 write/patch/delete 正确应用，snapshot 回滚后字节级一致', (t) => {
   const ctx = makeAttempt(t);
   const before = stateOf(ctx.candidate);

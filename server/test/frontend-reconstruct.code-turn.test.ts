@@ -543,9 +543,20 @@ describe('code-turn 请求校验：不合法入参在调用模型之前就被拒
         status: 422,
         code: CODE_TURN_ERROR_CODES.targetPagesUnsupported,
       },
-      // 候选文件不接受「整份源码」字段：出现即整包拒绝。
+      // 候选文件不接受「换名字再送源码」的键：data / text / source 出现即整包拒绝。
       {
-        body: validRequest({ candidateFiles: [{ path: 'pages/home/index.wxml', content: 'x'.repeat(64) }] }),
+        body: validRequest({ candidateFiles: [{ path: 'pages/home/index.wxml', data: 'x'.repeat(64) }] }),
+        status: 400,
+        code: CODE_TURN_ERROR_CODES.requestInvalid,
+      },
+      // content 是契约内字段（2026-12-14 起允许给目标页下发正文），但必须在上限内。
+      {
+        body: validRequest({
+          candidateFiles: [{
+            path: 'pages/home/index.wxml',
+            content: 'x'.repeat(FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxFileContentChars + 1),
+          }],
+        }),
         status: 400,
         code: CODE_TURN_ERROR_CODES.requestInvalid,
       },
@@ -614,6 +625,26 @@ describe('code-turn 请求校验：不合法入参在调用模型之前就被拒
     expect(parsed.issues).toHaveLength(1);
     expect(parsed.images).toHaveLength(1);
   });
+
+  it('C15b 目标页正文 content 被接收（原样保留换行），并进入 user 文本的「当前源码」一节', () => {
+    const source = '<view class="hero">\n  <text>{{store.name}}</text>\n</view>\n';
+    const parsed = parseCodeTurnRequest(validRequest({
+      candidateFiles: [{ path: 'pages/home/index.wxml', bytes: source.length, content: source }],
+    }));
+    // 不做 trim：模型要照着原文改，缩进被吃掉就会改出格式不一致的补丁。
+    expect(parsed.candidateFiles[0].content).toBe(source);
+
+    const text = buildCodeTurnUserText(parsed, resolveCodeTurnFacts());
+    expect(text).toContain('目标页面当前源码');
+    expect(text).toContain('{{store.name}}');
+    // 超过单文件上限时整包拒收（不静默截断成半截源码）。
+    expect(() => parseCodeTurnRequest(validRequest({
+      candidateFiles: [{
+        path: 'pages/home/index.wxml',
+        content: 'x'.repeat(FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxFileContentChars + 1),
+      }],
+    }))).toThrow();
+  });
 });
 
 describe('code-turn 边界自证：零磁盘写入、无绝对路径、提示词红线、模块注册行只增不改', () => {
@@ -663,6 +694,11 @@ describe('code-turn 边界自证：零磁盘写入、无绝对路径、提示词
       'AppID',
       '白名单域名',
       '不要输出解释',
+      // 2026-12-14 改口：组件不再「禁建」，而是「可以建但必须注册、且不许留两套同职责实现」。
+      '可以新建组件',
+      'usingComponents',
+      '两套',
+      '用户验收',
       'eval',
       'require',
     ]) {
@@ -683,6 +719,38 @@ describe('code-turn 边界自证：零磁盘写入、无绝对路径、提示词
     expect(text).toContain(EXCERPT_MARKER);
     expect(text.includes(PNG_BASE64.slice(0, 40))).toBe(false);
     expect(text.length).toBeLessThanOrEqual(FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxUserTextChars);
+  });
+
+  it('C20 第 2 轮错误反馈使 user 文本超过通用 8000 上限时，仍按 code-turn 契约调用模型', async () => {
+    const candidateFiles = Array.from({ length: FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxCandidateFiles }, (_, index) => ({
+      path: `pages/home/section-${index}.wxml`,
+      bytes: 1_000 + index,
+      summary: 's'.repeat(FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxFileSummaryChars),
+      excerpt: 'e'.repeat(FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxExcerptChars),
+    }));
+    const rawRequest = validRequest({
+      turn: 2,
+      candidateFiles,
+      issues: [{
+        code: 'CODE_TURN_MODEL_TRUNCATED',
+        path: null,
+        message: '上一轮补丁提案被截断，请拆更小的补丁。',
+      }],
+    });
+    const parsed = parseCodeTurnRequest(rawRequest);
+    const text = buildCodeTurnUserText(parsed, resolveCodeTurnFacts());
+    expect(Array.from(text).length).toBeGreaterThan(8_000);
+    expect(Array.from(text).length).toBeLessThanOrEqual(FRONTEND_CODE_EDIT_REQUEST_LIMITS.maxUserTextChars);
+
+    const seen: CapturedCall[] = [];
+    const app = await createApp(stubModel([completion(jsonText(legalProposal()))], seen));
+    const response = await post(app, rawRequest);
+
+    expect(response.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    const sentText = (seen[0]!.request.messages[1] as { content: Array<{ type: string; text?: string }> })
+      .content.find((part) => part.type === 'text')?.text ?? '';
+    expect(Array.from(sentText).length).toBeGreaterThan(8_000);
   });
 
   it('C19 agent.module.ts 只新增注册行：既有 controller/provider 顺序不变', () => {
@@ -795,15 +863,19 @@ describe('code-turn 看图复刻：权威事实注入（T6）', () => {
       '纯色/渐变占位',
       '禁止外链',
       'base64 dataURL',
-      '一次只改一个区域',
+      // 2026-12-14 改口：从「一次只改一个区域」改成「照参考图把目标页面做到位」，允许整页重写。
+      '整页重写',
       '不要输出解释性长文',
     ]) {
       expect(text, phrase).toContain(phrase);
     }
     expect(text).toContain(String(FRONTEND_CODE_EDIT_LIMITS.maxContentBytesPerFile));
     expect(text).toContain(String(FRONTEND_CODE_EDIT_LIMITS.maxOperationsPerTurn));
-    // 缺组件要自己新建并在 usingComponents 注册。
+    // 2026-12-14 变更：组件策略撤销「禁止新建组件」（那会让模型不敢按图重做），
+    // 改成「可以新建、但必须在页面 json 的 usingComponents 里注册，且不许留两套同职责实现」。
+    expect(text + CODE_TURN_SYSTEM_PROMPT).toContain('可以新建组件');
     expect(text + CODE_TURN_SYSTEM_PROMPT).toContain('usingComponents');
+    expect(text + CODE_TURN_SYSTEM_PROMPT).toMatch(/两套同职责/);
   });
 
   it('D3 清单与既有权威加载器逐项同源，没有手写第二份清单', () => {

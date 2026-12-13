@@ -4,6 +4,15 @@
 > 本文件描述的是"代码现在做什么"，不声称任何端到端效果已达标。
 > 2026-12-07 变更：DSL 链路**已下线**（`FRONTEND_DSL_ENABLED=false`，代码暂留）；入口收敛为「上传参考图 → 用 AI 重构前端（实验）」单按钮；
 > 起点不再依赖 DSL 草稿，改为从 Base 骨架直接物化；模型改为**工具循环**（见 §3.2）。
+> 2026-12-13 变更（用户要求）：**微信实时验收下线**——循环跑到「落盘 + 投影刷新 + dryRun」就返回候选，
+> 不跑 `verifyRuntime`/`compareObservable`，终态只写 `NOT_RUN` + `CODE_LOOP_PREVIEW_ONLY`；
+> 采用改由用户自己验收（记录 `userAccepted:true`，`runtimeStatus=NOT_RUN`），脚本结论不再阻断采用与导出。
+> 同一轮还加了「**禁止第二套组件**」：模型只能改 Base 已有组件与目标页面，不得在 `components/` 下新建目录
+> （沙箱按目录是否存在判定 `DUPLICATE_COMPONENT`，整轮零写入），避免出现「模板一套、AI 复刻一套」。
+> **2026-12-14 变更（用户决策，见 §5.4）**：上一条**撤销**——允许在 `components/` 下新建组件、也允许删掉不用的旧组件；
+> 同时把「目标页当前源码」随请求下发（`candidateFiles[].content`），并给出默认指令与「不算结构性就再来一轮」。
+> 原因是这条禁令连同「只送路径不送源码」「一轮定生死」，一起把模型逼成了只敢追加 CSS 的编辑器
+> （当轮真实现象：只 patch 一个 `.wxss`，页面看起来和模板一样）。
 
 相关文档：[`frontend-reconstruct-contract.md`](frontend-reconstruct-contract.md)（已下线的 DSL 链路）、
 [`agent-runtime-turn-runner.md`](agent-runtime-turn-runner.md)（runtime 统一预算 / 失败反馈 / trace 设计与 H7 删除记录）、
@@ -28,15 +37,15 @@
         ▼
 服务端只回 code-edit.v1 提案（永不 applied、绝不写用户磁盘）
         │
-        ├─ code-edit 沙箱应用（全或无 + 写前快照）
+        ├─ code-edit 沙箱应用（全或无 + 写前快照；新建 components/ 目录直接拒）
         ├─ 投影刷新（重建 Composer 读取的 overlay 副本）
-        ├─ dryRun（Composer P0–P6 + mini:check + 一致性）
-        ├─ verifyRuntime（微信真实编译 + 截图）→ PASS/FAIL/BLOCKED/NOT_RUN
-        ├─ compareObservable（只对照可观察项）
-        └─ 未达标 → 结构化 issues 回灌（带中文 message）→ 下一轮（默认 3 轮，硬上限 5）
+        ├─ dryRun（工程自身静态校验：mini:check + 引用自洽）
+        ├─ 未通过 → 结构化 issues 回灌（带中文 message）→ 下一轮（默认 3 轮，硬上限 5）
         ▼
-用户采用（adoption）/ 撤销
+候选已生成（终态 NOT_RUN，脚本不当验收）→ 用户在界面上预览、自己验收、自己点采用（可撤销）
 ```
+
+2026-12-13 起不再有 `verifyRuntime` / `compareObservable` 两步：用户明确要求「微信实时验收不准，别再拿脚本卡门禁」。
 
 既有 DSL 链路（模型只产出受控 JSON DSL → 机器确定性渲染）**已下线**：入口由 `src/domain/frontendReconstructSession.mjs`
 的单一常量 `FRONTEND_DSL_ENABLED = false` 控制，改动其值为 `true` 可整条恢复（代码一行未删）。
@@ -65,12 +74,20 @@
   diff 行 400、整份 65536、轮次 `roundsDefault=3 / roundsLimit=5`。
 - `limits.requestLimits`：`maxRequestBytes=2097152`、`maxTargetPages=8`、`maxCandidateFiles=32`、`maxIssues=16`、
   `maxExcerptChars=600`、`maxFileSummaryChars=160`、`maxInstructionChars=600`、`maxIssueMessageChars=240`、
-  `maxDigestChars=71`、`maxUserTextChars=20000`。
+  `maxDigestChars=71`、`maxUserTextChars=30000`。
 - `policies.executionBoundary`：`proposalOnly=true`、`serverWritesDisk=false`、`desktopMainProcessApplies=true`、
-  `adoptRequiresRuntimePass=true`、`runtimeUnavailableMeansBlocked=true`。
-- `policies.writeScopeRoots=["src/pages/","src/components/"]`；
+  `adoptRequiresRuntimePass=false`、`runtimeUnavailableMeansBlocked=false`、`userAcceptsCandidate=true`、
+  `acceptanceScriptGated=false`（2026-12-13 起：脚本结论不再卡采用/导出，验收由用户完成）。
+- `policies.writeScopeRoots=["pages/","components/"]`（**候选目录里没有 `src/`**：`app.json` 与 `pages/` 同级）；
   `forbiddenAbsolutePaths`：`app.json / app.js / app.wxss / project.config.json / project.private.config.json / env.js / sitemap.json`；
   `forbiddenPathPrefixes`：`templates/ / miniprogram/ / node_modules/ / .git/`。
+- 组件新建（2026-12-14 起**允许**）：`components/<name>/**` 下新建目录过去会被 `DUPLICATE_COMPONENT` 整轮拒绝，
+  现在放行（`code-edit-policy.cjs` 里那一段守卫已删除，`REASONS.DUPLICATE_COMPONENT` 常量保留但不再产生）。
+  路径/扩展名白名单不变：仍然只有 `pages/**` 与 `components/**`，`app.*`/`project.config.json`/`templates/**`
+  等照旧拒收；新建组件必须在目标页 `index.json` 的 `usingComponents` 注册，否则 dry-run 会报出来并回灌。
+  「不许留两套同职责实现」改由**提示词**约束（不用的旧组件请 delete），不再靠沙箱一刀切。
+- `requestLimits.maxFileContentChars=12000` / `maxTotalFileContentChars=16000`（2026-12-14 新增）：
+  目标页正文随请求下发的单文件与整轮上限，见 §5.4（整轮总量必须明显小于 `maxUserTextChars=30000`）。
 
 > 注意：`requestLimits` 里有几处数值与顶层 `limits` 巧合相同（如 8），**语义不同，禁止互相顶替**。
 
@@ -90,7 +107,8 @@
   "turn": 1,                          // 1..5
   "targetPages": ["home"],
   "images": [{ "kind": "reference", "mediaType": "image/png", "dataBase64": "…" }],  // 可省略，最多 1 张
-  "candidateFiles": [{ "path": "src/pages/home/index.wxml", "bytes": 1234, "summary": "…" }], // 只传摘要/短 excerpt
+  "candidateFiles": [{ "path": "pages/home/index.wxml", "bytes": 1234, "digest": "sha256:…", "summary": "…",
+                       "content": "<view>…</view>" }], // content 只给目标页、单文件 ≤12000 字符、整轮 ≤16000（§5.4）
   "issues": [{ "code": "CODE_EDIT_...", "path": "src/pages/home/index.wxml", "message": "…" }],
   "instructions": "用户补充要求"
 }
@@ -226,16 +244,22 @@ message 为中文、非空、≤240 字符，必须带「期望 / 实际」，�
    改完 `candidate/` 必须重建 overlay（`code-edit-overlays/overlay-<round>`），否则后续编译/微信验证会**对着旧副本通过**。
    重建失败即 FAIL 并回滚，绝不拿旧 overlay 冒充验证。
 4. `dryRun`（Composer + mini:check + 一致性）
-5. `verifyRuntime`（微信真实编译 + 截图）
-6. `compareObservable`（只对照可观察项）
+
+> 2026-12-13 起：循环在第 4 步之后就返回候选，**不再执行**下面 5/6（`verifyRuntime` / `compareObservable`）。
+> 5. `verifyRuntime`（微信真实编译 + 截图）—— 已下线，不再调用
+> 6. `compareObservable`（只对照可观察项）—— 已下线，不再调用
+>
+> 历史口径（保留说明，勿照此实现）：下面的 `PASS`/`BLOCKED` 行描述的是下线前的脚本验收语义。
 
 终态与失败处理：
 
 | 情况 | 终态 |
 |---|---|
-| verify `PASS` 且可观察项通过 | `PASS`（**只此一条路径**） |
-| 微信工具不可用 | `BLOCKED`（证据 `runtimeNote: NOT_RUN`） |
-| 默认 compare 拿不到真实微信截图 | 不给 PASS（`RUNTIME_SCREENSHOT_MISSING`） |
+| **候选已落盘（当前唯一成功路径）** | `NOT_RUN` + `CODE_LOOP_PREVIEW_ONLY`（附 `staticOk`/issues） |
+| 静态编译未通过 | 仍是 `NOT_RUN` + `CODE_LOOP_PREVIEW_ONLY`，summary 明写「本地静态编译未通过」 |
+| 历史：verify `PASS` 且可观察项通过 | `PASS`（已下线，无调用方） |
+| 历史：微信工具不可用 | `BLOCKED`（已下线，无调用方） |
+| 历史：默认 compare 拿不到真实微信截图 | 不给 PASS（`RUNTIME_SCREENSHOT_MISSING`）（已下线） |
 | 422（含 `{"operations":[]}` 空提案） | 计失败轮次 + 回灌；**连续两轮 → `FAIL`**（不是 BLOCKED） |
 | 截断/超时 | 不重试同一提案、计轮次；连续两轮 → `FAIL` + 回滚 |
 | 400 请求非法 | `FAIL` 快速终止（本地编排缺陷，不重试） |
@@ -294,7 +318,7 @@ H9 的摘要只能证明「输入同形」，不能重放。用户在 2026-12-07
 | 字段 | 内容 | 说明 |
 |---|---|---|
 | `proposal` | **完整提案正文**：`operations[].{op,path,content,unifiedDiff}` 原样 + `summary` | 重放唯一需要「固定住」的东西 |
-| `request` | `requestId/turn/targetPages/instructions` 原样、`issues` 全文、`candidateFiles[].{path,digest,bytes}` | 本轮模型那一步的输入（供对照，不参与我们这层的判定） |
+| `request` | `requestId/turn/targetPages/instructions` 原样、`issues` 全文、`candidateFiles[].{path,digest,bytes,content}`（content 见 §5.4） | 本轮模型那一步的输入（供对照，不参与我们这层的判定） |
 | `request.images` | **只有 `imageDigest`**（`{mime,width,height,sha256}`） | 参考图 base64 绝不落盘 |
 | `steps` | `apply/projection/dryRun/verify/observable` 各步结果 | 与 `round.json` 同节奏刷新 |
 | 其余 | `status`、`proposalDigest/instructionsDigest/imageDigest/capabilitiesSha256Local` | 与 §5.1 的摘要一一对应 |
@@ -394,25 +418,106 @@ cd server; npm run start:dev
 
 ---
 
+### 5.4 让模型真的能「按参考图重做」（2026-12-14，三处一起改）
+
+**事故现象**：用户上传参考图跑完预览，导出/预览的界面**和 Base 模板一模一样**。
+证据链是干净的——那一轮 `operationsCount: 1`（`patch pages/home/index.wxss`，+32 行）、`apply.ok:true`、
+`issues: []`、**零拒收**。也就是说链路没错，是模型只做了「追加 32 行 CSS」这一步就没机会了。
+
+**根因是三条约束叠在一起**（不是某一个 bug）：
+
+1. **模型看不见自己要改的页面**：请求只送 `path/bytes/digest`，提示词也写明「不送源码」。
+   看不见原文的模型不敢整页重写，最省事的合规动作就是追加样式。
+2. **一轮定生死**：预览模式「第一轮能落盘就收工」，微调也算成功，半成品直接被当成最终候选。
+3. **禁止新建组件**：连「拆出自己的组件」这条出路也被沙箱挡了（`DUPLICATE_COMPONENT`，整轮零写入）。
+
+**本次三处改动（同一次交付）**：
+
+| # | 改动 | 落点 |
+|---|---|---|
+| 1 | 目标页正文随请求下发 | 契约 `requestLimits.maxFileContentChars=12000` / `maxTotalFileContentChars=16000`；`code-loop.cjs#attachTargetPageSources` 只读 `pages/<目标页>/index.{wxml,wxss,json,js}`（清单里没有就补一条）；`prioritizeCandidateFiles` 让目标页在 32 条上限内永远排最前；服务端 `code-edit-schema.ts#parseFileContent` 校验并保留换行（不 trim）；`code-turn-prompt.ts` 输出「目标页面当前源码」一节 |
+| 2 | 默认指令 + 「不算结构性就再来一轮」 | `code-loop.cjs`：`DEFAULT_PREVIEW_INSTRUCTIONS`（用户没写要求时的默认预期）、`previewStepSize()`（动过 `.wxml/.json` 或写了 ≥2 个文件才算结构性）、`PREVIEW_CONTINUE_NUDGE`（连改非结构性时把「重做版式」排成下一轮） |
+| 3 | 允许新建/删除组件 | `code-edit-policy.cjs` 删除 `isNewComponent` 守卫；`code-edit.cjs` 不再传该选项；提示词改为「可以新建组件，但要在目标页 `index.json` 的 `usingComponents` 注册，且不许留两套同职责实现」 |
+
+**wire 与上限（#1 的硬边界）**：
+
+- `candidateFiles[]` 允许的键固定为 `path/bytes/digest/summary/excerpt/content`，其它键（`data`/`text`/`source`…）**整包 400**，
+  「换个名字再送源码」照样进不来（`assertExactKeys`）。
+- 单文件 12000 字符、整轮 16000 字符，超出即 `requestInvalid`（**不静默截断成半截源码**）；
+  整轮总量刻意小于 `maxUserTextChars=30000`：否则源码会把硬规则和用户要求挤出提示词。
+  合计超限时宿主是「整份跳过下一个文件」，不是截断；拼不出来就交给 `patch` 局部改。
+- 只有**目标页**文件带正文；其余文件仍是路径 + 有界摘要。图片（base64）与正文不会同时膨胀：
+  图片本来就只进 `images`，且证据里只留 `imageDigest`。
+- **清单截断必须先排序**（`prioritizeCandidateFiles`）：`listTree` 按字母序，`components/` 排在 `pages/` 前面，
+  32 条上限以前直接把目标页挤掉——模型连页面文件名都没见过。现在「已带正文 > 目标页目录 > 其它」，
+  `defaultListCandidateFiles` 也不再边收集边截断（先收全、排序、再截）。
+  非目标页仍可能被截断：这一层只保证「要改的页面一定在清单里」。
+- 提示词预算：源码块**先占预算**，宁可裁候选清单，也不裁要改的源码。
+
+**轮次语义（#2 的硬边界）**：
+
+- `previewStepSize()` 只影响「要不要再来一轮」，**不影响验收**：终态仍是 `NOT_RUN` + `CODE_LOOP_PREVIEW_ONLY`，
+  脚本永远不写 `PASS`，也永远不替用户决定采用。
+- `round.json` 的 `preview.step = { touched, structural }` 是这一轮的**事实**，事后能解释「为什么跑了第二轮」。
+- 继续条件同时要求 `round < maxRounds`（默认 3 / 上限 5，取自契约）且未被取消；用完轮次就按当前候选收工。
+- 第二轮起下发的 `instructions` = `PREVIEW_CONTINUE_NUDGE` + 用户原始要求（≤500 字符，超长按契约上限裁剪），
+  并写进 `round.json.instructionsDigest`；**模型那一步的输入在证据里可对齐**（`replay/round-N.json.request`）。
+- 用户写了要求时**不会**被默认指令顶掉：默认值只在 `instructions` 为空且 `previewOnly===true` 时生效。
+
+**新建/删除组件（#3 的硬边界）**：写白名单仍是 `pages/**` + `components/**`；`app.*`、`project.config.json`、
+`env.js`、`sitemap.json`、`templates/**`、`miniprogram/**` 照旧拒收（**不许改 `app.json` 的 pages**）。
+删掉仍被页面引用的组件会 dry-run 报错并回灌，不会悄悄产出坏候选；是否采用仍由用户决定。
+
+**这次没有证明的事**：真实模型在新输入下是否真的会整页重写、效果是否像参考图 —— 仍是用户拿真实参考图跑一遍才知道，
+文档不声称已达标。
+
+---
+
 ## 6. IPC / preload / UI
 
 - 通道：`frontend:run-code-loop`；preload 暴露 `runCodeLoop(payload)`。
 - **默认不注册**：`createFrontendReconstructIpc` 只有 `enableCodeLoop: true` 或注入 `codeLoopTransport` 时才追加该通道，
   以保住既有 8 个通道的冻结断言。`desktop/main.cjs` 已显式开启（这是唯一端到端开关）。
-- payload 白名单 8 键：`projectId / runId / attempt / targetPages / image / instructions / maxRounds / wallClockMs`；
-  未知键拒（含 `dir`）。身份与归属由既有 `resolveAttempt` 校验（项目、运行、attempt 目录、`attempt.json`/`run.json` 归属）。
-- 返回体只含 `status / code / summary / rounds / turns / issues / rollback / evidenceRelative`；
-  `ok = (status === 'PASS')` —— **BLOCKED/FAIL 不得以 ok:true 交给 UI**。
+- payload 白名单 9 键：`projectId / runId / attempt / mode / targetPages / image / instructions / maxRounds / wallClockMs`
+  （+ 内部 `previewOnly`，生产恒为 `true`）；未知键拒（含 `dir`）。身份与归属由既有 `resolveAttempt` 校验。
+- 返回体只含 `status / code / summary / rounds / turns / issues / rollback / evidenceRelative / runId / attempt /
+  candidateGenerated / staticOk`；**`ok` 恒为 false**（脚本结论不当验收，2026-12-13 起），
+  候选是否落盘看 `candidateGenerated`，`staticOk`/`issues` 只是事实。
 - 进度复用既有 `frontend:progress`，阶段映射：`start→materialize、round→plan、apply→edit、project→write、
   dry-run→compose、verify→wechat、observable、done`；取消复用既有 `frontend:cancel-run`（按 runId）。
 - 回灌前在 IPC 边界按契约 `ERROR_CODE_PATTERN` 归一：小写码（`invalid`/`missing.slot`）→ `CODE_LOOP_*`，
   原码只进脱敏 message，`issues` 严格 `{code,path?,message?}` 三键（服务端只认这三个键）。
 - UI：入口在「页面骨架 → 参考图重构」内的「AI 直接改代码（实验）」开关；过程卡只显示轮次 `n/N`、状态、耗时、
-  受控阶段标签；未 PASS 时采用按钮禁用并给人话原因；持久化只存摘要（模式/轮次/状态/耗时/runId/attempt/步骤），
+  受控阶段标签；候选落盘后按钮文案是「验收并采用 · 继续制作」（DSL 模式为「采用候选 · 按这个骨架继续制作」），
+  采用不需要任何脚本结论（`staticOk` 只是事实）；持久化只存摘要（模式/轮次/状态/耗时/runId/attempt/步骤），
   重开项目一律 `NOT_RUN`。通道不存在时显示「实验通道暂不可用（未开启）」并禁用启动。
 
-UI 文案映射（`describeCodeEditFailure`）：422→「本轮无可用补丁」；502→截断 / 超时 / 模型不可用；499→已取消；
-`BLOCKED`→微信不可用；回滚失败单列。
+UI 文案映射（`describeCodeEditFailure`）：422→「本轮没有生成可用候选」；502→截断 / 超时 / 模型不可用；499→已取消；
+`BLOCKED`→候选生成 BLOCKED（未验收）；`CODE_LOOP_PREVIEW_ONLY`→「候选已生成：请预览确认，验收由你完成」。
+
+### 6.1 采用之后：导出与「微信预览」的产物口径（A1，2026-12-14）
+
+采用的是「AI 直接改代码」候选时，导出走**整棵复制**（`desktop/composer-ipc.cjs` 的 `copyDirectCandidate`），
+产物是用户验收的那份候选工程，**不是 Composer 产物**：没有 `composition.lock.json`，也没有 `生成报告.md`。
+所以下游不能再按 Composer 的「清单口径」要求它。
+
+两条口径的分叉点（**只在这里分叉**，别在别处再写一套）：
+
+| 环节 | Composer 产物 | 直接代码候选产物 |
+| --- | --- | --- |
+| 身份判定 | `composition.lock.json` + `generation-report.json` 齐全 | `generation-report.json` 的 `source: frontend-code-candidate`（`output-consistency.detectDirectProduct`） |
+| AppID 写入 | `applyAppid`：按清单重算 files/tree + 回填 lock/report + 侧车 | `applyAppidToDirectProduct`：只写 `project.config.json`，重算候选树摘要写回报告，侧车 `schemaVersion: appid-postprocess-direct.v1` 如实说明「无 Composer 摘要可回填」 |
+| 预览前一致性 | `inspectOutput`（清单口径 + deep verifyOutput） | `inspectDirectProduct`：config 可解析 + AppID 匹配 + 树摘要（排除元数据）与报告一致 |
+| 打开开发者工具 | `inspectDevtoolsTarget({requireComposer:true})` | 同上，但 `directCandidate: true` 时不要求 lock；仍要求正式 AppID |
+
+口径要点：
+
+- **绝不伪造 `composition.lock.json`**：直接候选没有摘要，写一份假的只会让后续所有校验失去意义。
+- 同值 AppID 不重复写盘（`unchanged: true`）：候选工程本来就带正式 AppID 时，这一步是"无事可做"。
+- 树摘要口径固定排除元数据文件（`DIRECT_PRODUCT_META_FILES`：lock / report / 生成报告.md / 侧车），
+  与 Composer `outputDigest` 的排除清单同义；导出后被手改仍会被判 `OUTPUT_TREE_MISMATCH`。
+- 身份是**启发式**：只看 `generation-report.json.source`，不是沙箱级隔离（渲染进程无写盘通道，故够用）。
+
 
 ---
 
@@ -435,12 +540,12 @@ UI 文案映射（`describeCodeEditFailure`）：422→「本轮无可用补丁�
 ## 8. 人工步骤（用户侧）
 
 1. **服务端**：`npm run server:dev`，并配置 DeepSeek（401 会表现为"模型不可用"，不是崩溃）。
-2. **微信开发者工具**：安装并在「设置 → 安全设置」开启服务/自动化端口；只保留一个窗口。
-   不可用时循环会如实标 `BLOCKED`/`NOT_RUN`，采用按钮保持禁用。
+2. **微信开发者工具**（**已不需要**）：验收改由用户自己完成，脚本不再调用开发者工具；
+   想手动核对产物时再用 `npm run frontend:verify -- --attempt <dir> --runtime`（可选、不影响采用）。
 3. **域名白名单**（可选，不配就 fail-closed）：`<userData>/frontend-code-edit/request-domains.json`，
    例如 `{"schemaVersion":"frontend-code-edit-request-domains.v1","hosts":["api.example.com"]}`。
 4. **跑一次实验模式**：进入「页面骨架 → 参考图重构」→ 生成骨架 → 打开「AI 直接改代码（实验）」→ 启动 →
-   观察过程卡轮次/状态 → 如实 PASS 后点采用（可撤销）。
+   观察过程卡轮次/状态 → 候选落盘后自己在预览里验收，满意就点「验收并采用」（可撤销）。
 5. **证据位置**：`<userData>/projects/<projectId>/frontend-runs/<runId>/attempts/attempt-<n>/code-loop/`
    与同 attempt 的 `candidate/`。
 
@@ -464,7 +569,10 @@ UI 文案映射（`describeCodeEditFailure`）：422→「本轮无可用补丁�
 | 既有 DSL 链路 | ⚠️ 未改行为但**已下线**（入口 `FRONTEND_DSL_ENABLED=false`）；删除前置已完成（`docs/frontend-dsl-retirement.md`），零手术可删 3,364 行 |
 | **真实 DeepSeek 调用** | ❌ **未验证**（全部为 stub/mock） |
 | **真实微信编译 + 截图 + 可观察项** | ❌ **NOT_RUN**（工具已就绪：`E:\微信web开发者工具\cli.bat` 存在，`islogin` 实测 exit 0 + `IDE server listening on 127.0.0.1:40539` + `{"login":true}`；本轮未生成真实候选、未发起编译与截图） |
-| **采用与撤销的端到端** | ❌ **未验证**（需真实 PASS 前置） |
+| **采用与撤销的端到端** | ⚠️ 自动化闭环已覆盖（`test/frontend-code-edit.user-accept.test.cjs`：生成 → 恢复 → 采用 → 重开/导出复核 → 篡改拦截）；**GUI 里没点过**，真实参考图与真实模型仍是 NOT_RUN |
+| 用户验收制（2026-12-13） | ✅ 代码与测试已锁：循环只到 dryRun、`ok` 恒 false、采用记 `userAccepted:true`/`runtimeStatus:NOT_RUN`、导出按候选树摘要复核 |
+| 禁止第二套组件（2026-12-13） | ⛔ **已于 2026-12-14 撤销**：改为允许新建/删除组件（提示词约束「不许留两套同职责实现」），沙箱守卫已删（§5.4） |
+| 目标页源码下发 + 默认指令 + 「非结构性再来一轮」（2026-12-14） | ✅ 桌面侧测试已覆盖（`frontend-code-edit.preview.test.cjs`：源码只给目标页 / 第一轮只改样式会再要一轮）；服务端 `content` 解析有单测（`server/test/frontend-reconstruct.code-turn.test.ts` C13/C15b，**本机未跑 vitest**，只用 `tsc --noEmit` 验过类型）；**真实模型是否因此整页重写未验证** |
 
 ---
 
@@ -478,7 +586,7 @@ UI 文案映射（`describeCodeEditFailure`）：422→「本轮无可用补丁�
 | L4 | `desktop/frontend-reconstruct-ipc.cjs`（约 1740） | 生成物非 RegExp 时有同值本地 fallback，契约被破坏会静默降级 | 改为缺失即抛错 |
 | L5 | `desktop/frontend-reconstruct/code-loop.cjs:33-54` | 7 条 `CODE_TURN_*` 字面量 fallback，且"从生成物采纳"分支恒空（`TURN_ERROR_CODES` 是对象，分支只认数组） | 改读 `CONTRACT.TURN_ERROR_CODE_VALUES` |
 | L6 | `desktop/frontend-reconstruct/code-loop.cjs:143` | `ISSUE_CODE_PATTERN` 比契约 `patterns.errorCode` 宽松（IPC 已兜底归一） | 直接换用契约 pattern |
-| L7 | `test/frontend-code-edit.channel.test.cjs` | 缺正向 `ok===true`（PASS）断言，只有负向覆盖 | 补一条 verify 返回 PASS + 非空截图用例 |
+| L7 | `test/frontend-code-edit.channel.test.cjs` | ~~缺正向 `ok===true`（PASS）断言~~ | 2026-12-13 语义变更：`ok` 恒 false，正向断言改为 `candidateGenerated===true` + `status==='NOT_RUN'` + `code==='CODE_LOOP_PREVIEW_ONLY'`（已补） |
 | L8 | `desktop/frontend-reconstruct/code-edit.cjs`（`scrubAbsolutePaths`） | 正则会连 `https://…` 一起脱敏成 `<path>` | 限缩正则，避免将来消息里嵌 URL 被静默改写 |
 | L9 | `server/src/agent/runtime/turn-runner.ts` | `runTurn`/`turnFailureCode`/`isBudgetTurnResult` 零生产调用者（H3 实际走 `runAgent` 工具循环） | 已派 **t40**：先迁移测试再删符号，并更正 `docs/agent-runtime-turn-runner.md`（不留死抽象） |
 | L10 | `contracts/frontend-reconstruct.v1.json`（44 段） | 契约瘦身只剩 31 段可删；其余被桌面 `schema.cjs` 读取，硬删会让校验拿到 `undefined` 后**静默放行** | 与 Phase 3（桌面草稿分支移除）**同期删除**，禁止以「清单变短」为由提前删（见 `docs/frontend-dsl-retirement.md`） |

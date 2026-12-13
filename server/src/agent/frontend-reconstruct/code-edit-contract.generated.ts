@@ -2,7 +2,7 @@
  * 本文件由 `scripts/frontend-code-edit-contract.cjs` 从 `contracts/frontend-code-edit.v1.json` 自动生成，请勿手改。
  * 使用者：server/src/agent/frontend-reconstruct（只做提案校验，不写盘）
  * 契约版本：frontend-code-edit.v1 / proposal：code-edit.v1
- * 契约摘要：sha256:481b0cae28e84135583791c30f8fee514ea610b023b606a3bd640aff3650a21e
+ * 契约摘要：sha256:81465c524026b5113667aa9acf21c206dff1238b879751ab83b9539a81e03269
  * 重新生成：node scripts/frontend-code-edit-contract.cjs --write
  */
 
@@ -48,14 +48,16 @@ export const FRONTEND_CODE_EDIT_LIMITS = Object.freeze({
   requestLimits: Object.freeze({
     maxRequestBytes: 2097152, // code-turn 请求体字节上限：2097152（2MiB），超出按请求非法拒收。
     maxTargetPages: 8, // 单次请求声明的目标页上限：8 个页面 id。
-    maxCandidateFiles: 32, // 候选文件清单条数上限：32（只送路径与有界摘要，不送整份源码）。
+    maxCandidateFiles: 32, // 候选文件清单条数上限：32。默认只送路径与有界摘要；目标页文件额外可送正文（见 maxFileContentChars）。
     maxIssues: 16, // 上一轮 issues 条数上限：16。
     maxExcerptChars: 600, // 单个候选文件 excerpt 字符上限：600（有界摘录，不是全文）。
+    maxFileContentChars: 12000, // 单个候选文件随请求下发的正文（content）字符上限：12000。只对目标页文件下发正文；超出按字符裁剪或拒收，不做静默截断落盘。
+    maxTotalFileContentChars: 16000, // 整轮下发的正文总量上限：16000（按目标页顺序裁剪，保证模型看到的是完整文件而不是半截；必须明显小于 maxUserTextChars，否则规则与用户要求会被挤出提示词）。
     maxFileSummaryChars: 160, // 单个候选文件 summary 字符上限：160。
     maxInstructionChars: 600, // 用户补充要求字符上限：600。
     maxIssueMessageChars: 240, // 单条 issue message 字符上限：240。
     maxDigestChars: 71, // 候选文件 sha256 摘要字符串上限：71（'sha256:' + 64 位十六进制）。
-    maxUserTextChars: 20000, // 发给模型的 user 文本总字符上限：20000（防提示词无限膨胀，超长按边界裁剪）。
+    maxUserTextChars: 30000, // 发给模型的 user 文本总字符上限：30000（防提示词无限膨胀；2026-12-14 从 20000 上调，给目标页正文留出空间，超长仍按边界裁剪）。
   }),
 } as const);
 
@@ -79,19 +81,21 @@ export const FRONTEND_CODE_EDIT_LIMIT_NOTES = Object.freeze({
   requestLimits: Object.freeze({
     maxRequestBytes: "code-turn 请求体字节上限：2097152（2MiB），超出按请求非法拒收。",
     maxTargetPages: "单次请求声明的目标页上限：8 个页面 id。",
-    maxCandidateFiles: "候选文件清单条数上限：32（只送路径与有界摘要，不送整份源码）。",
+    maxCandidateFiles: "候选文件清单条数上限：32。默认只送路径与有界摘要；目标页文件额外可送正文（见 maxFileContentChars）。",
     maxIssues: "上一轮 issues 条数上限：16。",
     maxExcerptChars: "单个候选文件 excerpt 字符上限：600（有界摘录，不是全文）。",
+    maxFileContentChars: "单个候选文件随请求下发的正文（content）字符上限：12000。只对目标页文件下发正文；超出按字符裁剪或拒收，不做静默截断落盘。",
+    maxTotalFileContentChars: "整轮下发的正文总量上限：16000（按目标页顺序裁剪，保证模型看到的是完整文件而不是半截；必须明显小于 maxUserTextChars，否则规则与用户要求会被挤出提示词）。",
     maxFileSummaryChars: "单个候选文件 summary 字符上限：160。",
     maxInstructionChars: "用户补充要求字符上限：600。",
     maxIssueMessageChars: "单条 issue message 字符上限：240。",
     maxDigestChars: "候选文件 sha256 摘要字符串上限：71（'sha256:' + 64 位十六进制）。",
-    maxUserTextChars: "发给模型的 user 文本总字符上限：20000（防提示词无限膨胀，超长按边界裁剪）。",
+    maxUserTextChars: "发给模型的 user 文本总字符上限：30000（防提示词无限膨胀；2026-12-14 从 20000 上调，给目标页正文留出空间，超长仍按边界裁剪）。",
   }),
 } as const);
 
 /** 执行边界：本契约只出提案；写盘/编译/微信验证/回滚都在桌面主进程。 */
-export const FRONTEND_CODE_EDIT_EXECUTION_BOUNDARY = Object.freeze({"proposalOnly":true,"serverWritesDisk":false,"desktopMainProcessApplies":true,"adoptRequiresRuntimePass":true,"runtimeUnavailableMeansBlocked":true});
+export const FRONTEND_CODE_EDIT_EXECUTION_BOUNDARY = Object.freeze({"proposalOnly":true,"serverWritesDisk":false,"desktopMainProcessApplies":true,"adoptRequiresRuntimePass":false,"runtimeUnavailableMeansBlocked":false,"userAcceptsCandidate":true,"acceptanceScriptGated":false});
 export const FRONTEND_CODE_EDIT_TURN_DISCIPLINE = Object.freeze({"splitLargeEditsAcrossTurns":true,"truncatedTurnDiscardedWhole":true,"neverAutoExpandLimits":true,"networkAllowlistOwnedByHost":true});
 export const FRONTEND_CODE_EDIT_PAYLOAD_FIELD_BY_OPERATION = Object.freeze({"write":"content","patch":"unifiedDiff"});
 export const FRONTEND_CODE_EDIT_WRITE_SCOPE_ROOTS: readonly string[] = Object.freeze(["pages/", "components/"]);

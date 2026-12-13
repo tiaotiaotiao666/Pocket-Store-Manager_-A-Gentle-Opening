@@ -74,14 +74,14 @@ export class AdminController {
 
   @Get('jobs')
   async jobs(@Req() request: AppRequest, @Query() query: Record<string, unknown>) {
-    parseAdminQuery(query);
-    return this.read(request, 'admin.jobs.read', () => this.admin.jobs());
+    const parsed = parseAdminQuery(query);
+    return this.read(request, 'admin.jobs.read', () => this.admin.jobs(parsed.page, parsed.pageSize));
   }
 
   @Get('artifacts')
   async artifacts(@Req() request: AppRequest, @Query() query: Record<string, unknown>) {
-    parseAdminQuery(query);
-    return this.read(request, 'admin.artifacts.read', () => this.admin.artifacts());
+    const parsed = parseAdminQuery(query);
+    return this.read(request, 'admin.artifacts.read', () => this.admin.artifacts(parsed.page, parsed.pageSize));
   }
 
   /**

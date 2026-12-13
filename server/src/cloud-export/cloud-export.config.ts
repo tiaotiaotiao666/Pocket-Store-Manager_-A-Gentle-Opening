@@ -38,6 +38,7 @@ export const CLOUD_CONFIG_ERROR = Object.freeze({
   DEMO_ACCESS_CODE_MISSING: 'CLOUD_CONFIG_DEMO_ACCESS_CODE_MISSING',
   DEMO_ACCESS_CODE_WEAK: 'CLOUD_CONFIG_DEMO_ACCESS_CODE_WEAK',
   DEMO_DIST_MISSING: 'CLOUD_CONFIG_DEMO_DIST_MISSING',
+  ADMIN_DIST_MISSING: 'CLOUD_CONFIG_ADMIN_DIST_MISSING',
   TRUST_PROXY_INVALID: 'CLOUD_CONFIG_TRUST_PROXY_INVALID',
   LEGACY_ROUTES_ENABLED: 'CLOUD_CONFIG_LEGACY_ROUTES_ENABLED',
 } as const);
@@ -56,6 +57,8 @@ export interface CloudRuntimeConfig {
   artifactRoot: string | null;
   workRoot: string | null;
   demoDistDir: string | null;
+  /** C5-A2：/admin 只读管理页的静态目录（可选；未配置则不挂载 /admin）。 */
+  adminDistDir: string | null;
   publicBaseUrl: string | null;
   demoLoginEnabled: boolean;
   demoAccessCode: string | null;
@@ -150,6 +153,7 @@ export function inspectCloudRuntimeConfig(
     artifactRoot: envText(env, 'CLOUD_EXPORT_ARTIFACT_ROOT') || null,
     workRoot: envText(env, 'CLOUD_EXPORT_WORK_ROOT') || null,
     demoDistDir: envText(env, 'CLOUD_DEMO_DIST_DIR') || null,
+    adminDistDir: envText(env, 'CLOUD_ADMIN_DIST_DIR') || null,
     publicBaseUrl: envText(env, 'CLOUD_PUBLIC_BASE_URL') || null,
     demoLoginEnabled: envText(env, 'CLOUD_DEMO_LOGIN_ENABLED') === 'true',
     demoAccessCode: envText(env, 'CLOUD_DEMO_ACCESS_CODE') || null,
@@ -239,6 +243,10 @@ export function inspectCloudRuntimeConfig(
 
     if (config.demoDistDir && !existsSync(resolve(config.demoDistDir, 'index.html'))) {
       issues.push({ code: CLOUD_CONFIG_ERROR.DEMO_DIST_MISSING, message: 'CLOUD_DEMO_DIST_DIR 下缺少 index.html：请先执行云 Demo 生产构建。' });
+    }
+
+    if (config.adminDistDir && !existsSync(resolve(config.adminDistDir, 'index.html'))) {
+      issues.push({ code: CLOUD_CONFIG_ERROR.ADMIN_DIST_MISSING, message: 'CLOUD_ADMIN_DIST_DIR 下缺少 index.html：请先准备 /admin 静态页面。' });
     }
 
     if (!Number.isInteger(config.trustProxyHops) || config.trustProxyHops < 0 || config.trustProxyHops > 2) {

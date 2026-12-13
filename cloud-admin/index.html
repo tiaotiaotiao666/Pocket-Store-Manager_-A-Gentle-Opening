@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>口袋店长 · 只读管理台</title>
+    <link rel="stylesheet" href="/admin/styles.css" />
+  </head>
+  <body>
+    <header class="top">
+      <div class="top-title">
+        <h1>口袋店长 · 只读管理台</h1>
+        <p class="top-sub">同源静态页面；所有数据来自受保护的管理 API。本阶段没有任何写操作。</p>
+      </div>
+      <div class="top-actions">
+        <span id="session-badge" class="badge badge-muted">未登录</span>
+        <button id="refresh-button" type="button" class="ghost" hidden>刷新当前页</button>
+        <button id="logout-button" type="button" class="ghost" hidden>退出登录</button>
+      </div>
+    </header>
+
+    <main>
+      <section id="login-panel" class="panel" hidden>
+        <h2>登录</h2>
+        <p class="hint">
+          使用现有云端演示登录（<code>POST /api/v1/cloud-export/demo/login</code>）换取项目自己的 Bearer Session。
+          管理员身份由服务端数据库决定；页面里的任何标记都不生效。
+        </p>
+        <form id="login-form" class="login-form" autocomplete="off">
+          <label for="access-code">演示访问码</label>
+          <input id="access-code" name="accessCode" type="password" autocomplete="off" spellcheck="false" />
+          <button type="submit" class="primary">登录</button>
+        </form>
+        <p id="login-error" class="error" hidden></p>
+      </section>
+
+      <section id="status-panel" class="panel" hidden>
+        <h2 id="status-title">状态</h2>
+        <p id="status-message" class="status-message"></p>
+        <p id="status-detail" class="hint"></p>
+        <div class="status-actions">
+          <button id="status-retry" type="button" class="ghost" hidden>手动重试</button>
+          <button id="status-login" type="button" class="primary" hidden>重新登录</button>
+        </div>
+      </section>
+
+      <section id="app-panel" hidden>
+        <nav class="tabs" id="tabs">
+          <button type="button" class="tab is-active" data-tab="overview">总览</button>
+          <button type="button" class="tab" data-tab="model-calls">模型调用</button>
+          <button type="button" class="tab" data-tab="providers">Provider</button>
+          <button type="button" class="tab" data-tab="quotas">配额</button>
+          <button type="button" class="tab" data-tab="jobs">任务</button>
+          <button type="button" class="tab" data-tab="artifacts">产物</button>
+          <button type="button" class="tab" data-tab="audit-logs">审计</button>
+        </nav>
+
+        <div id="tab-body" class="tab-body"></div>
+      </section>
+    </main>
+
+    <footer class="foot">
+      <span>只读 · 不保存密钥 · Session 只放在 sessionStorage，不写 URL、不打印到控制台。</span>
+    </footer>
+
+    <script src="/admin/app.js"></script>
+  </body>
+</html>

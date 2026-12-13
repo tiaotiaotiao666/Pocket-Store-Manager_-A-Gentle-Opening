@@ -44,12 +44,45 @@ export interface AdminJobsSummary {
   total: number;
   byState: Record<string, number>;
   recent24h: number;
+  /** C5-A2：只读分页列表（字段白名单，不含 ownerId / 快照 / 摘要 / 租约 / 错误正文）。 */
+  items: AdminJobRow[];
+  listTotal: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface AdminJobRow {
+  id: string;
+  projectId: string;
+  state: string;
+  progressStage: string | null;
+  progressPercent: number | null;
+  errorCode: string | null;
+  attempts: number;
+  createdAt: Date;
+  updatedAt: Date;
 }
 
 export interface AdminArtifactsSummary {
   total: number;
   totalBytes: number;
   byState: Record<string, number>;
+  /** C5-A2：只读分页列表（字段白名单，不含 ownerId / storageKey / 摘要）。 */
+  items: AdminArtifactRow[];
+  listTotal: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface AdminArtifactRow {
+  id: string;
+  jobId: string;
+  projectId: string;
+  state: string;
+  bytes: number;
+  fileCount: number;
+  storageKind: string;
+  createdAt: Date;
 }
 
 @Injectable()
@@ -169,7 +202,13 @@ export class AdminService {
     return this.audit.list(page, pageSize, action);
   }
 
-  async jobs(): Promise<AdminJobsSummary> {
+  /**
+   * 任务只读视图：原有汇总字段保持不变，追加有界分页列表。
+   *
+   * 兼容性：旧调用方只读 total/byState/recent24h；新增 items/listTotal/page/pageSize
+   * 是纯追加字段，不改变既有字段语义。
+   */
+  async jobs(page = 1, pageSize = 20): Promise<AdminJobsSummary> {
     const rows = await this.group('SELECT `state` AS `key`, COUNT(*) AS total FROM `cloud_export_jobs` GROUP BY `state`');
     const byState = toStateMap(rows);
     const since = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -177,14 +216,30 @@ export class AdminService {
       'SELECT COUNT(*) AS total FROM `cloud_export_jobs` WHERE `created_at` >= ?',
       since,
     )) as Array<Record<string, unknown>>;
+    const offset = (page - 1) * pageSize;
+    const listRows = (await this.prisma.$queryRawUnsafe(
+      'SELECT `id`,`project_id`,`state`,`progress_stage`,`progress_percent`,`error_code`,`attempts`,' +
+        '`created_at`,`updated_at` FROM `cloud_export_jobs`' +
+        ' ORDER BY `created_at` DESC, `id` DESC LIMIT ? OFFSET ?',
+      pageSize,
+      offset,
+    )) as Array<Record<string, unknown>>;
+    const countRows = (await this.prisma.$queryRawUnsafe(
+      'SELECT COUNT(*) AS total FROM `cloud_export_jobs`',
+    )) as Array<Record<string, unknown>>;
     return {
       total: Object.values(byState).reduce((sum, value) => sum + value, 0),
       byState,
       recent24h: toNumber(recent[0]?.total) ?? 0,
+      items: listRows.map(toJobRow),
+      listTotal: toNumber(countRows[0]?.total) ?? 0,
+      page,
+      pageSize,
     };
   }
 
-  async artifacts(): Promise<AdminArtifactsSummary> {
+  /** 产物只读视图：原有汇总字段保持不变，追加有界分页列表。 */
+  async artifacts(page = 1, pageSize = 20): Promise<AdminArtifactsSummary> {
     const rows = await this.group(
       'SELECT `state` AS `key`, COUNT(*) AS total FROM `cloud_export_artifacts` GROUP BY `state`',
     );
@@ -192,10 +247,21 @@ export class AdminService {
     const bytesRow = await this.sumRow(
       'SELECT COUNT(*) AS total, COALESCE(SUM(`bytes`), 0) AS bytes FROM `cloud_export_artifacts`',
     );
+    const offset = (page - 1) * pageSize;
+    const listRows = (await this.prisma.$queryRawUnsafe(
+      'SELECT `id`,`job_id`,`project_id`,`state`,`bytes`,`file_count`,`storage_kind`,`created_at`' +
+        ' FROM `cloud_export_artifacts` ORDER BY `created_at` DESC, `id` DESC LIMIT ? OFFSET ?',
+      pageSize,
+      offset,
+    )) as Array<Record<string, unknown>>;
     return {
       total: toNumber(bytesRow?.total) ?? 0,
       totalBytes: toNumber(bytesRow?.bytes) ?? 0,
       byState,
+      items: listRows.map(toArtifactRow),
+      listTotal: toNumber(bytesRow?.total) ?? 0,
+      page,
+      pageSize,
     };
   }
 
@@ -221,6 +287,41 @@ function toStateMap(rows: Array<Record<string, unknown>>): Record<string, number
     map[key] = toNumber(row.total) ?? 0;
   }
   return map;
+}
+
+function nullableText(value: unknown): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+
+function toDate(value: unknown): Date {
+  return value instanceof Date ? value : new Date(String(value));
+}
+
+function toJobRow(row: Record<string, unknown>): AdminJobRow {
+  return {
+    id: String(row.id),
+    projectId: String(row.project_id),
+    state: String(row.state),
+    progressStage: nullableText(row.progress_stage),
+    progressPercent: toNumber(row.progress_percent),
+    errorCode: nullableText(row.error_code),
+    attempts: toNumber(row.attempts) ?? 0,
+    createdAt: toDate(row.created_at),
+    updatedAt: toDate(row.updated_at),
+  };
+}
+
+function toArtifactRow(row: Record<string, unknown>): AdminArtifactRow {
+  return {
+    id: String(row.id),
+    jobId: String(row.job_id),
+    projectId: String(row.project_id),
+    state: String(row.state),
+    bytes: toNumber(row.bytes) ?? 0,
+    fileCount: toNumber(row.file_count) ?? 0,
+    storageKind: String(row.storage_kind),
+    createdAt: toDate(row.created_at),
+  };
 }
 
 function originOf(raw: string): string | null {

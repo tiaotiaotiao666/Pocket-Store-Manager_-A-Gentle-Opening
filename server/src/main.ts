@@ -286,6 +286,61 @@ export function installDemoStatic(app: INestApplication, distDir: string): void 
   });
 }
 
+/**
+ * C5-A2：同源托管只读管理页（/admin）。
+ *
+ * 边界：
+ * - 只挂载在 `/admin` 前缀下，**不接管** `/api/v1/**`、cloud-demo 根路径与 ZIP 下载路由；
+ * - 静态 HTML 可以公开加载，但所有真实数据都必须走受保护的 `/api/v1/admin/**`；
+ * - 只对 `/admin` 与 `/admin/` 返回 index.html；其余 `/admin/*` 未命中一律 404，
+ *   避免管理页路径被 cloud-demo 的 SPA 回落吞掉，也避免路径穿越读到目录外文件。
+ */
+export const ADMIN_ROUTE_PREFIX = '/admin';
+
+export function installAdminStatic(app: INestApplication, distDir: string): void {
+  const adminRoot = resolve(distDir);
+  const indexFile = join(adminRoot, 'index.html');
+  if (!existsSync(indexFile)) {
+    throw new Error('CLOUD_ADMIN_DIST_MISSING：CLOUD_ADMIN_DIST_DIR 下缺少 index.html');
+  }
+  const server = app.getHttpAdapter().getInstance();
+  const applyIndexHeaders = (response: Response): void => {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'",
+    );
+    response.setHeader('Referrer-Policy', 'no-referrer');
+  };
+
+  server.use(
+    ADMIN_ROUTE_PREFIX,
+    express.static(adminRoot, {
+      index: false,
+      // 目录请求不做 301 补斜杠：`/admin` 与 `/admin/` 都由下面的处理器直接返回 index.html。
+      redirect: false,
+      maxAge: '1h',
+      setHeaders: (response: Response, filePath: string) => {
+        response.setHeader('X-Content-Type-Options', 'nosniff');
+        if (filePath.endsWith('index.html')) applyIndexHeaders(response);
+      },
+    }),
+  );
+
+  server.use(ADMIN_ROUTE_PREFIX, (request: Request, response: Response, next: NextFunction) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') return next();
+    const subPath = request.path === '' ? '/' : request.path;
+    if (subPath === '/' || subPath === '') {
+      applyIndexHeaders(response);
+      response.sendFile('index.html', { root: adminRoot });
+      return;
+    }
+    // 未命中的 /admin 子路径：明确 404，不回落成任何 HTML，也不继续下探。
+    response.status(404).json({ code: 'ADMIN_ASSET_NOT_FOUND', message: '管理页资源不存在。' });
+  });
+}
+
 export async function bootstrap(): Promise<void> {
   let runtime: CloudRuntimeConfig;
   try {
@@ -329,6 +384,8 @@ export async function bootstrap(): Promise<void> {
   });
   app.use(createOriginGuard(allowedOrigins));
   configureBodyParsers(app);
+  // /admin 必须先于 cloud-demo 静态托管安装：否则 /admin 会被 Demo 的 SPA 回落吞掉。
+  if (runtime.adminDistDir) installAdminStatic(app, runtime.adminDistDir);
   if (runtime.demoDistDir) installDemoStatic(app, runtime.demoDistDir);
 
   // 优雅停止：先停止接收新请求，再等待 Nest 关闭（Prisma 断开、连接释放）。

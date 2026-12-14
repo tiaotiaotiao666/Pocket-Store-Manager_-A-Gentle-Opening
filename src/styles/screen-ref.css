@@ -482,6 +482,20 @@
   gap: 6px;
 }
 
+/* F2（BUG-1）：参考图工作区也要保留「不用参考图，走默认模板」的明确出口。 */
+.frontend-reconstruct-stage-actions {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.frontend-reconstruct-default {
+  white-space: nowrap;
+}
+
 .frontend-reconstruct-stage-body {
   display: grid;
   gap: 18px;

@@ -156,6 +156,10 @@ contextBridge.exposeInMainWorld('smartStore', Object.freeze({
   modelKeyClear: () => ipcRenderer.invoke('settings:model-key:clear'),
   modelTest: (payload) => ipcRenderer.invoke('settings:model:test', payload),
   modelChat: (payload) => ipcRenderer.invoke('settings:model:chat', payload),
+  // F2：本地 Agent 请求统一由主进程代发（凭证只在主进程；401 自动重领最多重放一次）。
+  // 只接受回环 + 白名单 agent 路径，渲染层永远拿不到 token。
+  // 通道名刻意不叫 agent:*：agent:* 是“冻结的 24 命令面”，这条是主进程 HTTP 出口。
+  agentHttp: (payload) => ipcRenderer.invoke('desktop:agent-http', payload),
   // C5-A2：当前模型传输模式与云会话状态（只读，不含 Token）。
   modelTransportGet: () => ipcRenderer.invoke('settings:model-transport:get'),
   openDataDirectory: () => ipcRenderer.invoke('settings:reveal-data-dir'),

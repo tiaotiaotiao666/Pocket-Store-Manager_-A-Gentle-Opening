@@ -13,6 +13,7 @@ import { buildAppAssistantRequest } from './appAssistantRequest.mjs';
 import { createDirectAppAssistantTransport } from './directAppAssistantTransport.js';
 import { createHttpAppAssistantTransport } from './httpAppAssistantTransport.js';
 import { createMockAppAssistantTransport } from './mockAppAssistantTransport.js';
+import { resolveAgentFetch } from '../desktopAgentFetch.js';
 
 /**
  * 统一会话服务（T5）。
@@ -27,10 +28,8 @@ function isPlainObject(value) {
 
 function resolveFetchImpl(options) {
   if (typeof options.fetchImpl === 'function') return options.fetchImpl;
-  if (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function') {
-    return globalThis.fetch.bind(globalThis);
-  }
-  return null;
+  // F2：桌面端统一走主进程 agent:http（凭证不进渲染层，401 自动重领一次）。
+  return resolveAgentFetch();
 }
 
 export function createAppAssistantTransport(options = {}) {

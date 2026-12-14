@@ -1,12 +1,12 @@
 import {
   AGENT_RUN_CONTRACT_VERSION,
-  buildAgentRequestUrl,
   getAgentRunConfig,
 } from './agentServiceConfig.js';
 import {
   createAgentTurnError,
   normalizeAgentTurnError,
 } from './agentTurnError.js';
+import { resolveAgentRequestUrl } from '../desktopAgentFetch.js';
 
 /**
  * `agent-run.v1` 的薄 HTTP transport。
@@ -216,7 +216,8 @@ export function createAgentRunTransport(options = {}) {
           headers.Authorization = authorization;
         }
 
-        const requestUrl = buildAgentRequestUrl(config.baseUrl, endpoint);
+        // F2：桌面模式下由「配置 base + 端点路径」重建地址，不吃 .env 里的绝对主机。
+        const requestUrl = resolveAgentRequestUrl(config.baseUrl, endpoint);
         let response;
         try {
           response = await fetchImpl(requestUrl, {

@@ -8,6 +8,7 @@
 
 | 文档 | 适用任务 | 当前状态 |
 | --- | --- | --- |
+| `F2-主链路阻断修复交接.md` | **F2 接手入口**：本地桌面凭证统一与 401 自愈、页面骨架默认模板入口、正式 Composer→微信验收 | **BUG-1/2/3 已修复并本地提交（未 push）。** 真实 GUI 401 自愈与默认模板入口有证据；正式 Composer CLI 已产出 `composition.lock.json`（138 文件）并完成 AppID 回填与微信 CLI 打开。桌面 UI 导出被本机 EPERM 阻断 = `EXPORT_RUNTIME_BLOCKED`；微信 preview/upload 未运行；BUG-4/5/6/7 不在本轮 |
 | `C5-A2-管理页面与Electron云代理交接.md` | **C5-A3 的入口**：同源 `/admin` 只读管理页、Electron 显式 `local-direct` / `cloud-proxy` 传输、云代理失败无静默回退 | **C5-A2 已实现并本地提交（未 push）。** `/admin` 页面 + 服务端静态托管 + 桌面云代理 transport + 无 fallback 测试 + 真实本地集成（伪上游）均已取到证据；真实模型仍为 `REAL_MODEL_NOT_RUN`，Windows 根构建仍为 `WINDOWS_ENV_BLOCKED`，云端海报/最终联合验收未做 |
 | `C5-A1-统一模型出口与管理API交接.md` | 服务端统一 ModelGateway、ModelCallLog、平台管理员与只读管理 API、纯模型代理 `POST /api/v1/model-proxy/chat` | **C5-A1 已完成（服务端 + focused 测试 + server 回归 + 真实 MySQL 8.0 迁移与双实例配额验证）。** `/admin` 页面与 Electron 云代理已由 C5-A2 落地；OBS/云端海报打包仍未做。真实模型调用、公网部署、微信运行时仍为 NOT_RUN |
 | `云端生成与本地微信运行交接.md` | C0–C4 云端生成、下载复验、安全导入与微信运行 | **当前活动。** 第 11–13 节记录合同、C1 Worker 和 C2-P 部署包。第 14 节记录 C3 操作步骤、复验证据、真实公网和微信状态。 |
@@ -58,3 +59,5 @@
 > 结论为 PASS（限该链路，含视觉非像素级、动态数据差异等边界）。见
 > [`docs/evidence/frontend-reconstruct/2026-12-05-final-acceptance.md`](../evidence/frontend-reconstruct/2026-12-05-final-acceptance.md)
 > 与更新后的 [`当前工作区交接.md`](当前工作区交接.md)。
+
+> 2026-12-14 追加：`F2-主链路阻断修复交接.md`（起始基线 `305e7eb6fc3e103f675ddef6cd2ffd16f08cdf4d`）。BUG-1/2/3 已修复并本地提交（未 push）；真实 GUI 401 自愈、默认模板入口、正式 Composer CLI 导出（composition.lock.json，138 文件）、AppID 回填、微信 CLI 打开均有证据。桌面 UI 导出被本机 EPERM 阻断（EXPORT_RUNTIME_BLOCKED），微信 preview/upload 未运行；BUG-4/5/6/7 不在本轮，不得混入完成结论。

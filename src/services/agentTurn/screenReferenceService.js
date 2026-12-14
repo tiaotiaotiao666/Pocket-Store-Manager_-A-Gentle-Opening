@@ -12,7 +12,8 @@
  * - mock / 无视觉能力时如实返回 degraded，不伪造识别结果。
  */
 
-import { buildAgentRequestUrl, getAgentTransportConfig } from './agentServiceConfig.js';
+import { getAgentTransportConfig } from './agentServiceConfig.js';
+import { resolveAgentFetch, resolveAgentRequestUrl } from '../desktopAgentFetch.js';
 import { normalizeAgentTurnError } from './agentTurnError.js';
 import {
   SCREEN_REFERENCE_CONTRACT,
@@ -92,9 +93,16 @@ export async function requestScreenReference(params = {}) {
   }
 
   try {
-    const doFetch = typeof fetchImpl === 'function'
-      ? fetchImpl
-      : (url, init) => fetch(url, init);
+    // F2：桌面端默认走主进程 agent:http（凭证不进渲染层，401 自动重领一次）。
+    const doFetch = typeof fetchImpl === 'function' ? fetchImpl : resolveAgentFetch();
+    if (typeof doFetch !== 'function') {
+      return {
+        ok: false,
+        code: 'SCREEN_REF_NETWORK_FAILED',
+        degraded: false,
+        message: '当前环境没有可用的 HTTP 客户端，请在桌面应用里重试。',
+      };
+    }
     let authorization = '';
     if (typeof getAuthorization === 'function') {
       authorization = await getAuthorization();
@@ -111,7 +119,7 @@ export async function requestScreenReference(params = {}) {
 
     let response;
     try {
-      response = await doFetch(buildAgentRequestUrl(config.baseUrl, SCREEN_REFERENCE_ENDPOINT), {
+      response = await doFetch(resolveAgentRequestUrl(config.baseUrl, SCREEN_REFERENCE_ENDPOINT), {
         method: 'POST',
         headers,
         body: JSON.stringify(body),

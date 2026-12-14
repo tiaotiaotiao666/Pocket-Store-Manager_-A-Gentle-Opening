@@ -1,12 +1,12 @@
 import {
   AGENT_CONTRACT_VERSION,
-  buildAgentRequestUrl,
   getAgentTransportConfig,
 } from './agentServiceConfig.js';
 import {
   createAgentTurnError,
   normalizeAgentTurnError,
 } from './agentTurnError.js';
+import { resolveAgentRequestUrl } from '../desktopAgentFetch.js';
 import { MAX_DISHES } from '../../domain/storeLimits.mjs';
 
 const ALLOWED_STATUS = new Set(['collecting', 'reviewing']);
@@ -175,7 +175,7 @@ export function createHttpTransport(options = {}) {
           headers.Authorization = authorization;
         }
 
-        const requestUrl = buildAgentRequestUrl(config.baseUrl, endpoint);
+        const requestUrl = resolveAgentRequestUrl(config.baseUrl, endpoint);
         let response;
         try {
           response = await fetchImpl(requestUrl, {

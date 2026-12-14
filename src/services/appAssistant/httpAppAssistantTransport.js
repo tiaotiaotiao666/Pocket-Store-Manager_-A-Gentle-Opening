@@ -4,9 +4,9 @@ import {
 } from '../agentTurn/agentTurnError.js';
 import {
   APP_ASSISTANT_CONTRACT_VERSION,
-  buildAppAssistantRequestUrl,
   resolveAppAssistantConfig,
 } from './appAssistantConfig.js';
+import { resolveAgentFetch, resolveAgentRequestUrl } from '../desktopAgentFetch.js';
 import { createAppAssistantError } from './appAssistantError.js';
 
 /**
@@ -48,10 +48,8 @@ function httpErrorMessage(status) {
 
 function resolveFetchImpl(options) {
   if (typeof options.fetchImpl === 'function') return options.fetchImpl;
-  if (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function') {
-    return globalThis.fetch.bind(globalThis);
-  }
-  return null;
+  // F2：桌面端统一走主进程 agent:http（凭证不进渲染层，401 自动重领一次）。
+  return resolveAgentFetch();
 }
 
 export function createHttpAppAssistantTransport(options = {}) {
@@ -111,7 +109,7 @@ export function createHttpAppAssistantTransport(options = {}) {
 
         let response;
         try {
-          response = await fetchImpl(buildAppAssistantRequestUrl(config), {
+          response = await fetchImpl(resolveAgentRequestUrl(config.baseUrl, config.endpoint), {
             method: 'POST',
             headers,
             body: JSON.stringify(request),

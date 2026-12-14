@@ -751,6 +751,37 @@
   transform: translateY(-1px);
 }
 
+/* —— F2（BUG-1）：候选为空时的默认模板入口 —— */
+
+.template-empty {
+  display: grid;
+  gap: 10px;
+  padding: 20px 22px;
+  margin-top: 16px;
+  border-radius: var(--radius-lg);
+  border: 1px dashed var(--accent-ring, rgba(120, 90, 240, 0.35));
+  background: rgba(255, 255, 255, 0.72);
+}
+
+.template-empty h4 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.template-empty p {
+  margin: 0;
+  color: var(--ink-soft, #5d5763);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.template-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 2px;
+}
+
 /* —— 对话修改面板（深色）—— */
 
 .template-gallery .template-revise {

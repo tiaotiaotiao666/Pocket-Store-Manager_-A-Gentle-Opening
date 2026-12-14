@@ -21,7 +21,13 @@ import {
  * 既有 DSL 链路；打开后只经既有 preload 语义 API（`runCodeLoop` / `cancelFrontendRun` /
  * `onFrontendProgress`）驱动主进程 code-loop，界面只显示真实的轮次/状态/耗时/工具标签。
  */
-export default function FrontendReconstructStage({ onBack, backDisabled = false, children }) {
+export default function FrontendReconstructStage({
+  onBack,
+  backDisabled = false,
+  onUseDefaultTemplate = null,
+  defaultDisabled = false,
+  children,
+}) {
   return (
     <section className="frontend-reconstruct-stage" aria-label="参考图重构工作区">
       <header className="frontend-reconstruct-stage-head">
@@ -36,16 +42,30 @@ export default function FrontendReconstructStage({ onBack, backDisabled = false,
             识别结果和候选会随项目保存；重开项目后直接恢复，不会自动重新调用模型。
           </p>
         </div>
-        <button
-          type="button"
-          id="frontend-reconstruct-back"
-          className="btn btn-ghost frontend-reconstruct-back"
-          onClick={onBack}
-          disabled={backDisabled}
-        >
-          <ArrowLeft size={15} aria-hidden="true" />
-          返回模板库匹配
-        </button>
+        <div className="frontend-reconstruct-stage-actions">
+          {/* F2（BUG-1）：不使用参考图也能继续 —— 走既有注册模板的默认候选链路。 */}
+          {typeof onUseDefaultTemplate === 'function' ? (
+            <button
+              type="button"
+              id="frontend-default-template"
+              className="btn btn-ghost frontend-reconstruct-default"
+              onClick={onUseDefaultTemplate}
+              disabled={defaultDisabled}
+            >
+              不使用参考图，用默认模板继续
+            </button>
+          ) : null}
+          <button
+            type="button"
+            id="frontend-reconstruct-back"
+            className="btn btn-ghost frontend-reconstruct-back"
+            onClick={onBack}
+            disabled={backDisabled}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            返回模板库匹配
+          </button>
+        </div>
       </header>
       <div className="frontend-reconstruct-stage-body">{children}</div>
     </section>

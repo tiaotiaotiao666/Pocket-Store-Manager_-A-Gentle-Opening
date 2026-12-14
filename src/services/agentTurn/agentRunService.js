@@ -13,6 +13,7 @@ import {
 } from './agentTurnError.js';
 import { createAgentRunTransport } from './agentRunTransport.js';
 import { createDirectAgentRunTransport } from './directAgentRunTransport.js';
+import { resolveAgentFetch } from '../desktopAgentFetch.js';
 
 /**
  * 薄 `agent-run.v1` 服务（W2）。
@@ -109,10 +110,8 @@ export function describeRunDegradation({ degraded, stopReason, failedTools = [],
 }
 
 function resolveFetchImpl() {
-  if (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function') {
-    return globalThis.fetch.bind(globalThis);
-  }
-  return null;
+  // F2：桌面端统一走主进程 agent:http（凭证不进渲染层，401 自动重领一次）。
+  return resolveAgentFetch();
 }
 
 function resolveTransport(transport) {

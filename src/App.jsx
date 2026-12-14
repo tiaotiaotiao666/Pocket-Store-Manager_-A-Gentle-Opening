@@ -744,6 +744,9 @@ export default function App() {
   // 真实截图回传面板状态（工程目录来自 deploy.result，不复制到持久化文档）。
   const [realPreview, setRealPreview] = useState({ screenshots: [], busy: false, error: null });
   const templateReviseBusy = useRef(false);
+  // F2（BUG-1）：默认模板入口的同步守卫与可见错误；与「重新匹配候选」共用同一套候选服务。
+  const templateDefaultBusy = useRef(false);
+  const [templateDefault, setTemplateDefault] = useState({ busy: false, error: null });
   const buildStarted = useRef(false);
   const templateRefineStarted = useRef(false);
   const promptStarted = useRef(false);
@@ -2272,6 +2275,45 @@ export default function App() {
       blockedReason = '还没有选中候选模板：先在下面选一个模板，再回来对话修改。';
     }
     return { templateId, candidate, blockedReason };
+  };
+
+  /**
+   * F2（BUG-1）：页面骨架阶段的「使用默认模板 / 不使用参考图继续」。
+   *
+   * 只做两件事：
+   * 1. 已有候选 → 回到模板库（不改 selectedId、不重跑候选，保存过的选择原样保留）；
+   * 2. 没有候选 → 用**既有注册模板 + 既有候选服务**生成候选，再由用户点「就用这套」采用。
+   *
+   * 明确不做：不伪造模板、不跳过 revision/归属/保存/正式采用/导出门禁，
+   * 也不碰 composition 哈希合同与 DSL 安全规则。
+   */
+  const handleUseDefaultTemplate = async () => {
+    if (templateDefaultBusy.current) return;
+    if (state.build.candidates.length > 0) {
+      dispatch({ type: 'PHASE_GOTO', phase: PHASES.TEMPLATE_PICK });
+      return;
+    }
+    templateDefaultBusy.current = true;
+    setTemplateDefault({ busy: true, error: null });
+    try {
+      const candidates = await buildTemplateCandidates({
+        selectedFeatures: state.features.selected,
+        customPrompt: state.features.custom,
+      });
+      if (!Array.isArray(candidates) || candidates.length === 0) {
+        setTemplateDefault({ busy: false, error: '没有可用的默认模板，请检查仓库模板注册表后重试。' });
+        return;
+      }
+      dispatch({ type: 'BUILD_READY', candidates });
+      setTemplateDefault({ busy: false, error: null });
+    } catch (error) {
+      setTemplateDefault({
+        busy: false,
+        error: error instanceof Error ? error.message : '默认模板准备失败，请重试。',
+      });
+    } finally {
+      templateDefaultBusy.current = false;
+    }
   };
 
   /**
@@ -5298,6 +5340,9 @@ export default function App() {
                 type: 'PHASE_GOTO',
                 phase: PHASES.FRONTEND_RECONSTRUCT,
               })}
+              onUseDefaultTemplate={handleUseDefaultTemplate}
+              useDefaultBusy={templateDefault.busy}
+              useDefaultError={templateDefault.error}
             />
           </>
         );
@@ -5306,6 +5351,8 @@ export default function App() {
           <FrontendReconstructStage
             onBack={() => dispatch({ type: 'PHASE_GOTO', phase: PHASES.TEMPLATE_PICK })}
             backDisabled={state.build.status === 'building'}
+            onUseDefaultTemplate={handleUseDefaultTemplate}
+            defaultDisabled={templateDefault.busy || state.build.status === 'building'}
           >
             {renderReferenceReconstructPanel()}
           </FrontendReconstructStage>

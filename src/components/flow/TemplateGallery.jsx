@@ -44,6 +44,11 @@ export default function TemplateGallery({
   statusById = {},
   statusHint = null,
   onOpenReferenceReconstruct = null,
+  // F2（BUG-1）：候选为空时的「默认模板」入口。
+  // 只派发「用现有注册模板生成候选」，不在这里伪造候选、不跳过采用门禁。
+  onUseDefaultTemplate = null,
+  useDefaultBusy = false,
+  useDefaultError = null,
 }) {
   const list = Array.isArray(candidates) ? candidates : [];
   // B5 规则 3：点卡片只「预览」，只有点「就用这套」才改变当前使用，
@@ -157,6 +162,49 @@ export default function TemplateGallery({
           );
         })}
       </div>
+
+      {/* F2（BUG-1）：没有候选时不再只剩「按参考图重构」一条路。
+          默认模板走既有注册表 + 既有候选服务，生成后仍要点「就用这套」才采用。 */}
+      {list.length === 0 ? (
+        <section
+          className="template-empty"
+          role="region"
+          aria-label="默认模板入口"
+          id="template-empty-state"
+        >
+          <h4>还没有候选页面骨架</h4>
+          <p>
+            不需要上传参考图：可以直接用仓库里已登记的默认模板生成候选，再逐张检查、点「就用这套」采用。
+            想按截图重构布局，也可以继续走参考图入口。
+          </p>
+          <div className="template-empty-actions">
+            {typeof onUseDefaultTemplate === 'function' ? (
+              <button
+                type="button"
+                id="template-use-default"
+                className="primary-button"
+                aria-label="使用默认模板生成候选"
+                disabled={useDefaultBusy}
+                onClick={onUseDefaultTemplate}
+              >
+                {useDefaultBusy ? '正在准备默认模板…' : '使用默认模板'}
+              </button>
+            ) : null}
+            {typeof onOpenReferenceReconstruct === 'function' ? (
+              <button
+                type="button"
+                id="template-empty-reconstruct"
+                className="ghost-button"
+                aria-label="按参考图重构页面骨架"
+                onClick={onOpenReferenceReconstruct}
+              >
+                按参考图重构
+              </button>
+            ) : null}
+          </div>
+          {useDefaultError ? <p className="screen-ref-error" role="alert">{useDefaultError}</p> : null}
+        </section>
+      ) : null}
 
       {selected ? (
         <div className="template-detail">

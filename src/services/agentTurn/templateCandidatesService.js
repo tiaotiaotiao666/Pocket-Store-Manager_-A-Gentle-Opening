@@ -12,10 +12,8 @@
  */
 
 import { templates as catalogTemplates } from '../../domain/catalog.mjs';
-import {
-  buildAgentRequestUrl,
-  getAgentTransportConfig,
-} from './agentServiceConfig.js';
+import { getAgentTransportConfig } from './agentServiceConfig.js';
+import { resolveAgentFetch, resolveAgentRequestUrl } from '../desktopAgentFetch.js';
 import {
   createAgentTurnError,
   normalizeAgentTurnError,
@@ -296,10 +294,8 @@ export function describeTemplateCandidatesError(error, options = {}) {
  *   endpoint?: string, timeoutMs?: number, baseUrl?: string}} options
  */
 function resolveFetchImpl() {
-  if (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function') {
-    return globalThis.fetch.bind(globalThis);
-  }
-  return null;
+  // F2：桌面端统一走主进程 agent:http（凭证不进渲染层，401 自动重领一次）。
+  return resolveAgentFetch();
 }
 
 export function createTemplateCandidatesTransport(options = {}) {
@@ -350,7 +346,7 @@ export function createTemplateCandidatesTransport(options = {}) {
           headers.Authorization = authorization;
         }
 
-        const requestUrl = buildAgentRequestUrl(options.baseUrl ?? config.baseUrl, endpoint);
+        const requestUrl = resolveAgentRequestUrl(options.baseUrl ?? config.baseUrl, endpoint);
         let response;
         try {
           response = await fetchImpl(requestUrl, {

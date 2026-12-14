@@ -17,6 +17,9 @@ const { createDiagnostics } = require('./diagnostics.cjs');
 const { probeDevtools } = require('./devtools-probe.cjs');
 const { registerPreviewIpc } = require('./preview-channel.cjs');
 const { registerFrontendReconstructIpc } = require('./frontend-reconstruct-ipc.cjs');
+// F2：桌面凭证单例（B2 提供者）+ 本地 Agent 请求唯一受控出口。
+const { createDesktopCredentialProvider } = require('./desktop-session.cjs');
+const { createAgentHttpIpc } = require('./agent-http-ipc.cjs');
 const { createModelCredentials } = require('./model-credentials.cjs');
 const { registerModelIpc } = require('./model-ipc.cjs');
 // C5-A2：显式模型传输（local-direct / cloud-proxy）。云代理只替换模型传输，
@@ -231,6 +234,17 @@ const diagnostics = createDiagnostics({
   },
 });
 
+/**
+ * F2：桌面会话凭证单例（token 只在主进程内存里）。
+ *
+ * 共享理由：参考图 code-loop 与渲染层 Agent 请求（agent:http）必须看到同一份
+ * 「已失效/已重领」状态；否则一边 invalidate、另一边还拿旧 token，服务端重启后
+ * 会继续 401。凭证提供者自身不做无限重试，重放次数由调用方各自钉死。
+ */
+const desktopCredentials = createDesktopCredentialProvider({
+  fetchImpl: (...args) => fetch(...args),
+});
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 1480,
@@ -392,6 +406,16 @@ registerPreviewIpc(ipcMain, {
 });
 
 /**
+ * F2：本地 Agent 请求唯一出口（`agent:http`）。
+ *
+ * 渲染层只传「回环 URL + 白名单路径 + JSON 体」；Authorization 一律由主进程
+ * 用同一个桌面凭证据重新领取/附带，token 不经过 IPC 返回体。
+ * 401（AUTH_REQUIRED/AUTH_INVALID/AUTH_SESSION_EXPIRED/AUTH_REMOTE_REQUIRED）
+ * 时 invalidate → 重领 → 最多重放一次；其余失败不重试。
+ */
+createAgentHttpIpc({ credentials: desktopCredentials }).register(ipcMain);
+
+/**
  * P4：候选前端的受信 IPC。
  *
  * 主进程独占文件与命令：渲染进程只能传 runId/attempt/Draft 与截图 base64，
@@ -400,6 +424,8 @@ registerPreviewIpc(ipcMain, {
  */
 registerFrontendReconstructIpc(ipcMain, {
   userDataDir,
+  // F2：与 agent:http 共用同一个桌面凭证单例（同一份缓存/失效状态）。
+  credentials: desktopCredentials,
   // 设置里的 baseUrl / 超时 / 模拟模式由主进程读取；不信任渲染进程。
   loadSettings: () => settingsStore.loadConfig(),
   // T3b：显式开启「AI 直接改代码」的编辑—验证循环通道（frontend:run-code-loop）。

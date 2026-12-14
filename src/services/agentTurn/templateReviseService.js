@@ -11,6 +11,7 @@
 
 import { diffPresentationPatch, validatePresentationPatch } from '../../domain/presentationPatch.mjs';
 import { getTemplateReviseConfig } from './agentServiceConfig.js';
+import { resolveAgentFetch } from '../desktopAgentFetch.js';
 import {
   createAgentTurnError,
   isAgentTurnError,
@@ -105,10 +106,8 @@ export function createReviseRequestId() {
 }
 
 function resolveFetchImpl() {
-  if (typeof globalThis !== 'undefined' && typeof globalThis.fetch === 'function') {
-    return globalThis.fetch.bind(globalThis);
-  }
-  return null;
+  // F2：桌面端统一走主进程 agent:http（凭证不进渲染层，401 自动重领一次）。
+  return resolveAgentFetch();
 }
 
 /**

@@ -11,13 +11,13 @@
 
 import {
   TEMPLATE_REVISE_CONTRACT_VERSION,
-  buildAgentRequestUrl,
   getTemplateReviseConfig,
 } from './agentServiceConfig.js';
 import {
   createAgentTurnError,
   normalizeAgentTurnError,
 } from './agentTurnError.js';
+import { resolveAgentRequestUrl } from '../desktopAgentFetch.js';
 import {
   diffPresentationPatch,
   mergePresentationPatch,
@@ -432,7 +432,7 @@ export function createTemplateReviseHttpTransport(options = {}) {
           headers.Authorization = authorization;
         }
 
-        const requestUrl = buildAgentRequestUrl(options.baseUrl ?? config.baseUrl, endpoint);
+        const requestUrl = resolveAgentRequestUrl(options.baseUrl ?? config.baseUrl, endpoint);
         let response;
         try {
           response = await fetchImpl(requestUrl, {

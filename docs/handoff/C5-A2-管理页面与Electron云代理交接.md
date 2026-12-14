@@ -1,7 +1,7 @@
 # C5-A2 管理页面与 Electron 云代理交接
 
-- 日期：2026-12-13
-- 状态：**C5-A2 已实现并本地提交（未 push）**
+- 日期：2026-12-13（2026-12-14 补本地部署预演与发布证据，见第 12 节）
+- 状态：**C5-A2 已实现并本地提交（未 push）；本地部署预演已闭环（release 资产清单 + 各阶段退出码 + HTTP 证据，见第 12 节）**
 - 适用任务：C5-A2（同源 `/admin` 只读管理页、Electron 显式本机直连/云端代理传输、云代理失败无静默回退）
 - 上游契约：`docs/handoff/C5-A1-统一模型出口与管理API交接.md`（`model-proxy.v1`、七个只读管理 API、`PlatformAdminGuard`）
 - 起始基线：`97c223f76700ac57076a8c59ad6804d32f15e031`（分支 `main`）
@@ -174,3 +174,105 @@ messages / tools / tool_choice / response_format / max_tokens / temperature
 - 云端海报（OBS/S3/OSS、ZIP 打包、`posterAssetId` 真实化）与最终联合验收不在本阶段。
 - 本阶段只保证：管理页只读、云代理只替换模型传输、本地工具与候选验证留在桌面端、云代理失败不静默回退。
 - 后续 CodeArts 只部署时，管理员授权必须用第 2 节的离线脚本完成；不要在部署包里加任何公开提权通道。
+
+## 12. 本地部署预演与发布证据（2026-12-14）
+
+本节补齐上一轮中断的两项：**release 包中 `cloud-admin` 静态资产的真实文件清单**、**本地部署预演全流程退出码**。补充第 9 节，不改动任何实现代码。
+
+### 12.1 中断现场核实（只读，未做任何写操作前完成）
+
+| 检查项 | 实际状态 |
+| --- | --- |
+| 主仓库 HEAD | `65b1a51006cb4183a337bd9ec7c967867735f2db`（`main`，与基线一致） |
+| 主仓库工作区 | 只有 `scripts/dev-desktop.cjs`、`scripts/huawei-probe.py` 两个未跟踪用户脚本，未读取/修改/提交 |
+| WSL `~/c5a2/repo` HEAD | `65b1a51006cb4183a337bd9ec7c967867735f2db`，工作区干净 |
+| 上一轮 release worktree | 已创建，HEAD 同为基线、工作区干净，但 **`server/node_modules`/`server/dist`/`server/public` 全部不存在** |
+| `current` 符号链接 | 不存在 |
+| `.deploy-state/run`、`logs` | 均为空 → 上一轮没有启动过 API/Worker |
+| 3210 端口 | 无监听，无遗留 API/Worker 进程 |
+| 目标库 `smart_store_cloud` | 存在但无表、无 `_prisma_migrations` → migrate 未执行过 |
+| `deploy/.env` | 存在，权限 `600`，只确认存在性与权限，未读取/输出任何访问码、密码、Key、Token |
+
+结论：上一轮只完成了 `git worktree add`（release 目录 2026-12-14 00:19 生成），install/build/migrate/start 均未跑。因此**没有"重放已有结果"的风险**，也无需 `rm` 清库或强制重置。
+
+### 12.2 恢复方式（续跑，不是重放）
+
+1. 删除该**不完整**的 release worktree（已核实：HEAD 等于基线、工作区干净、无任何构建产物、无 `current` 链接）——`git worktree remove --force` 退出码 0。
+2. 从 `preflight.sh` 开始重跑，`release.sh` 首次在 `nest build` 阶段遇到 **Node 22.22.1 的 V8 崩溃**（`Fatal error: unreachable code`，退出码 133，非项目代码问题）；原地重试 `npm run build` 退出码 0。
+3. release 目录已存在时不再重跑 `release.sh`（该脚本对已存在 release 会 `RELEASE_EXISTS` 拒绝），改为**续跑其剩余两步**：`install.sh` 已在前次 run 完成（`npm ci` + `prisma generate`）；`build.sh` 退出码 0；`switch_current` 用 `lib.sh` 相同原子写法（`ln -sfn` + `mv -Tf`）切换，退出码 0。
+4. 之后 `migrate → start → healthcheck → verify-artifacts → HTTP 验证 → stop` 全部由本轮实际执行。
+
+> V8 崩溃属本机 Node 运行时偶发问题（同一命令 3 次重试中仅首次崩溃），不修改任何构建脚本或 `node_modules` 规避；若 CodeArts 侧出现同样现象，重跑构建即可。
+
+### 12.3 release 中 cloud-admin 三个文件的真实清单
+
+release SHA：`65b1a51006cb4183a337bd9ec7c967867735f2db`
+release 目录：`.deploy-state/releases/65b1a51006cb4183a337bd9ec7c967867735f2db/server/public/cloud-admin/`
+
+| 文件 | 字节数 | sha256 | 与仓库源 `cloud-admin/` 一致 |
+| --- | --- | --- | --- |
+| `index.html` | 3076 | `fc12f53cdb75152c15f735f905847cc9ea0df94751adc325a0dd632119b11db4` | 是 |
+| `app.js` | 29382 | `f694d39046cb8b5e218d5ba1a40a015f2182ea464f88dddc9c7733d54ab49a96` | 是 |
+| `styles.css` | 4025 | `c867140fee1289b22f64b771f510bddc8b9024bc273b6fdf23780e127e63a6c8` | 是 |
+
+- 依据是 `ls`/`stat`/`sha256sum` 对 release 目录的实际读取，不是 `build.sh` 的代码推断。
+- 同一 release 内另有 `server/public/cloud-demo/{index.html,app.js,styles.css}`，`server/public` 共 6 个文件。
+- `server/build-info.json`：`{"commitSha":"65b1a51006cb4183a337bd9ec7c967867735f2db","builtAt":"2026-12-14T02:07:01.638Z"}`。
+- 构建产物：`server/dist/main.js`（14613 字节）、`server/dist/worker/main.js`（5252 字节）。
+
+### 12.4 各阶段退出码
+
+环境：WSL Ubuntu（Node 22.22.1 / npm 10.9.4）、一次性容器 `c5a2-mysql`（MySQL 8.0.46，127.0.0.1:3307，库 `smart_store_cloud`）、MySQL 客户端用官方 minimal tarball + 本地 ncurses5 库。
+
+| 阶段 | 命令 | 退出码 | 结果 |
+| --- | --- | --- | --- |
+| preflight | `deploy/scripts/preflight.sh` | 0 | 环境变量检查通过；告警 `CLOUD_DEMO_DIST_DIR`/`CLOUD_ADMIN_DIST_DIR` 未显式设置（`start.sh` 走默认 `<app>/server/public/...`） |
+| release（首次） | `deploy/scripts/release.sh 65b1a51…` | **133** | `npm ci` + `prisma generate` 完成；`nest build` 时 Node V8 fatal（运行时偶发），非代码缺陷 |
+| release（续跑 install） | `install.sh` 效果 | 0 | 首次 run 内已 `npm ci` + `prisma generate` 成功（既有状态核实） |
+| release（续跑 build） | `build.sh` | 0 | 迁移清单检查通过、`cloud-export.v1` 合同自洽检查通过、admin/demo 静态复制完成、`build identity: 65b1a51…` |
+| release（续跑切换） | `switch_current`（与 `lib.sh` 同款原子写法） | 0 | `current → .deploy-state/releases/65b1a51…` |
+| migrate | `deploy/scripts/migrate.sh` | 0 | 本次执行 6 条，**6/6 applied**；`{"status":"ok","expectedCount":6,"appliedCount":6,"pending":[],"checksumMismatch":[],"unknownApplied":[]}`；库内 25 张表 |
+| start | `deploy/scripts/start.sh` | 0 | api/worker 启动，内置就绪等待通过（`ok:true`，`buildSha` 一致） |
+| healthcheck | `deploy/scripts/healthcheck.sh` | 0 | liveness 200 / readiness 200，`database/migrations/worker/artifactStorage` 全 `ok` |
+| verify-artifacts | `verify-artifacts.cjs --json`（release 内副本） | 0 | 见 12.6：`ok:true`、`checked:1`、`problems:[]` |
+| stop | `deploy/scripts/stop.sh` | 0 | SIGTERM 优雅停止，pid 文件清空，3210 无监听 |
+
+### 12.5 运行中服务的真实 HTTP 验证
+
+全部经由本机回环 `http://127.0.0.1:3210`，不经过公网/隧道。
+
+| 请求 | 结果 |
+| --- | --- |
+| `GET /api/v1/health` | 200，`status=ok`、`profile=cloud`、`buildSha=65b1a51006cb4183a337bd9ec7c967867735f2db` |
+| `GET /api/v1/readyz` | 200，`buildSha` 与 release SHA 一致；`process/config/database/migrations/artifactStorage/worker` 全 `ok` |
+| `GET /admin` | 200，`Cache-Control: no-store`、`Content-Security-Policy: default-src 'self'; script-src 'self'; …; frame-ancestors 'none'`、`Referrer-Policy: no-referrer`、`X-Content-Type-Options: nosniff`；标题「口袋店长 · 只读管理台」 |
+| `GET /admin/app.js` | 200，`text/javascript`，29382 字节 |
+| `GET /admin/styles.css` | 200，`text/css`，4025 字节 |
+| `GET /admin/nope` | 404 `{"code":"ADMIN_ASSET_NOT_FOUND","message":"管理页资源不存在。"}`（不回落成 HTML） |
+| `GET /api/v1/admin/overview`（无鉴权） | 401 `AUTH_REQUIRED` |
+| 演示登录完成后（普通用户） | 403 `PLATFORM_ADMIN_REQUIRED` |
+| 离线脚本 `--grant --confirm` 后 | 200；`model-calls`/`providers`/`quotas`/`audit-logs`/`jobs`/`artifacts` 六个只读接口全部 200 |
+
+- 管理员身份来自数据库 `users.is_platform_admin`，授权只用第 2 节离线脚本（输出 `PLATFORM_ADMIN_GRANTED userId=usr_… isPlatformAdmin=1`），演示账号即 `cloud-demo-account`。
+- `overview` 响应体只有计数（`users/cloudProjects/jobs/artifacts/stores/products/modelCalls`），不含 `apiKey`/`password`/`accessCode`/`token` 字段（已按此规则逐项核对；命中的 `promptTokens` 只是计数字段名）。
+- 全过程未输出演示访问码、Session/Token 值、数据库密码或连接串。
+
+### 12.6 产物链路复验（本地回环真实执行）
+
+- 经演示登录 → `POST /cloud-export/projects` → `POST /cloud-export/jobs`（`specDigest` 用 `sha256:canonicalJson(specSubset)`）→ worker 生成 ZIP。
+- 任务 `job_jxlzukvdqlz8jra97wpm`：`queued → succeeded`，耗时 2.0s；ZIP 142441 字节、142 个 ZIP 条目，`zipSha256=55f15acb29edfa28194f18634c3e6abbd6c64715bf6dbc2ab52e9136892f6e46` 与任务记录一致，字节数一致。
+- `GET /cloud-export/jobs/:id/verify` → `ok:true`，`zipSha256`、`treeSha256` 均与期望值一致（"独立复验通过：ZIP/文件树摘要与产物记录一致"）。
+- `verify-artifacts.cjs`（数据库 vs 磁盘）→ 退出码 0，`checked:1`、`problems:[]`；记录 `fileCount=141` 与 ZIP 实际 142 条目属于脚本允许的"额外含绑定清单"情形。
+
+### 12.7 收尾状态
+
+- `stop.sh` 已停止本轮自己的 api/worker（SIGTERM 优雅退出），`.deploy-state/run` 的 pid 文件已清空，3210 无监听。
+- 未停止、未删除用户其他服务：`artex-postgres`、`c5a2-mysql` 容器及其 `smart_store`/`smart_store_test` 库均保持原样；未修改任何 Windows 侧设置。
+- `deploy/.env` 仍在（权限 `600`），未输出其中任何秘密值。本轮产生的临时资源只有 release 目录、迁移后的 `smart_store_cloud` 库、`.deploy-state/logs` 与 `~/c5a2/work` 下的证据日志/产物 ZIP。
+
+### 12.8 仍为 NOT_RUN / BLOCKED（不变）
+
+- `REAL_MODEL_NOT_RUN`：未配置真实服务端模型凭据，本阶段**没有**任何真实模型调用（第 9 节的伪上游结论不变）。
+- 公网部署、隧道、OBS/S3/OSS 云端海报、`posterAssetId` 真实化、微信 C4 运行时验收、历史 miniprogram 镜像修复：均未做。
+- 真实 Electron GUI 人工点击验收：仍为自动化 + 真实服务证据，未做人工 GUI 验收。
+- 本次通过的是**本机回环预演**，不等于公网部署通过；release 里存在静态源码也不等于已部署。

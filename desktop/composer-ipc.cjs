@@ -15,11 +15,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const { applyAppid } = require('./appid-postprocess.cjs');
+const { applyAppid, applyAppidToDirectProduct } = require('./appid-postprocess.cjs');
 const { sanitizeProjectName, suggestName } = require('../scripts/composer/atomic.cjs');
 const adoption = require('./frontend-reconstruct/adoption.cjs');
 const versionsMod = require('./agent-workspace/versions.cjs');
 const { inspectOutput } = require('./output-consistency.cjs');
+const digest = require('../scripts/composer/digest.cjs');
 
 const APP_ROOT = path.join(__dirname, '..');
 const COMPOSER_CLI = path.join(APP_ROOT, 'scripts', 'composer', 'cli.cjs');
@@ -188,6 +189,49 @@ function payloadSize(payload) {
   }
 }
 
+/** 直接代码候选不再经旧 DSL Composer；完整复制候选工程，保留模型写入的唯一一套实现。 */
+function copyDirectCandidate(sourceDir, parentDir, projectName, expectedIntegrity) {
+  const name = sanitizeProjectName(projectName || 'frontend-candidate');
+  const outputPath = path.join(parentDir, name);
+  const staging = path.join(parentDir, '.' + name + '.candidate-staging');
+  if (fs.existsSync(outputPath) || fs.existsSync(staging)) {
+    return { ok: false, code: 'OUTPUT_EXISTS', message: '导出目录已存在，请换一个项目名' };
+  }
+  try {
+    fs.cpSync(sourceDir, staging, { recursive: true, dereference: false });
+    // 交付物必须就是用户采用的那份：复制后再算一次树摘要，不一致就不许交付
+    // （生成报告要写进产物，所以摘要先在报告落盘之前算）。
+    const copiedIntegrity = digest.treeSha256(staging);
+    if (typeof expectedIntegrity === 'string' && expectedIntegrity
+      && copiedIntegrity !== expectedIntegrity) {
+      fs.rmSync(staging, { recursive: true, force: true });
+      return { ok: false, code: 'CANDIDATE_EXPORT_FAILED', message: '复制出的工程与采用的候选不一致，已阻止交付' };
+    }
+    fs.writeFileSync(path.join(staging, 'generation-report.json'), JSON.stringify({
+      schemaVersion: 'generation-report.v1',
+      source: 'frontend-code-candidate',
+      acceptance: 'user',
+      runtime: 'NOT_RUN',
+      integrity: copiedIntegrity,
+      note: '候选由用户验收；未运行微信实时验收',
+    }, null, 2) + '\n', 'utf8');
+    fs.renameSync(staging, outputPath);
+    return {
+      ok: true,
+      outputPath,
+      outputRelativePath: name,
+      files: [],
+      integrity: copiedIntegrity,
+      candidate: { direct: true, integrity: copiedIntegrity, userAccepted: true, runtimeStatus: 'NOT_RUN' },
+    };
+  } catch (error) {
+    try {
+      if (fs.existsSync(staging)) fs.rmSync(staging, { recursive: true, force: true });
+    } catch { /* 保留结构化失败，不抛出原始路径 */ }
+    return { ok: false, code: 'CANDIDATE_EXPORT_FAILED', message: '候选工程导出失败' };
+  }
+}
+
 function createComposerIpc(options) {
   const opts = options || {};
   const dialog = opts.dialog;
@@ -198,6 +242,9 @@ function createComposerIpc(options) {
   const resolveMedia = typeof opts.resolveMedia === 'function' ? opts.resolveMedia : null;
   const approvedParents = new Set();
   const exportedOutputs = new Set();
+  // 直接代码候选导出产物（整棵复制的候选工程）：没有 composition.lock.json，
+  // AppID 写入时不能套用 Composer 的「摘要回填」口径。
+  const directOutputs = new Set();
   let active = null;
 
   // 应用内「预览新模块」专用目录：不需要每次弹系统对话框选位置。
@@ -306,7 +353,7 @@ function createComposerIpc(options) {
     // B1：非 PASS 的采用必须显式标注为 partial，不能读成「验收通过」。
     const partial = candidate.partialConfirmed === true && runtime !== 'PASS' ? ' partial=confirmed' : '';
     return 'candidate: ' + candidate.candidateId + '@' + candidate.candidateVersion
-      + ' static=pass runtime=' + runtime + partial + ' repairs=' + repairs + ' integrity=' + shortDigest;
+      + ' static=pass acceptance=user runtime=' + runtime + partial + ' repairs=' + repairs + ' integrity=' + shortDigest;
   }
 
   function resolveParentToken(value) {    if (value === PREVIEW_PARENT_TOKEN) return previewParentDir;
@@ -345,6 +392,9 @@ function createComposerIpc(options) {
     const result = role === undefined
       ? validateComposition(payload && payload.plan, Object.keys(options).length ? options : undefined)
       : validateComposition(payload && payload.plan, options);
+    if (overlayState.resolved && overlayState.resolved.directProjectRoot) {
+      return { ok: true, candidate: { ...overlayState.resolved.candidate } };
+    }
     if (result && result.ok === true && overlayState.resolved) {
       return { ...result, candidate: { ...overlayState.resolved.candidate } };
     }
@@ -431,7 +481,15 @@ function createComposerIpc(options) {
       const media = resolvedMedia && resolvedMedia.media ? resolvedMedia.media : undefined;
       const poster = resolvedMedia ? (resolvedMedia.poster || { included: Boolean(media) }) : null;
 
-      const composeOnce = () => compose({
+      const directCandidateExport = Boolean(resolvedCandidate && resolvedCandidate.directProjectRoot);
+      const composeOnce = () => directCandidateExport
+        ? copyDirectCandidate(
+          resolvedCandidate.directProjectRoot,
+          parentDir,
+          payload.projectName,
+          resolvedCandidate.candidate.integrity,
+        )
+        : compose({
         plan: payload.plan,
         parentDir,
         projectName: payload.projectName,
@@ -505,7 +563,9 @@ function createComposerIpc(options) {
       if (result && result.ok) {
         // 候选导出：产物必须真的带上同一个 FrontendPack（config/wxss/report 三处同源），
         // 否则宁可如实失败，也不把 Base 页面当成候选交付。
-        if (resolvedCandidate) {
+        // 直接代码候选没有 FrontendPack 标记（那套是 DSL 时代的产物）：它的同源校验
+        // 由 copyDirectCandidate 用「树摘要必须与采用时一致」完成，这里不再按旧标记检查。
+        if (resolvedCandidate && !directCandidateExport) {
           const consistency = inspectOutput(result.outputPath, {
             candidate: {
               candidateId: resolvedCandidate.candidate.candidateId,
@@ -522,6 +582,7 @@ function createComposerIpc(options) {
           }
         }
         exportedOutputs.add(result.outputPath);
+        if (directCandidateExport) directOutputs.add(result.outputPath);
         // 海报结论来自主进程实际解析结果，不由渲染进程声称。
         const withPoster = poster === null ? result : { ...result, poster };
         return resolvedCandidate
@@ -619,6 +680,10 @@ function createComposerIpc(options) {
   /**
    * AppID 后置写入：只允许本次会话导出的工程，改写后按清单口径回填 lock/report。
    * 真正的回滚与 A1–A8 自检在 appid-postprocess.cjs 内完成。
+   *
+   * 直接代码候选产物例外：它没有 lock/生成报告，**没有摘要可回填**，走
+   * `applyAppidToDirectProduct`（只改 project.config.json + 重算候选树摘要 + 落侧车），
+   * 不再按 Composer 清单口径硬套。两条口径的分叉只在这里发生。
    */
   async function applyAppidHandler(event, payload) {
     const outputPath = payload && payload.outputPath ? path.resolve(payload.outputPath) : '';
@@ -630,7 +695,9 @@ function createComposerIpc(options) {
       return resultError('APPID_INVALID', 'AppID 格式不正确（wx + 16 位十六进制）');
     }
     try {
-      const result = applyAppid({ outputPath, appid });
+      const result = directOutputs.has(outputPath)
+        ? applyAppidToDirectProduct({ outputPath, appid })
+        : applyAppid({ outputPath, appid });
       return { ok: true, ...result };
     } catch (error) {
       return resultError(error.code || 'APPID_WRITE_FAILED', error.message || 'AppID 写入失败', error.details);

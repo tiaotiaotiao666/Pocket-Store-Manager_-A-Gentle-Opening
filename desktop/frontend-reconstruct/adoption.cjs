@@ -20,6 +20,7 @@ const path = require('node:path');
 
 const workspace = require('./workspace.cjs');
 const { verifyOverlay, overlayAssetRoots } = require('./registry-overlay.cjs');
+const digest = require('../../scripts/composer/digest.cjs');
 
 const SCHEMA_VERSION = 'frontend-candidate-adoption.v1';
 const STATUSES = Object.freeze(['none', 'adopted', 'unavailable']);
@@ -166,6 +167,7 @@ function emptyAdoption() {
     verification: pickVerification(null),
     evidence: pickEvidence(null),
     adoptedAt: null,
+    userAccepted: false,
     previous: null,
     issue: null,
     verified: false,
@@ -200,11 +202,13 @@ function pickAdoption(raw, options = {}) {
     verification,
     evidence,
     adoptedAt: candidateText(raw.adoptedAt, 40) || null,
+    userAccepted: raw.userAccepted === true,
   };
   if (!candidateId || !candidateVersion) {
     return { ...empty, ...identity, status: 'unavailable', issue: { code: CODES.INVALID, message: '候选记录缺少 id/version，已回退到 Base 页面。' } };
   }
-  if (declared === 'adopted' && !overlayRelative) {
+  // 用户验收的直接代码候选没有 DSL overlay，只有候选工程目录；它的身份靠 integrity 复核。
+  if (declared === 'adopted' && !overlayRelative && !identity.userAccepted) {
     return { ...empty, ...identity, status: 'unavailable', issue: { code: CODES.OVERLAY_MISSING, message: '候选 overlay 引用缺失，已回退到 Base 页面。' } };
   }
   if (declared === 'adopted' && !integrity) {
@@ -320,6 +324,20 @@ function resolveAttempt(userDataDir, projectId, runId, attempt) {
   };
 }
 
+/**
+ * 直接代码候选：只认本次 attempt 的 candidate/，不混入旧 DSL Registry。
+ * 摘要口径必须与物化侧（base-candidate）和导出侧（export-adopted）同一个 `treeSha256`，
+ * 否则「采用时记的摘要」与「重开/导出时算的摘要」会永远对不上。
+ */
+function verifyDirectCandidate(attemptInfo) {
+  const root = path.join(attemptInfo.attemptDir, 'candidate');
+  if (!fs.existsSync(path.join(root, 'app.json'))) {
+    return fail(CODES.MISSING, '候选工程目录或 app.json 不存在');
+  }
+  const integrity = digest.treeSha256(root);
+  return { ok: true, directProjectRoot: root, integrity, registryDigest: null, assetRoots: [] };
+}
+
 function verifyOverlayForCandidate(attemptInfo, candidateId, candidateVersion, integrity) {
   if (!fs.existsSync(attemptInfo.overlayDir)) {
     return fail(CODES.MISSING, '候选 overlay 目录已不存在');
@@ -366,21 +384,30 @@ function inspectAdoption(options = {}) {
   if (meta.candidate.id !== adoption.candidateId || meta.candidate.version !== adoption.candidateVersion) {
     return fail(CODES.OVERLAY_MISMATCH, '快照候选与 attempt.json 不是同一个候选');
   }
-  if (adoption.integrity && meta.candidate.integrity !== adoption.integrity) {
+  const direct = fs.existsSync(path.join(resolved.attemptDir, 'candidate', 'app.json'));
+  // 直接代码候选（用户验收）改过 candidate/ 源码，attempt.json 的 integrity 是物化时的旧值，
+  // 真实身份以候选树摘要为准，因此这里不能拿旧摘要判漂移。
+  if (!adoption.userAccepted && adoption.integrity && meta.candidate.integrity !== adoption.integrity) {
     return fail(CODES.DIGEST_MISMATCH, '快照候选摘要与 attempt.json 不一致');
   }
   if (adoption.overlayRelative && adoption.overlayRelative !== resolved.overlayRelative) {
     return fail(CODES.OVERLAY_MISMATCH, '快照 overlay 引用与当前工作区不一致');
   }
-  const verified = verifyOverlayForCandidate(resolved, adoption.candidateId, adoption.candidateVersion, adoption.integrity);
+  const verified = direct
+    ? verifyDirectCandidate(resolved)
+    : verifyOverlayForCandidate(resolved, adoption.candidateId, adoption.candidateVersion, adoption.integrity);
   if (!verified.ok) return verified;
-  if (adoption.registryDigest && verified.registryDigest && adoption.registryDigest !== verified.registryDigest) {
+  if (adoption.integrity && adoption.integrity !== verified.integrity) {
+    return fail(CODES.DIGEST_MISMATCH, '候选工程在采用后发生了变化，请重新验收');
+  }
+  if (!direct && adoption.registryDigest && verified.registryDigest && adoption.registryDigest !== verified.registryDigest) {
     return fail(CODES.DIGEST_MISMATCH, '候选 overlay 注册表摘要与快照不一致');
   }
   return {
     ok: true,
     adoption: { ...adoption, verified: true },
-    overlayRoot: verified.overlayRoot,
+    overlayRoot: verified.overlayRoot || verified.directProjectRoot,
+    directProjectRoot: verified.directProjectRoot || null,
     assetRoots: verified.assetRoots,
     candidate: {
       candidateId: adoption.candidateId,
@@ -475,10 +502,21 @@ function adoptionGate(options = {}) {
   if (record.candidateVersion !== expectedVersion) {
     return fail(CODES.ADOPTION_MISMATCH, '采用记录里的候选版本与当前 attempt 不一致，已阻断');
   }
-  if (record.integrity !== expectedIntegrity) {
+  if (!record.userAccepted && record.integrity !== expectedIntegrity) {
     return fail(CODES.ADOPTION_MISMATCH, '采用记录里的候选摘要与当前 attempt 不一致，已阻断');
   }
 
+  // 新参考图候选由用户明确验收，导出不再读取或要求任何微信运行时证据。
+  if (record.userAccepted === true) {
+    return {
+      ok: true,
+      runtimeStatus: 'NOT_RUN',
+      partialConfirmed: false,
+      evidenceDirName: null,
+      evidenceGeneratedAt: null,
+      adoptedAt: candidateText(record.adoptedAt, 40) || null,
+    };
+  }
   const runtime = readLatestRuntimeEvidence(attemptDir);
   if (!runtime.ok) return runtime;
   const evidence = runtime.evidence;
@@ -542,21 +580,30 @@ function resolveExportOverlay(options = {}) {
   if (candidateVersion && meta.candidate.version !== candidateVersion) {
     return fail(CODES.OVERLAY_MISMATCH, '候选版本与 attempt.json 不一致');
   }
-  if (integrity && meta.candidate.integrity !== integrity) {
+  // 直接代码候选（用户验收）改过 candidate/ 源码，attempt.json 里的 integrity 是物化时的旧值：
+  // 它的真实身份以候选树摘要为准，所以这里不能用旧摘要判漂移。
+  const direct = fs.existsSync(path.join(resolved.attemptDir, 'candidate', 'app.json'));
+  if (integrity && !direct && meta.candidate.integrity !== integrity) {
     return fail(CODES.DIGEST_MISMATCH, '候选摘要与 attempt.json 不一致');
   }
   const frontendPack = options.frontendPack && typeof options.frontendPack === 'object' ? options.frontendPack : null;
   if (frontendPack && (frontendPack.id !== candidateId || (frontendPack.version && frontendPack.version !== version))) {
     return fail(CODES.OVERLAY_MISMATCH, 'Plan 的 frontendPack 与候选 overlay 不一致');
   }
-  const verified = verifyOverlayForCandidate(resolved, candidateId, version, integrity || meta.candidate.integrity);
+  const verified = direct
+    ? verifyDirectCandidate(resolved)
+    : verifyOverlayForCandidate(resolved, candidateId, version, integrity || meta.candidate.integrity);
   if (!verified.ok) return verified;
-  // B1：只信任磁盘上的 adopted.json 与 attempt 目录里的最新真实证据。
+  if (direct && integrity && integrity !== verified.integrity) {
+    return fail(CODES.DIGEST_MISMATCH, '候选工程在采用后发生了变化，请重新验收');
+  }
+  // B1：只信任磁盘上的 adopted.json；用户验收候选不读微信证据。
   const gate = adoptionGate({ attemptDir: resolved.attemptDir, meta });
   if (!gate.ok) return gate;
   return {
     ok: true,
-    overlayRoot: verified.overlayRoot,
+    overlayRoot: verified.overlayRoot || verified.directProjectRoot,
+    directProjectRoot: verified.directProjectRoot || null,
     assetRoots: verified.assetRoots,
     candidate: {
       candidateId,
@@ -570,6 +617,8 @@ function resolveExportOverlay(options = {}) {
       adoptedAt: gate.adoptedAt,
       repairs: Number.isInteger(overlay.repairs) && overlay.repairs >= 0 && overlay.repairs <= 2 ? overlay.repairs : 0,
       usedOverlay: true,
+      // 直接代码候选：产物就是候选工程本体（没有 DSL overlay），导出侧据此走整棵复制。
+      direct: Boolean(verified.directProjectRoot),
     },
     attemptRelative: resolved.attemptRelative,
     overlayRelative: resolved.overlayRelative,

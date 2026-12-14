@@ -1087,8 +1087,11 @@ test('P5 接线 App：project:load 传 candidateCheck，自动保存带候选，
   assert.match(source, /type: 'FRONTEND_HYDRATE'/);
   assert.match(source, /frontendScope\.current = restoredFrontend\.runId/);
   // 重开：只读复核未采用候选；已采用记录仍是唯一事实源；图片元数据可再次按资产回读。
+  // 「哪些记录该复核」这个判断已收进 domain 的 candidateRestoreTarget（含「已 adopted 不再复核」），
+  // 这里只锁接线：App 不许自己再写一套 if，必须把 domain 的结论原样传给主进程。
   assert.match(source, /frontendService\.restoreCandidate\(\{/);
-  assert.match(source, /savedReconstruct\.status !== 'adopted'/);
+  assert.match(source, /const restoreTarget = candidateRestoreTarget\(savedReconstruct\)/);
+  assert.match(source, /restoreCandidate\(\{ projectId, \.\.\.restoreTarget \}\)/);
   assert.match(source, /request\?\.savedImage/);
   assert.match(source, /候选已采用，但项目保存失败/);
   // 采用：buildAdoptionRecord + previous 一层；写盘失败保留 UI（只 setNotice，不 dispatch 回滚）。

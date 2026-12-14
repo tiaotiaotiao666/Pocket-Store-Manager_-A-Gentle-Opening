@@ -241,7 +241,7 @@ const REQUEST_KEYS = [
   'instructions',
 ] as const;
 const IMAGE_KEYS = ['kind', 'mediaType', 'dataBase64'] as const;
-const CANDIDATE_FILE_KEYS = ['path', 'bytes', 'digest', 'summary', 'excerpt'] as const;
+const CANDIDATE_FILE_KEYS = ['path', 'bytes', 'digest', 'summary', 'excerpt', 'content'] as const;
 const ISSUE_KEYS = ['code', 'path', 'message'] as const;
 
 /**
@@ -323,6 +323,14 @@ export interface CodeTurnCandidateFile {
   digest: string | null;
   summary: string | null;
   excerpt: string | null;
+  /**
+   * 目标页文件的当前正文（可选，2026-12-14 起）。
+   *
+   * 之前这里刻意不接收整份源码，结果是模型只能盲写：它看不到自己要改的页面，
+   * 于是只敢追加 CSS。现在只对**目标页文件**下发正文，让「按参考图重做页面」
+   * 变成基于原文的真实修改；长度仍受契约 `requestLimits.maxFileContentChars` 约束。
+   */
+  content: string | null;
 }
 
 export interface CodeTurnIssue {
@@ -447,10 +455,12 @@ function parseCandidateFiles(raw: unknown): CodeTurnCandidateFile[] {
     rejectRequest('requestInvalid', '$.candidateFiles');
   }
   const files: CodeTurnCandidateFile[] = [];
+  let totalContentChars = 0;
   for (let index = 0; index < raw.length; index += 1) {
     const itemPath = `$.candidateFiles[${index}]`;
     const item = assertObject(raw[index], itemPath);
-    // 未知键一律拒收：`content` / `data` / `text` 这类「整段源码」根本进不来。
+    // 未知键一律拒收：只有契约声明的这 6 个键进得来，`data` / `text` / `source` 这类
+    // 「换名字再送一遍源码」的写法仍然会被挡在门外。
     assertExactKeys(item, CANDIDATE_FILE_KEYS, itemPath);
     if (typeof item.path !== 'string') rejectRequest('requestInvalid', `${itemPath}.path`);
     const path = item.path as string;
@@ -483,9 +493,34 @@ function parseCandidateFiles(raw: unknown): CodeTurnCandidateFile[] {
 
     const summary = optionalText(item.summary, `${itemPath}.summary`, CODE_TURN_REQUEST_LIMITS.maxFileSummaryChars);
     const excerpt = optionalText(item.excerpt, `${itemPath}.excerpt`, CODE_TURN_REQUEST_LIMITS.maxExcerptChars);
-    files.push({ path, bytes, digest, summary, excerpt });
+    const content = parseFileContent(item.content, `${itemPath}.content`);
+    if (content !== null) {
+      totalContentChars += charLength(content);
+      // 总量上限按「整轮」算：宁可让宿主少送几个文件，也不让提示词无限膨胀。
+      if (totalContentChars > CODE_TURN_REQUEST_LIMITS.maxTotalFileContentChars) {
+        rejectRequest('requestInvalid', `${itemPath}.content`);
+      }
+    }
+    files.push({ path, bytes, digest, summary, excerpt, content });
   }
   return files;
+}
+
+/**
+ * 目标页正文（可选）：保留原始换行与缩进（不做 trim —— 模型要照着原文改），
+ * 只拒绝 NUL 之类的控制字符；长度上限来自契约 `requestLimits.maxFileContentChars`。
+ */
+function parseFileContent(value: unknown, path: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string') rejectRequest('requestInvalid', path);
+  const text = value as string;
+  if (text.length === 0) rejectRequest('requestInvalid', path);
+  if (charLength(text) > CODE_TURN_REQUEST_LIMITS.maxFileContentChars) {
+    rejectRequest('requestInvalid', path);
+  }
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) rejectRequest('requestInvalid', path);
+  return text;
 }
 
 function optionalText(value: unknown, path: string, maxChars: number): string | null {

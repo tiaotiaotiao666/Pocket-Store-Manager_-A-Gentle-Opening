@@ -134,21 +134,24 @@ export function resolveCodeEditBridge(override) {
  *   返回体里的 runId/attempt 只照抄，不从目录名或前缀正则里抠。
  * - 进度只认既有 `frontend:progress`，且只收自己这次 runId 的事件（Base 起跑时 runId
  *   由主进程分配，所以第一次收到事件时把它记下来当过滤锚点）。
- * - 结束后一律以主进程返回的 status/code 为准，界面不自己推断 PASS。
+ * - 结束后只认主进程返回的候选生成结果，不把任何脚本结果写成用户已验收。
  */
 export function useCodeEditExperiment(options = {}) {
   const {
     enabled = false,
     projectId = null,
+    revision = 0,
+    restored = null,
+    busy = false,
     runId = null,
     attempt = null,
     targetPages = [],
     instructions = '',
     image = null,
     maxRounds = null,
-    previewOnly = false,
     api = null,
     onSummary,
+    onComplete,
   } = options;
   const bridge = useMemo(() => resolveCodeEditBridge(api), [api]);
   // 起点模式由 attempt 决定：有号就沿用候选，没号就从 Base 起跑（号由主进程分配）。
@@ -177,7 +180,7 @@ export function useCodeEditExperiment(options = {}) {
       }
       if (runIdRef.current && typeof payload.runId === 'string' && payload.runId !== runIdRef.current) return;
       const stage = typeof payload.stage === 'string' ? payload.stage : '';
-      if (!CODE_EDIT_PROGRESS_STAGES.has(stage)) return;
+      if (!CODE_EDIT_PROGRESS_STAGES.has(stage) || stage === 'done') return;
       // 主进程把「第几轮」放在 attempt 字段（code-loop 的 round 一并透传）。
       const round = Number.isInteger(payload.attempt) && payload.attempt > 0 ? payload.attempt : null;
       setProgress({ stage, round });
@@ -200,6 +203,7 @@ export function useCodeEditExperiment(options = {}) {
     const startRunId = hostAttempt !== null ? runId : rerunRunId;
     const built = normalizeCodeEditStartPayload({
       projectId,
+      revision,
       runId: startRunId,
       attempt: startAttempt,
       mode: startAttempt !== null
@@ -209,7 +213,6 @@ export function useCodeEditExperiment(options = {}) {
       instructions,
       image,
       maxRounds,
-      previewOnly,
     });
     if (!built.ok) {
       setPhase('idle');
@@ -227,7 +230,7 @@ export function useCodeEditExperiment(options = {}) {
       return { ok: false, code: 'CHANNEL_UNAVAILABLE' };
     }
     runningRef.current = true;
-    runIdRef.current = built.payload.runId;
+    runIdRef.current = built.payload.runId ?? null;
     setSteps([]);
     setProgress(null);
     setResult(null);
@@ -246,22 +249,27 @@ export function useCodeEditExperiment(options = {}) {
     setTiming((previous) => ({ startedAt: previous.startedAt, endedAt: Date.now() }));
     setPhase('done');
     setResult(outcome);
-    const passed = Boolean(outcome && outcome.ok === true && outcome.status === 'PASS');
+    const candidateGenerated = Boolean(outcome
+      && (outcome.candidateGenerated === true || outcome.code === 'CODE_LOOP_PREVIEW_ONLY'));
+    if (typeof onComplete === 'function' && candidateGenerated) {
+      await onComplete({ ...outcome, projectId: built.payload.projectId, revision: built.payload.revision });
+    }
+    const passed = candidateGenerated;
     setSteps((previous) => previous.map((step) => (
       step.state === 'running' ? { ...step, state: passed ? 'done' : 'fail' } : step
     )));
     return outcome;
-  }, [enabled, bridge, projectId, runId, attempt, startMode, targetPages, instructions, image, maxRounds, previewOnly]);
+  }, [enabled, bridge, projectId, revision, runId, attempt, startMode, targetPages, instructions, image, maxRounds, onComplete]);
 
   const cancel = useCallback(async () => {
     if (!running || !bridge.canCancel) return null;
-    return bridge.cancel({ projectId, runId });
+    return bridge.cancel({ projectId, runId: runIdRef.current || runId });
   }, [running, bridge, projectId, runId]);
 
   const view = useMemo(() => buildCodeEditProcessView({
     mode: enabled,
     phase,
-    result,
+    result: result || (phase === 'idle' ? restored : null),
     progress,
     steps,
     startMode,
@@ -271,21 +279,21 @@ export function useCodeEditExperiment(options = {}) {
     now: running ? Date.now() : null,
     runId: runIdRef.current || runId,
     attempt,
-  }), [enabled, phase, result, progress, steps, startMode, maxRounds, timing, running, runId, attempt]);
+  }), [enabled, phase, result, restored, progress, steps, startMode, maxRounds, timing, running, runId, attempt]);
 
   useEffect(() => {
-    if (typeof onSummary !== 'function') return;
+    if (phase === 'idle' || typeof onSummary !== 'function') return;
     const signature = JSON.stringify(view.persisted);
     if (signature === lastSummaryRef.current) return;
     lastSummaryRef.current = signature;
     onSummary(view.persisted);
-  }, [onSummary, view]);
+  }, [phase, onSummary, view]);
 
   // T8：参考图重构只剩这条主流程，所以「能不能点」只看项目是否就绪 + 目标页；
   // attempt / runId 不再是前置条件（没有候选时 mode:'base'，号由主进程分配）。
   const identityMissing = !projectId;
   const hasTargetPage = Array.isArray(targetPages) && targetPages.length > 0;
-  const canStart = enabled && !running && bridge.available && !identityMissing && hasTargetPage;
+  const canStart = enabled && !busy && !running && bridge.available && !identityMissing && hasTargetPage;
   let startBlockedReason = null;
   if (enabled && !running) {
     if (!bridge.available) startBlockedReason = describeCodeEditFailure('CHANNEL_UNAVAILABLE');
@@ -324,8 +332,6 @@ function codeEditStepStateLabel(state) {
 export function CodeEditExperimentCard({
   experiment,
   desktopMode = true,
-  previewOnly = false,
-  onPreviewOnlyChange = null,
 }) {
   const safe = experiment || {};
   const view = safe.view || null;
@@ -341,21 +347,9 @@ export function CodeEditExperimentCard({
     >
       <h4>用 AI 重构前端（实验）</h4>
       <p className="screen-ref-note">
-        上传参考图、点下面的按钮即可：模型只产出有界补丁提案，落盘/编译/微信真实验证/回滚都由桌面主进程完成；
-        没有候选时主进程会先按 Base 骨架物化一个新的候选轮次。
+        上传参考图后，AI 只修改 Base 已有组件和目标页面，不另建一套组件。生成候选后由你预览、自行验收；
+        不再自动运行微信实时验收，也不会用脚本结果阻止采用。
       </p>
-      {typeof onPreviewOnlyChange === 'function' ? (
-        <label className="screen-ref-note" htmlFor="frontend-code-edit-preview-only">
-          <input
-            type="checkbox"
-            id="frontend-code-edit-preview-only"
-            checked={previewOnly === true}
-            disabled={running}
-            onChange={(event) => onPreviewOnlyChange(event.target.checked === true)}
-          />
-          {' '}只预览结果（跳过静态校验 / 微信真实验证 / 可观察项对照；不会算验收通过）
-        </label>
-      ) : null}
       <div className="screen-ref-actions">
         <button
           type="button"
@@ -393,7 +387,7 @@ export function CodeEditExperimentCard({
       ) : null}
       {desktopMode ? null : (
         <p className="screen-ref-note" role="note">
-          浏览器里只能看这条链路的入口；真实落盘与微信验证需要桌面应用。
+          浏览器里只能看入口；候选生成需要桌面应用，验收由你自行完成。
         </p>
       )}
       {view ? (
@@ -417,9 +411,7 @@ export function CodeEditExperimentCard({
                 </li>
               ))}
             </ol>
-          ) : (
-            <p className="screen-ref-note">还没有真实工具步骤：没跑过时不显示任何步骤。</p>
-          )}
+          ) : null}
           {view.issues.length > 0 ? (
             <ul aria-label="AI 重构问题清单">
               {view.issues.map((issue, index) => (

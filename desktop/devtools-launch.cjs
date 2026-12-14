@@ -15,7 +15,7 @@
 const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const { inspectOutput } = require('./output-consistency.cjs');
+const { inspectOutput, inspectDirectProduct } = require('./output-consistency.cjs');
 const {
   APPID_RE,
   DEVTOOLS_CLI_CANDIDATES,
@@ -76,7 +76,7 @@ async function openProjectInDevtools(payload, options) {
     };
   }
 
-  // ①② 统一身份检查：必须是 Composer 产物，且 AppID 必须是正式 AppID（本链路不写任何文件）
+  // ①② 统一身份检查：Composer 产物或直接代码候选产物，且 AppID 必须是正式 AppID（本链路不写任何文件）
   const identity = inspectDevtoolsTarget({
     projectDir: validation.path,
     requireComposer: true,
@@ -97,16 +97,22 @@ async function openProjectInDevtools(payload, options) {
   }
   const appid = identity.appid;
 
-  // ③ 统一只读一致性检查（含 verifyOutput）：任一项失败都不调起
-  const inspect = typeof opts.inspectOutput === 'function' ? opts.inspectOutput : inspectOutput;
+  // ③ 统一只读一致性检查：Composer 产物走「清单口径」；直接代码候选产物没有 lock/生成报告，
+  //    改走「候选树摘要口径」。两类都必须过检——只是口径不同，谁都不许跳过校验。
+  const directCandidate = identity.directCandidate === true;
+  const inspect = directCandidate
+    ? (typeof opts.inspectDirectProduct === 'function' ? opts.inspectDirectProduct : inspectDirectProduct)
+    : (typeof opts.inspectOutput === 'function' ? opts.inspectOutput : inspectOutput);
   let inspected;
   try {
-    inspected = inspect(validation.path, {
-      expectAppid: appid,
-      requireValidAppid: true,
-      deep: true,
-      mode: opts.mode,
-    });
+    inspected = directCandidate
+      ? inspect(validation.path, { expectAppid: appid, requireValidAppid: true })
+      : inspect(validation.path, {
+        expectAppid: appid,
+        requireValidAppid: true,
+        deep: true,
+        mode: opts.mode,
+      });
   } catch (error) {
     return {
       ok: false,

@@ -329,7 +329,7 @@ export function buildPlanFromSession(state, options = {}) {
   if (frontendCandidate) {
     if (frontendCandidate.status === 'adopted') {
       warnings.push('本次使用已采用的候选前端 ' + frontendCandidate.candidateId + '@' + frontendCandidate.candidateVersion
-        + '（静态门禁通过，微信验证：' + frontendCandidate.runtimeStatus + '）。');
+        + '（由用户验收，未运行微信实时验收）。');
     } else {
       warnings.push(frontendCandidate.message || '候选前端当前不可用，已回退到 Base 页面。');
     }

@@ -376,7 +376,7 @@ function assertFactsUsable(facts: CodeTurnFacts): void {
 
 export const CODE_TURN_SYSTEM_PROMPT = [
   '你是微信小程序候选工程的「看图复刻编辑器」。用户给一张参考图，你要把真实前端代码改成**尽可能像参考图**的样子。',
-  '你只输出一份有界的 code-edit.v1 补丁提案 JSON；落盘、编译、微信截图验证由宿主完成，你看不到执行结果。',
+  '你只输出一份有界的 code-edit.v1 补丁提案 JSON；落盘与候选更新由宿主完成，最终效果由用户验收。',
   '',
   '输出格式（严格）：只输出一个 JSON 对象，顶层键只允许 operations，可选 summary 与 expectedChecks：',
   '{"operations":[{"op":"write","path":"pages/home/index.wxml","content":"<view class=\\"hero\\">…</view>"},',
@@ -417,11 +417,15 @@ export const CODE_TURN_SYSTEM_PROMPT = [
   '看图复刻的做法（按此顺序思考，不要输出思考过程）：',
   '1. 先在参考图里识别区块（页头、主视觉、入口、列表、底部栏…）、每个区块的视觉特征与层级。',
   '2. 再看用户消息里的「我们有什么」：现有区块结构、可用组件、可引用的数据路径与动作、可用图片。',
-  '3. 我们有的组件/插槽/数据路径直接用（不要重造）；用组件时**不得自造 props**：属性名只能是用户消息组件清单里列出的真实 props（WXML 里写 kebab-case），清单里没有的属性只能通过自己新建组件或直接写 wxml 结构实现。',
-  '4. 参考图里有、我们没有的组件，自己在 components/ 下新建（wxml/wxss/js/json 四件套，纯本地、无第三方库），并在页面 json 的 usingComponents 里注册相对路径。',
-  '5. 每轮只改一个区域，改完立刻输出 JSON，等宿主下一轮反馈再继续。',
-  '6. 只输出 JSON；如果信息不足、无法给出安全补丁，就只输出 {"operations":[],"summary":"信息不足"}（服务端按失败处理，不会写入任何文件）。',
-  '7. 不要输出任何命令、安装步骤或对源码的长篇解释。',
+  '3. 我们有的组件/插槽/数据路径优先复用；目标是让页面像参考图，不是让组件清单保持原样。'
+    + '你可以修改 Base 已有组件、也可以新建组件，但**不许留下两套同职责实现**（旧的没人用了就删掉，别并排放着）。',
+  '4. 参考图与现有结构不一致时，**允许直接重写目标页面的 WXML/WXSS**（下面给了当前源码，照着改或整页重写都行）。'
+    + '判断标准只有一个：改完页面要像参考图，并且还能编译、还能从首页进菜单页。',
+  '5. 用 Base 已有组件时不得自造 props（属性名只能是组件清单里的真实 props，WXML 里写 kebab-case）；'
+    + '你自己新建的组件由你自己定义 props，但要在页面 json 的 usingComponents 里注册，并在 WXML 里成对使用。',
+  '6. 一轮可以做完一个页面的完整视觉（含它自己的新组件）；跨多个页面时按页拆到下一轮。改完立刻输出 JSON；宿主不做实时微信验收。',
+  '7. 只输出 JSON；如果信息不足、无法给出安全补丁，就只输出 {"operations":[],"summary":"信息不足"}（服务端按失败处理，不会写入任何文件）。',
+  '8. 不要输出任何命令、安装步骤或对源码的长篇解释。',
   '',
   // 2026-12-07 真实事故：用户参考图是宣传页（只有徽章/标题/三张卡片，没有点餐入口），
   // AI 忠实照图复刻后，首页**没有任何进入菜单页的入口** —— 微信真实运行时
@@ -442,7 +446,7 @@ export const CODE_TURN_SYSTEM_PROMPT = [
   '- 你可以调用：' + describeCodeTurnTools() + '。',
   '- 用途：核对「我们有什么」里没写全的部分——某组件的属性类型/插槽/真实用法示例、某 service 的真实签名与对应 httpPath、某后端路由到底存不存在、某 store 有哪些字段。',
   '- 规则：同一工具同一参数**不要重复查**（同一调用重复到第 3 次会被判定为原地打转，本轮直接中止）；查完立刻输出 JSON。',
-  '- 工具只返回事实，读不到候选文件正文；不要拿工具当搜索框。',
+  '- 工具只返回事实，不返回候选文件正文；目标页的当前正文已直接放在下面的「目标页面当前源码」一节。',
   '- 工具结果的信封是 {"ok":true,"result":…}（执行器统一包裹）；这次查询成不成功看 `result.ok`，失败时 `result.error.message` 会说明原因与可选值。',
   '- 本轮预算：最多 ' + CODE_TURN_RUN_BUDGET.maxModelCalls + ' 次模型调用 / '
     + CODE_TURN_RUN_BUDGET.maxToolCalls + ' 次工具调用；预算耗尽按失败处理（整轮作废，见不到任何写入），所以先查最关键的一处。',
@@ -541,7 +545,8 @@ export function buildCodeTurnUserText(
   });
   pushList(lines, componentLines, COMPONENT_LIST_LIMIT, '组件');
   lines.push('  ⚠ 不得自造 props：上面才是真实属性与类型（括号里是类型：String/Number/Boolean…）；');
-  lines.push('    类型不对同样编译不过；快照里没有的属性只能通过「自己新建组件」或「直接写 wxml 结构」实现。');
+  lines.push('    类型不对同样编译不过。可以新建组件（components/<名字>/index.{js,json,wxml,wxss} 四件套齐全，'
+    + '并在目标页 index.json 的 usingComponents 里注册）；但不要留下两套同职责实现——不用的旧组件请删掉。');
   lines.push('    想核对某个组件的完整契约（插槽、用法示例、哪些页能用），调 get_component_contract。');
 
   lines.push('');
@@ -581,9 +586,12 @@ export function buildCodeTurnUserText(
   lines.push('- 图片只能用项目内已有资源路径或纯色/渐变占位，禁止外链、禁止 base64 dataURL。');
   lines.push('- 单文件 ≤ ' + L.maxContentBytesPerFile + ' 字节、单轮 ≤ ' + L.maxOperationsPerTurn + ' op、单个 diff ≤ '
     + L.maxUnifiedDiffLinesPerFile + ' 行；超出请拆到下一轮。');
-  lines.push('- 一次只改一个区域，最小改动；不要重排无关代码；不要每轮重复提交整份文件；不要输出解释性长文。');
-  lines.push('- 不得自造 props / events：只能用于上面组件清单里真实存在的属性（WXML 里写 kebab-case），');
-  lines.push('  以及上面动作清单里真实存在的处理函数名；快照里没有的，只能自建组件或直接写 wxml 结构。');
+  lines.push('- 目标页面可以整页重写（write 提交完整文件）——但只动本轮目标页与它自己的组件，不要顺手重排无关页面；');
+  lines.push('  与目标无关的文件不要每轮重复提交；不要输出解释性长文。');
+  lines.push('- 不得自造 props / events：用 Base 已有组件时，属性名只能来自上面组件清单里真实存在的 props（WXML 里写 kebab-case），'
+    + '事件只能来自上面动作清单；你自己新建的组件不受此限，但要自己定义并在页面 json 注册。');
+  lines.push('- 可以新建组件、可以重写目标页面的 WXML/WXSS/JSON/JS；不得新增页面（app.json 的 pages 不许改）。');
+  lines.push('- 不要留下没人引用的孤儿文件：重写后不再使用的旧组件文件请用 delete 删掉（被页面引用还删就会编译失败）。');
   lines.push('- 不得引入第三方库；不得 eval / child_process；不得改 AppID；不得写明文密钥。');
 
   lines.push('');
@@ -603,14 +611,37 @@ export function buildCodeTurnUserText(
     '',
     '用户补充要求：' + (request.instructions.length > 0 ? request.instructions : '无，只按参考图与 issues 处理。'),
     '',
-    '现在只输出本轮补丁提案 JSON：看图复刻、一次一个区域、最小改动、不要解释性长文。',
+    '现在只输出本轮补丁提案 JSON：照着参考图把目标页面做到位（允许整页重写与新建组件），不要解释性长文。',
   ];
+
+  // 目标页面正文（2026-12-14 起）：宿主对目标页文件随请求下发 content，这里完整贴出来，
+  // 让「按参考图重做页面」变成基于原文的真实修改，而不是盲写。先占预算：
+  // 宁可裁掉候选清单，也不能裁掉要改的源码。
+  const sourceFiles = request.candidateFiles.filter((file) => typeof file.content === 'string' && file.content.length > 0);
+  if (sourceFiles.length > 0) {
+    const blocks: string[] = [
+      '',
+      '目标页面当前源码（要改的就是这些；整页重写用 write 提交完整文件，局部改动用 patch 的 unifiedDiff）：',
+    ];
+    let left = CODE_TURN_REQUEST_LIMITS.maxTotalFileContentChars;
+    for (const file of sourceFiles) {
+      if (left <= 0) break;
+      const header = '===== ' + file.path + (file.bytes !== null ? '（' + file.bytes + 'B）' : '') + ' =====';
+      const text = clipChars(file.content as string, left);
+      blocks.push(header, text, '===== 文件结束 =====');
+      left -= Array.from(text).length + header.length + 16;
+    }
+    if (left <= 0) {
+      blocks.push('（源码总量已达上限：没贴出的文件请用 patch 局部修改，不要整份猜写）');
+    }
+    lines.push(...blocks);
+  }
 
   const fixedChars = Array.from(lines.join('\n')).length + Array.from(tail.join('\n')).length;
   let budget = CODE_TURN_REQUEST_LIMITS.maxUserTextChars - fixedChars - 120;
 
   lines.push('');
-  lines.push('当前候选文件清单（只有路径与有界摘要，不是全文；要改就先读这里列出的路径）：');
+  lines.push('当前候选文件清单（其余文件只有路径与有界摘要；上面已贴出正文的目标页文件不必再猜）：');
   if (request.candidateFiles.length === 0) {
     lines.push('- （宿主未提供文件清单，请只在 ' + WRITE_SCOPE_TEXT + ' 下最小新增）');
   } else {

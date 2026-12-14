@@ -86,6 +86,30 @@ function toolMessages(messages: readonly ChatMessage[]): ChatMessage[] {
 }
 
 describe('runAgent：function calling 主循环', () => {
+  it('端点可传入自己的 user 文本上限与单次模型超时', async () => {
+    const text = '啊'.repeat(8_001);
+    const seen: { timeoutMs?: number }[] = [];
+    const model: ChatModel = {
+      name: 'surface-budget-test',
+      complete: async (_request, options) => {
+        seen.push({ timeoutMs: options?.timeoutMs });
+        return textResult('收到。');
+      },
+    };
+    const base = {
+      model,
+      registry: new ToolRegistry().register(echo),
+      systemPrompt: '你是测试助手。',
+      userMessage: [{ type: 'text' as const, text }],
+    };
+
+    await expect(runAgent(base)).rejects.toThrow('8000 字符上限');
+    const result = await runAgent({ ...base, maxUserTextChars: 20_000, modelTimeoutMs: 120_000 });
+
+    expect(result.reply).toBe('收到。');
+    expect(seen).toEqual([{ timeoutMs: 120_000 }]);
+  });
+
   it('执行工具后把 tool 结果写回模型，并返回最终回复', async () => {
     const { model, requests } = scriptedModel([
       toolCallResult([

@@ -85,6 +85,7 @@ const REASONS = Object.freeze({
   TARGET_IS_DIRECTORY: 'TARGET_IS_DIRECTORY',
   TARGET_IS_LINK: 'TARGET_IS_LINK',
   SUMMARY_TOO_LONG: 'SUMMARY_TOO_LONG',
+  DUPLICATE_COMPONENT: 'DUPLICATE_COMPONENT',
 });
 
 /**
@@ -641,6 +642,12 @@ function validateProposal(proposal, options) {
       add(Object.assign({ opIndex: index, op, path: operation.path }, pathVerdict));
       continue;
     }
+    // 2026-12-14 用户决策：允许在 components/ 下新建组件（也允许删掉不用的旧组件）。
+    // 理由：候选是一次性、私有的产物，用户看过才采用；「接口一样后端就能跑」，
+    // 只改视图层不会破坏业务链路。当年禁止新建是为了防「模板一套、AI 一套」并存，
+    // 那条约束现在改由提示词承担（不许留两套同职责实现，不用的旧组件要删），
+    // 而不是靠沙箱一律拒绝——否则模型按参考图重做页面的唯一出路也被堵死了。
+    // 路径/扩展名白名单（pages/**、components/**）仍然在这里校验，越界照旧拒收。
 
     const payloadField = contract.PAYLOAD_FIELD_BY_OPERATION[op];
     if (!payloadField) continue; // delete 没有载荷

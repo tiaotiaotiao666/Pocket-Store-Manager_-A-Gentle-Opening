@@ -20,6 +20,7 @@ const { STATUS, normalizeStatus } = require('./verification-status.cjs');
 const CONTRACT_VERSION = CONTRACT.CONTRACT_VERSION;
 const PROPOSAL_SCHEMA_VERSION = CONTRACT.PROPOSAL_SCHEMA_VERSION;
 const LIMITS = CONTRACT.LIMITS || {};
+const REQUEST_LIMITS = CONTRACT.REQUEST_LIMITS || (LIMITS.requestLimits || {});
 const ISSUE_CODES = Array.isArray(CONTRACT.ISSUE_CODES) ? CONTRACT.ISSUE_CODES : [];
 const ISSUE_CODE_SET = new Set(ISSUE_CODES);
 
@@ -113,9 +114,35 @@ const MIN_WALL_CLOCK_MS = 30 * 1000;
 const MAX_WALL_CLOCK_MS = 30 * 60 * 1000;
 
 const MAX_ISSUES_PER_TURN = 8;
-const MAX_CANDIDATE_FILES = 64;
-const MAX_TARGET_PAGES = 8;
+// 契约唯一事实源：候选清单条数不再本地写死（曾经本地 64、契约 32，超过 32 会被服务端 400 拒收）。
+const MAX_CANDIDATE_FILES = Number.isInteger(REQUEST_LIMITS.maxCandidateFiles) ? REQUEST_LIMITS.maxCandidateFiles : 32;
+// 目标页正文上限（2026-12-14）：模型之前只拿到 path+bytes，等于盲写，于是只敢改 CSS。
+const MAX_FILE_CONTENT_CHARS = Number.isInteger(REQUEST_LIMITS.maxFileContentChars)
+  ? REQUEST_LIMITS.maxFileContentChars
+  : 12000;
+const MAX_TOTAL_FILE_CONTENT_CHARS = Number.isInteger(REQUEST_LIMITS.maxTotalFileContentChars)
+  ? REQUEST_LIMITS.maxTotalFileContentChars
+  : 48000;
+const MAX_TARGET_PAGES = Number.isInteger(REQUEST_LIMITS.maxTargetPages) ? REQUEST_LIMITS.maxTargetPages : 8;
 const MAX_INSTRUCTIONS_CHARS = 500;
+/**
+ * 预览模式「再来一轮」时追加的要求。
+ *
+ * 2026-12-14 真实事故：一轮只 patch 了一个 `.wxss`（+32 行），页面看起来和模板一模一样，
+ * 而预览模式上一轮能落盘就收工，于是半成品直接被当成"AI 改完的样子"给用户看。
+ * 这里不替用户判断好不好看，只是把「照参考图重做版式」明确排成下一轮要求。
+ */
+const PREVIEW_CONTINUE_NUDGE = '上一轮只做了样式微调、没动页面结构：本轮请照参考图重做目标页面的 WXML/WXSS 版式'
+  + '（可以整页重写、可以新建组件并删掉不用的旧组件），不要只改颜色和间距';
+/**
+ * 用户没写补充要求时的默认指令（2026-12-14）。
+ *
+ * 之前 instructions 为空，模型只收到「看图复刻 + 最小改动」，于是它选了最省事的一步：
+ * 追加 32 行 CSS，页面看起来和模板一样。这里把默认预期写清楚：
+ * 目标是「像参考图」，不是「最小 diff」。仍然是普通用户文本（有界、进证据），不是隐藏系统指令。
+ */
+const DEFAULT_PREVIEW_INSTRUCTIONS = '按参考图重做目标页面的版式与视觉：可以整页重写 WXML/WXSS，'
+  + '可以新建组件、也可以删掉不用的旧组件，不要只改颜色和间距';
 const MAX_MESSAGE_CHARS = 240;
 const MAX_SUMMARY_CHARS = Number.isInteger(LIMITS.maxSummaryChars) ? LIMITS.maxSummaryChars : 240;
 const MAX_CHECKS_IN_EVIDENCE = 12;
@@ -517,13 +544,17 @@ function buildTurnRequest(input) {
       body.images = [{ kind: 'reference', mediaType: raw.mediaType, dataBase64: raw.dataBase64 }];
     }
   }
-  const files = Array.isArray(source.candidateFiles) ? source.candidateFiles.slice(0, MAX_CANDIDATE_FILES) : [];
+  const files = prioritizeCandidateFiles(source.candidateFiles, source.targetPages).slice(0, MAX_CANDIDATE_FILES);
   if (files.length > 0) {
     body.candidateFiles = files.map((file) => {
       const entry = { path: toPosix(file.path) };
       if (Number.isInteger(file.bytes)) entry.bytes = file.bytes;
       if (typeof file.digest === 'string') entry.digest = file.digest;
       if (typeof file.summary === 'string' && file.summary !== '') entry.summary = truncate(file.summary, 80);
+      // 目标页正文（可选）：只在宿主真的读到文件时才有，上限走契约 requestLimits.maxFileContentChars。
+      if (typeof file.content === 'string' && file.content !== '') {
+        entry.content = truncate(file.content, MAX_FILE_CONTENT_CHARS);
+      }
       return entry;
     });
   }
@@ -537,6 +568,83 @@ function buildTurnRequest(input) {
 
 /* ------------------------------------------------------------------ *
  * 证据目录（只�?attempt 内；不含源码/绝对路径�? * ------------------------------------------------------------------ */
+
+/* ---------------------------------------------------------------------- *
+ * 目标页源码（2026-12-14 用户要求：按参考图真改，不是盲写）
+ * ---------------------------------------------------------------------- */
+
+/** 目标页的页面四件套（相对候选根）；按「先结构、后样式、再注册、最后逻辑」排，保证上限内优先贴关键文件。 */
+const PAGE_FILE_SUFFIXES = Object.freeze(['index.wxml', 'index.wxss', 'index.json', 'index.js']);
+
+/**
+ * 给目标页文件补上正文。
+ *
+ * 之前只发 `{path, bytes}`，模型看不见自己要改的页面，只能猜；它猜不起整页重写，
+ * 就退化成「追加 32 行 CSS」——页面看起来和模板一样（2026-12-14 真实踩到）。
+ * 这里只读目标页的四件套，按契约上限单文件裁剪、整轮总量封顶；读不到就跳过，绝不编。
+ *
+ * @param {{attemptDir: string, rootRelative?: string, targetPages?: string[], files?: object[]}} input
+ * @returns {object[]} 新的文件清单（不改入参）
+ */
+function attachTargetPageSources(input) {
+  const source = input || {};
+  const files = Array.isArray(source.files) ? source.files.map((file) => Object.assign({}, file)) : [];
+  if (files.length === 0) return files;
+  const pages = Array.isArray(source.targetPages) ? source.targetPages : [];
+  if (pages.length === 0) return files;
+  const root = path.resolve(source.attemptDir, source.rootRelative || 'candidate');
+  const byPath = new Map(files.map((file) => [file.path, file]));
+  let total = 0;
+  for (const page of pages.slice(0, MAX_TARGET_PAGES)) {
+    if (typeof page !== 'string' || page === '') continue;
+    for (const suffix of PAGE_FILE_SUFFIXES) {
+      const relative = 'pages/' + page + '/' + suffix;
+      const absolute = path.join(root, relative);
+      // 目标页文件即使不在清单里也要补进来：清单是「宿主看到的目录」，正文是「模型要改的原文」，
+      // 两者缺一都会让模型回到盲写（2026-12-14 之前清单按字母序截断，pages/ 常常进不去）。
+      let entry = byPath.get(relative);
+      let text;
+      try {
+        text = fs.readFileSync(absolute, 'utf8');
+      } catch (error) {
+        continue;
+      }
+      if (typeof text !== 'string' || text === '') continue;
+      if (!entry) {
+        entry = { path: relative };
+        try {
+          entry.bytes = fs.statSync(absolute).size;
+        } catch (error) {
+          /* 字节数只是元数据，读不到就不写 */
+        }
+        byPath.set(relative, entry);
+        files.push(entry);
+      }
+      const clipped = truncate(text, MAX_FILE_CONTENT_CHARS);
+      const size = Array.from(clipped).length;
+      // 超总量就整份跳过：宁可少贴一个文件，也不要只贴半截让模型照着残缺代码改。
+      if (total + size > MAX_TOTAL_FILE_CONTENT_CHARS) continue;
+      entry.content = clipped;
+      total += size;
+    }
+  }
+  return files;
+}
+
+/**
+ * 一轮「改得够不够」的判断（只用于预览模式决定要不要再来一轮）。
+ *
+ * 结构性 = 动过页面结构（.wxml/.json）或写了 ≥2 个文件。
+ * 2026-12-14 真实事故：模型只 patch 了一个 .wxss（+32 行），页面看起来和模板一样，
+ * 预览模式下「第一轮成功就收工」直接把这种半成品交给用户，所以这里要再给一轮。
+ */
+function previewStepSize(proposal, applied) {
+  const operations = proposal && Array.isArray(proposal.operations) ? proposal.operations : [];
+  const files = applied && Array.isArray(applied.files) ? applied.files : [];
+  const touched = files.length > 0 ? files.length : operations.length;
+  const touchedMarkup = operations.some((op) => typeof op.path === 'string' && /\.(wxml|json)$/i.test(op.path));
+  return { touched, structural: touchedMarkup || touched >= 2 };
+}
 
 function resolveEvidenceDir(attemptDir, evidenceDir) {
   if (typeof attemptDir !== 'string' || !path.isAbsolute(attemptDir)) {
@@ -809,6 +917,30 @@ function defaultRollback(input) {
 }
 
 /** 默认文件清单：只读路径与字节数（不读正文、不落正文）□*/
+/**
+ * 候选清单排序（2026-12-14）：目标页文件优先。
+ *
+ * 之前 `listTree` 出来的清单按字母序直接截断到 32 个，而 `components/` 排在 `pages/` 前面，
+ * 结果目标页 `pages/home/*` 根本没进清单——模型连自己的页面文件名都没见过，只能盲改。
+ * 现在：带正文的排最前（宿主已确认要改），其次目标页目录，最后其它文件（顺序保持稳定）。
+ */
+function prioritizeCandidateFiles(files, targetPages) {
+  const list = Array.isArray(files) ? files : [];
+  const prefixes = (Array.isArray(targetPages) ? targetPages : [])
+    .filter((page) => typeof page === 'string' && page !== '')
+    .map((page) => 'pages/' + page + '/');
+  const rankOf = (file) => {
+    if (file && typeof file.content === 'string' && file.content !== '') return 0;
+    const relative = file && typeof file.path === 'string' ? file.path : '';
+    if (prefixes.some((prefix) => relative.startsWith(prefix))) return 1;
+    return 2;
+  };
+  return list
+    .map((file, index) => ({ file, index, rank: rankOf(file) }))
+    .sort((a, b) => (a.rank - b.rank) || (a.index - b.index))
+    .map((entry) => entry.file);
+}
+
 function defaultListCandidateFiles(input) {
   const root = path.resolve(input.attemptDir, input.rootRelative || 'candidate');
   const listed = require('./code-edit.cjs').listTree(root);
@@ -823,9 +955,9 @@ function defaultListCandidateFiles(input) {
       bytes = 0;
     }
     files.push({ path: toPosix(relative), bytes });
-    if (files.length >= MAX_CANDIDATE_FILES) break;
   }
-  return ok({ files });
+  // 先排好再截断：目标页文件必须进清单，否则模型看不见自己要改的页面（2026-12-14）。
+  return ok({ files: prioritizeCandidateFiles(files, input.targetPages).slice(0, MAX_CANDIDATE_FILES) });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1019,7 +1151,12 @@ async function runCodeLoop(options) {
     .filter((page) => typeof page === 'string' && page !== '')
     .slice(0, MAX_TARGET_PAGES);
   const images = Array.isArray(opts.images) && opts.images.length === 1 ? [opts.images[0]] : [];
-  const instructions = typeof opts.instructions === 'string' ? opts.instructions : '';
+  const instructions = typeof opts.instructions === 'string' && opts.instructions.trim() !== ''
+    ? opts.instructions.trim()
+    // 预览模式（用户先看结果）不给空要求：空要求会被模型读成「只做最小改动」。
+    : (opts.previewOnly === true ? DEFAULT_PREVIEW_INSTRUCTIONS : '');
+  // 本轮实际下发的补充要求：预览模式决定「再来一轮」时会换成更明确的重做要求（见 PREVIEW_CONTINUE_NUDGE）。
+  let roundInstructions = instructions;
   const requestIdFor = typeof opts.requestIdFactory === 'function'
     ? opts.requestIdFactory
     : (round) => {
@@ -1112,6 +1249,7 @@ async function runCodeLoop(options) {
     // 预览模式（2026-12-07 用户要求先看结果）：补丁必须留着给用户看，
     // 所以**不回滚**。这与「非 PASS 一律回滚」的默认规则相反，因此必须显式区分 ——
     // 其它任何非 PASS 终态仍然回滚，避免把坏候选留在盘上被误用。
+    // 生产 IPC 始终传 previewOnly=true；旧重放夹具仍可显式跑历史验证分支。
     const keepApplied = opts.previewOnly === true && normalizedStatus === STATUS.NOT_RUN;
     if (normalizedStatus !== STATUS.PASS && lastApplied && !keepApplied) {
       const target = lastApplied;
@@ -1171,7 +1309,9 @@ async function runCodeLoop(options) {
       runtimeStatus: lastRuntimeStatus,
       runtimeNote: normalizedStatus === STATUS.PASS
         ? null
-      : 'NOT_RUN：微信运行时未取得 PASS，本次不得视为验收通过',
+        : (opts.previewOnly === true
+          ? 'NOT_RUN：未运行微信实时验收，验收由用户自行完成'
+          : 'NOT_RUN：微信运行时未取得 PASS，本次不得视为验收通过'),
       rounds: roundsDone,
       turns,
       maxRounds,
@@ -1213,7 +1353,7 @@ async function runCodeLoop(options) {
       // 对齐用标量（H9）：只有摘要，没有正�?参考图/提示词原文；失败轮与回滚后同样保留�?
       proposalDigest: null,
       imageDigest: runImageDigest,
-      instructionsDigest: runInstructionsDigest,
+      instructionsDigest: instructionsDigestOf(roundInstructions),
       capabilitiesSha256Local: runCapabilitiesSha256Local,
       proposal: null,
       apply: null,
@@ -1225,8 +1365,13 @@ async function runCodeLoop(options) {
     emit({ stage: 'round', round, maxRounds });
 
     // ---- 1) code-turn：服务端只出有界补丁提案 ----
-    const listed = deps.listFiles({ attemptDir, round, rootRelative: opts.rootRelative });
-    const candidateFiles = listed && listed.ok && Array.isArray(listed.files) ? listed.files : [];
+    const listed = deps.listFiles({ attemptDir, round, rootRelative: opts.rootRelative, targetPages });
+    const candidateFiles = attachTargetPageSources({
+      attemptDir,
+      rootRelative: opts.rootRelative,
+      targetPages,
+      files: listed && listed.ok && Array.isArray(listed.files) ? listed.files : [],
+    });
     const request = buildTurnRequest({
       round,
       requestId: requestIdFor(round),
@@ -1234,7 +1379,7 @@ async function runCodeLoop(options) {
       images,
       candidateFiles,
       issues: previousIssues,
-      instructions,
+      instructions: roundInstructions,
     });
     record.request = Object.assign({}, record.request, {
       requestId: request.requestId,
@@ -1244,7 +1389,7 @@ async function runCodeLoop(options) {
       targetPages: targetPages.length,
     });
       // 原文层的本轮输入：instructions 原样（发送形态）、targetPages 原样；
-      // candidateFiles 只有 path/digest/bytes、参考图只留 imageDigest。
+      // candidateFiles 也是实际下发的形态（含目标页 content，2026-12-14 起）、参考图只留 imageDigest。
       captureRound = {
       candidate: {
         id: opts.candidate && typeof opts.candidate.id === 'string' ? opts.candidate.id : null,
@@ -1527,8 +1672,11 @@ async function runCodeLoop(options) {
       const dryRunEvidence = {
         schemaVersion: 'frontend-dry-run.v1',
         generatedAt: new Date(Number(clock())).toISOString(),
-        ok: Boolean(dry && dry.ok === true),
-        code: dry && dry.code ? String(dry.code) : null,
+        // 仅登记候选已生成；ok:false 明确不表示验收通过，也不据此卡采用。
+        ok: false,
+        code: CODES.PREVIEW_ONLY,
+        staticOk: record.dryRun.ok,
+        targetPages,
         summary: sanitizeText(dry && dry.summary ? dry.summary : ''),
         checks: normalizeChecks(dry && dry.checks),
         issues: sanitizeIssues(dry && dry.issues).issues,
@@ -1540,7 +1688,7 @@ async function runCodeLoop(options) {
         generatedAt: new Date(Number(clock())).toISOString(),
         status: STATUS.NOT_RUN,
         code: CODES.PREVIEW_ONLY,
-        summary: '预览模式：未跑微信真实验证（用户选择只看结果），采用需显式确认 partial',
+        summary: '未运行微信实时验收；候选由用户自行验收',
         previewOnly: true,
         // B1：证据必须绑定当前候选，否则 adopt 会以「证据不属于当前候选」拒绝。
         candidate: opts.candidate
@@ -1552,18 +1700,37 @@ async function runCodeLoop(options) {
       };
       const dryWrite = writeJsonFile(path.join(verificationDir, 'dry-run'), 'frontend-dry-run.json', dryRunEvidence);
       const runtimeWrite = writeJsonFile(path.join(verificationDir, 'runtime'), 'frontend-runtime.json', runtimeEvidence);
+      const staticOk = Boolean(dry && dry.ok === true);
+      // 这一轮是不是「结构性改动」：只调样式/只写一个文件就不算，预览模式据此再给一轮。
+      const step = previewStepSize(proposal, applied);
       record.preview = {
         applied: true,
         skipped: ['verify', 'observable'],
-        dryRunOk: Boolean(dry && dry.ok === true),
+        staticOk,
+        // 脚本不做验收判定；静态结果只作为事实记录。
+        acceptedByScript: false,
         evidenceWritten: { dryRun: dryWrite.ok, runtime: runtimeWrite.ok },
+        step,
       };
       writeRound(record);
       finishRound(record, STATUS.NOT_RUN);
+      if (!step.structural && round < maxRounds && !isCancelled(signal)) {
+        // 预览模式：第一轮只是微调时不要直接收工，把「照参考图重做版式」排成下一轮要求再来一次。
+        // 仍然不替用户验收——只是不让"只改了一个 .wxss"这种半成品成为最终候选。
+        roundInstructions = truncate(
+          PREVIEW_CONTINUE_NUDGE + (instructions ? '；用户原始要求：' + instructions : ''),
+          MAX_INSTRUCTIONS_CHARS,
+        );
+        emit({ stage: 'round', round, maxRounds, continuing: 'not-structural' });
+        continue;
+      }
       return finalize(
         STATUS.NOT_RUN,
         CODES.PREVIEW_ONLY,
-        '预览模式：补丁已落盘并通过静态校验，未跑微信真实验证；可采用候选（需确认 partial）后按骨架继续生成小程序',
+        (staticOk
+          ? '候选已生成：未运行微信实时验收；请预览确认后自行验收，再采用或继续修改'
+          : '候选已生成，但本地静态编译未通过（见问题列表）；未运行微信实时验收，是否采用由你决定'),
+        { staticOk },
       );
     }
 
@@ -1777,6 +1944,14 @@ module.exports = {
   capabilitiesSha256Local,
   CAPABILITIES_SNAPSHOT_RELATIVE,
   buildTurnRequest,
+  // 2026-12-14：目标页正文下发 + 「这一轮改得够不够」的判定（都给测试与诊断用）。
+  attachTargetPageSources,
+  previewStepSize,
+  prioritizeCandidateFiles,
+  defaultListCandidateFiles,
+  PAGE_FILE_SUFFIXES,
+  DEFAULT_PREVIEW_INSTRUCTIONS,
+  PREVIEW_CONTINUE_NUDGE,
   resolveEvidenceDir,
   issuesFromVerify,
   issuesFromRejected,

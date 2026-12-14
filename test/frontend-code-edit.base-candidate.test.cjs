@@ -208,7 +208,15 @@ test('fail-closed：源缺失/非目录/含 junction/空目录/缺 app.json → 
   const empty = tempDir(t, 'empty');
   const noApp = makeFakeBase(t, { 'pages/home/index.wxml': '<view/>' });
   const withLink = makeFakeBase(t, { 'app.json': '{}', 'pages/home/index.wxml': '<view/>' });
-  fs.symlinkSync(BASE_SRC, path.join(withLink, 'linked'), 'junction');
+  let linkCreated = false;
+  try {
+    fs.symlinkSync(BASE_SRC, path.join(withLink, 'linked'), 'junction');
+    linkCreated = true;
+  } catch (error) {
+    // 受限沙箱内创建 junction 会被拒（EPERM）：如实跳过该形态，不伪造通过。
+    assert.ok(['EPERM', 'EACCES', 'ENOTSUP'].includes(error && error.code), '创建 junction 只允许因权限不足而跳过');
+    t.diagnostic('本机无法创建 junction（' + error.code + '），跳过「源含 junction」断言');
+  }
   const baseAsFile = path.join(tempDir(t, 'file'), 'not-a-dir');
   fs.writeFileSync(baseAsFile, 'x');
 
@@ -217,7 +225,7 @@ test('fail-closed：源缺失/非目录/含 junction/空目录/缺 app.json → 
     [{ baseSrcDir: baseAsFile }, baseCandidate.CODES.BASE_SOURCE_INVALID, '源是普通文件'],
     [{ baseSrcDir: empty }, baseCandidate.CODES.BASE_SOURCE_INVALID, '源为空目录'],
     [{ baseSrcDir: noApp }, baseCandidate.CODES.BASE_SOURCE_INVALID, '源缺 app.json'],
-    [{ baseSrcDir: withLink }, baseCandidate.CODES.BASE_SOURCE_INVALID, '源含 junction'],
+    ...(linkCreated ? [[{ baseSrcDir: withLink }, baseCandidate.CODES.BASE_SOURCE_INVALID, '源含 junction']] : []),
   ];
   for (const [extra, expectedCode, label] of cases) {
     const result = baseCandidate.materializeBaseCandidate({
@@ -490,9 +498,12 @@ test('IPC base 模式：attempt 缺省即可起跑，返回体带 attempt/mode�
   const result = await harness.handler(trustedEvent(), { projectId: 'p_base1234' });
   assert.equal(result.attempt, 1, '返回体必须带 attempt 供 UI 回填');
   assert.equal(result.mode, 'base');
-  assert.equal(result.status, 'BLOCKED', '微信不可用必须如实 BLOCKED');
-  assert.equal(result.ok, false);
-  assert.equal(result.rounds, 2, '两轮都跑过了');
+  // 用户验收制：生成候选就返回，不再跑微信实时验收；脚本结论永远不当验收通过。
+  assert.equal(result.status, 'NOT_RUN');
+  assert.equal(result.candidateGenerated, true, '候选必须真的落盘');
+  assert.equal(result.code, 'CODE_LOOP_PREVIEW_ONLY');
+  assert.equal(result.ok, false, '脚本结果不得以 ok:true 交给 UI');
+  assert.equal(result.rounds, 1, '预览模式一轮生成候选，不再做微信验证轮次');
   assert.equal(materializeCalls, 1, 'start 在一次运行里只能调用一次');
 
   // 真落到了 <userData>/projects/.../attempt-1/candidate
@@ -563,7 +574,7 @@ test('IPC attempt 模式回归：显式 attempt 仍走既有校验（不存在�
   });
   assert.equal(existing.attempt, 1);
   assert.equal(existing.mode, 'attempt');
-  // 夹具里 dry-run 每轮都失败 → 循环耗尽轮次后如实 FAIL，绝不是 PASS
+  // 脚本结论永远不是验收通过：ok 恒为 false，status 也不会是 PASS。
   assert.equal(existing.ok, false);
   assert.notEqual(existing.status, 'PASS');
   assert.deepEqual(attemptsOf(userDataDir, 'p_base1234', 'frun-seeded-1'), ['attempt-1'], 'attempt 模式不得新建 attempt');

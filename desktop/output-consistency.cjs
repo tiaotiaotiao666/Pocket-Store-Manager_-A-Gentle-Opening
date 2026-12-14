@@ -23,7 +23,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { sha256, lockDigest, normalizedText, fileSha256 } = require('../scripts/composer/digest.cjs');
+const { sha256, lockDigest, normalizedText, fileSha256, treeSha256 } = require('../scripts/composer/digest.cjs');
 const { validateLock } = require('../scripts/composer/schema.cjs');
 const { verifyOutput } = require('../scripts/composer/verify.cjs');
 
@@ -36,6 +36,26 @@ const ARTIFACTS = Object.freeze({
 });
 
 const REQUIRED_ARTIFACTS = Object.freeze(['config', 'lock', 'report', 'markdown']);
+
+/**
+ * 「直接代码候选」导出产物的来源标记。
+ *
+ * 这类产物由 `desktop/composer-ipc.cjs` 的 `copyDirectCandidate` 整棵复制用户验收的
+ * 候选工程而来：它**不是** Composer 产物，没有 `composition.lock.json` 与 `生成报告.md`。
+ * 判据就是产物自带 `generation-report.json` 的 `source` 字段。
+ */
+const DIRECT_PRODUCT_SOURCE = 'frontend-code-candidate';
+
+/**
+ * 直接候选产物里不属于「候选工程树」的元数据文件（导出/写入 AppID 时追加）。
+ * 与 Composer 的 `outputDigest` 排除清单同款：树摘要只覆盖真正的工程文件。
+ */
+const DIRECT_PRODUCT_META_FILES = Object.freeze([
+  ARTIFACTS.lock,
+  ARTIFACTS.report,
+  ARTIFACTS.markdown,
+  ARTIFACTS.sidecar,
+]);
 
 const APPID_RE = /^wx[0-9a-f]{16}$/;
 const DRIVE_RE = /^[A-Za-z]:/;
@@ -451,14 +471,107 @@ function assertOutputConsistent(outputPath, options) {
   return result;
 }
 
+/**
+ * 产物是否「直接代码候选」导出产物；命中时返回它自己的生成报告，否则 null。
+ *
+ * 这是**启发式**标识，不是沙箱级隔离：任何目录只要在 generation-report.json 里写了
+ * `source: frontend-code-candidate` 就会被当成直接候选产物。够用的理由是：能写这个
+ * 文件的只有本应用主进程（导出时写），渲染进程没有写盘通道。
+ */
+function detectDirectProduct(outputPath) {
+  const root = typeof outputPath === 'string' ? outputPath : '';
+  if (!root) return null;
+  let parsed;
+  try {
+    parsed = JSON.parse(fs.readFileSync(path.join(root, ARTIFACTS.report), 'utf8'));
+  } catch (error) {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || parsed.source !== DIRECT_PRODUCT_SOURCE) return null;
+  return parsed;
+}
+
+/**
+ * 直接代码候选产物的只读一致性检查（绝不写文件）。
+ *
+ * 它没有 `composition.lock.json` / `生成报告.md`，所以不能套用「清单口径」，
+ * 改为核对三件事实：
+ * 1. `project.config.json` 存在、可解析，AppID 合法且（给了期望值时）等于期望值；
+ * 2. 产物自带的生成报告确实是直接候选产物，并带树摘要；
+ * 3. 排除元数据文件后重算的 `treeSha256` 与报告里的摘要逐字相等（导出后被改动即失败）。
+ */
+function inspectDirectProduct(outputPath, options) {
+  const opts = options || {};
+  const root = typeof outputPath === 'string' ? outputPath : '';
+  const problems = [];
+  const add = (code, message, extra) => problems.push({ code, message, ...(extra || {}) });
+
+  let stat = null;
+  try {
+    stat = fs.statSync(root);
+  } catch (error) {
+    add('OUTPUT_INVALID', '产物目录不存在');
+  }
+  if (stat && !stat.isDirectory()) add('OUTPUT_INVALID', '产物路径不是目录');
+
+  let config = null;
+  try {
+    config = JSON.parse(fs.readFileSync(path.join(root, ARTIFACTS.config), 'utf8'));
+  } catch (error) {
+    add('OUTPUT_JSON_INVALID', '产物缺少或无法解析 project.config.json');
+  }
+
+  const report = detectDirectProduct(root);
+  if (!report) add('OUTPUT_REPORT_STALE', '产物缺少直接候选报告（generation-report.json 的 source 标识）');
+
+  const appid = config && typeof config.appid === 'string' ? config.appid.trim() : '';
+  if (typeof opts.expectAppid === 'string' && opts.expectAppid && appid !== opts.expectAppid) {
+    add('APPID_INVALID', '工程 AppID 与期望值不一致');
+  }
+  if (opts.requireValidAppid === true && !APPID_RE.test(appid)) {
+    add('APPID_NOT_APPLIED', '工程还没有写入正式 AppID');
+  }
+
+  let tree = null;
+  if (report) {
+    if (typeof report.integrity !== 'string' || !report.integrity) {
+      add('OUTPUT_REPORT_STALE', '直接候选报告里没有树摘要');
+    } else {
+      try {
+        tree = treeSha256(root, { exclude: DIRECT_PRODUCT_META_FILES });
+      } catch (error) {
+        add('OUTPUT_VERIFY_FAILED', '无法计算产物树摘要：' + ((error && error.message) || '未知错误'));
+      }
+      if (tree && tree !== report.integrity) {
+        add('OUTPUT_TREE_MISMATCH', '产物树摘要与报告不一致（导出后被改动）');
+      }
+    }
+  }
+
+  const first = problems[0] || null;
+  return {
+    ok: problems.length === 0,
+    code: first ? first.code : null,
+    kind: 'direct-candidate',
+    message: first ? first.message : '直接候选产物一致',
+    problems,
+    tree,
+    appid,
+  };
+}
+
 module.exports = {
   ARTIFACTS,
   REQUIRED_ARTIFACTS,
   APPID_RE,
+  DIRECT_PRODUCT_SOURCE,
+  DIRECT_PRODUCT_META_FILES,
   OutputCheckError,
   isCanonicalPosixRelative,
   manifestPathProblems,
   digestManifest,
   inspectOutput,
+  inspectDirectProduct,
+  detectDirectProduct,
   assertOutputConsistent,
 };

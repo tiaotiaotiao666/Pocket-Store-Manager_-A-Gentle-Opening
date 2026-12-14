@@ -73,11 +73,9 @@ export default function FrontendCandidatePanel({
   codeEditIdentity = null,
   codeEditApi = null,
   onCodeEditSummary = null,
+  onCodeEditComplete = null,
 }) {
   const [partialConfirmed, setPartialConfirmed] = useState(false);
-  // 2026-12-07 用户要求：先看 AI 写出来的结果，暂不跑后续校验。
-  // 默认关（完整流程）；开启时主进程只落盘并如实回 NOT_RUN，绝不写 PASS。
-  const [previewOnly, setPreviewOnly] = useState(false);
   const safe = view || {};
   const request = safe.request || { utterance: '', targetPages: [], targetPageOptions: [] };
   const analysis = safe.analysis || null;
@@ -97,7 +95,7 @@ export default function FrontendCandidatePanel({
    * - 主流程不再要求「先有候选」：没有候选时 attempt 传 null，主进程按 Base 骨架物化一个
    *   新 attempt（mode:'base'），返回体里的 attempt 回填过程卡。
    * - 身份（projectId/runId/attempt）只能由宿主注入，attempt 从既有视图取。
-   * - 只有主进程真实返回 PASS，`canAdopt` 才为 true；其它状态一律禁用采用并给人话原因。
+   * - 候选生成后由用户主动验收采用；没有候选或运行中禁用采用并给人话原因。
    */
   const dslEnabled = FRONTEND_DSL_ENABLED === true;
   const codeEditSource = codeEditIdentity && typeof codeEditIdentity === 'object' ? codeEditIdentity : {};
@@ -105,6 +103,9 @@ export default function FrontendCandidatePanel({
     // 主流程常开：能不能真跑只取决于项目是否就绪、目标页是否勾选、主进程通道是否已注册。
     enabled: true,
     projectId: typeof codeEditSource.projectId === 'string' ? codeEditSource.projectId : null,
+    revision: codeEditSource.revision,
+    restored: safe.codeEdit,
+    busy: safe.busy,
     runId: typeof codeEditSource.runId === 'string' ? codeEditSource.runId : null,
     attempt: Number.isInteger(codeEditSource.attempt)
       ? codeEditSource.attempt
@@ -113,19 +114,14 @@ export default function FrontendCandidatePanel({
     instructions: request.utterance,
     image: codeEditSource.image || null,
     maxRounds: Number.isInteger(codeEditSource.maxRounds) ? codeEditSource.maxRounds : null,
-    previewOnly,
     api: codeEditApi,
     onSummary: onCodeEditSummary,
+    onComplete: onCodeEditComplete,
   });
-  // 跑过（或正在跑）但没有真实 PASS → 一律不放行采用；完全没跑过时不额外挡既有门槛。
-  const codeEditAttempted = codeEdit.running || codeEdit.view.status !== 'NOT_RUN';
-  // 预览模式（用户主动勾选「只预览结果」）例外：终态 NOT_RUN 但补丁已落盘、静态校验已跑，
-  // 用户要「能采用候选按骨架继续生成小程序」。这时放行采用，走 partialConfirmed 分支。
-  const isPreviewResult = previewOnly === true && codeEdit.view.code === 'CODE_LOOP_PREVIEW_ONLY';
-  const codeEditBlocksAdopt = !isPreviewResult && codeEditAttempted && codeEdit.view.canAdopt !== true;
-  const adoptGateDisabled = isPreviewResult
-    ? !partialConfirmed
-    : (adoptDisabled || codeEditBlocksAdopt);
+  // 生成候选 ≠ 验收通过。只有用户主动点击「验收并采用」才进入后续制作。
+  const isPreviewResult = codeEdit.view.code === 'CODE_LOOP_PREVIEW_ONLY';
+  const codeEditBlocksAdopt = codeEdit.running;
+  const adoptGateDisabled = codeEdit.running || adoptDisabled;
 
   // partial 的确认只对「当前这个候选」有效：换候选/重开后必须重新由用户勾选，
   // 绝不让上一次的勾选自动替新候选背书。
@@ -149,16 +145,8 @@ export default function FrontendCandidatePanel({
    */
   const adoptActions = (
     <div className="screen-ref-actions">
-      {isPreviewResult ? (
-        <label className="screen-ref-note" htmlFor="frontend-adopt-partial-confirm">
-          <input
-            type="checkbox"
-            id="frontend-adopt-partial-confirm"
-            checked={partialConfirmed}
-            onChange={(event) => setPartialConfirmed(event.target.checked === true)}
-          />
-          {' '}我知道这次没跑微信真实验证，仍要采用并按骨架继续制作
-        </label>
+      {!dslEnabled && candidate && isPreviewResult ? (
+        <p className="screen-ref-note" role="note">请预览并检查候选；点击采用即表示你已自行验收。</p>
       ) : null}
       <button
         type="button"
@@ -166,10 +154,10 @@ export default function FrontendCandidatePanel({
         className="btn btn-primary"
         disabled={adoptGateDisabled}
         onClick={() => {
-          if (typeof onAdopt === 'function') onAdopt(isPreviewResult ? true : (needsPartialConfirm ? partialConfirmed : false));
+          if (typeof onAdopt === 'function') onAdopt(true);
         }}
       >
-        采用候选 · 按这个骨架继续制作
+        {dslEnabled ? '采用候选 · 按这个骨架继续制作' : '验收并采用 · 继续制作'}
       </button>
       {safe.adoptBlockedReason ? <span className="screen-ref-note">{safe.adoptBlockedReason}</span> : null}
       {codeEditBlocksAdopt ? (
@@ -201,7 +189,7 @@ export default function FrontendCandidatePanel({
           <p className="screen-ref-note" role="note">
             {dslEnabled
               ? '浏览器里只能预览这条链路；生成候选需要桌面应用（主进程负责私有工作区）。'
-              : '浏览器里只能看这条链路的入口；真实落盘与微信验证需要桌面应用。'}
+              : '浏览器里只能看入口；候选生成需要桌面应用，验收由你自行完成。'}
           </p>
         )}
       </header>
@@ -242,7 +230,7 @@ export default function FrontendCandidatePanel({
           maxLength={500}
           placeholder="例如：保留顶部搜索和双列菜品卡片，整体更清爽一些。也可以只上传截图。"
           value={request.utterance || ''}
-          disabled={safe.busy}
+          disabled={safe.busy || codeEdit.running}
           onChange={(event) => {
             if (typeof onUtteranceChange === 'function') onUtteranceChange(event.target.value);
           }}
@@ -256,7 +244,7 @@ export default function FrontendCandidatePanel({
                 type="checkbox"
                 aria-label={`目标页面：${option.label}`}
                 checked={option.checked === true}
-                disabled={safe.busy}
+                disabled={safe.busy || codeEdit.running}
                 onChange={(event) => handleTargetToggle(option.id, event.target.checked)}
               />
               {option.label}
@@ -284,12 +272,21 @@ export default function FrontendCandidatePanel({
       <CodeEditExperimentCard
         experiment={codeEdit}
         desktopMode={desktopMode}
-        previewOnly={previewOnly}
-        onPreviewOnlyChange={setPreviewOnly}
+
       />
 
       {/* T8：过程卡后面就是采用；撤销仍走项目既有的无状态化入口，不在这里重跑。 */}
       {dslEnabled ? null : adoptActions}
+      {!dslEnabled && candidate ? (
+        <div className="screen-ref-actions">
+          <button type="button" id="frontend-code-discard-button" className="btn btn-ghost" disabled={safe.busy || codeEdit.running} onClick={onDiscard}>
+            放弃这个候选工程
+          </button>
+          <button type="button" id="frontend-code-reset-button" className="btn btn-ghost" disabled={safe.busy || codeEdit.running} onClick={onReset}>
+            修改要求并重新生成
+          </button>
+        </div>
+      ) : null}
 
       {/* T8：DSL 控件默认下线，由 domain 的单一开关 FRONTEND_DSL_ENABLED 控制；逻辑一行没删。 */}
       {dslEnabled ? (
@@ -446,8 +443,8 @@ export default function FrontendCandidatePanel({
       {candidate ? (
         <div className="frontend-candidate-report" role="group" aria-label="候选前端摘要">
           <h4>候选前端：{candidate.label}</h4>
-          {(candidate.preview || []).map(page => <figure key={page.pageId}>
-            <figcaption>{page.pageId === 'home' ? '首页' : '菜单'} · 组合产物预览（动态数据及图片以占位显示）</figcaption>
+          {(candidate.preview || []).filter(page => request.targetPages.includes(page.pageId)).map(page => <figure key={page.pageId}>
+            <figcaption>{page.pageId === 'home' ? '首页' : '菜单'} · 静态预览（动态数据及图片以占位显示）</figcaption>
             <iframe title={`候选页面 ${page.pageId}`} sandbox="" srcDoc={page.html}
               style={{ border: '1px solid #ddd', width: '100%', maxWidth: 390, height: 480 }} />
           </figure>)}
@@ -524,8 +521,7 @@ export default function FrontendCandidatePanel({
 
       {safe.adoption ? (
         <p className="screen-ref-note" role="note">
-          已采用：{safe.adoption.candidateId}（attempt-{safe.adoption.attempt}，微信状态 {safe.adoption.runtimeStatus}
-          {safe.adoption.partialConfirmed ? '，已单独确认 partial' : ''}）。
+          已验收并采用：{safe.adoption.candidateId}（attempt-{safe.adoption.attempt}）。
         </p>
       ) : null}
     </section>

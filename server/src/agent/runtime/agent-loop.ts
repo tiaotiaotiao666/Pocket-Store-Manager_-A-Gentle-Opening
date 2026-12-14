@@ -125,6 +125,10 @@ export interface AgentRunOptions {
    * 片段数组只允许内联 data URL 图片，由 normalizeUserContent 二次校验。
    */
   userMessage: string | readonly ChatContentPart[];
+  /** user 文本字符上限。业务端点可传入自身契约上限，默认保持 runtime 的通用限制。 */
+  maxUserTextChars?: number;
+  /** 本次模型调用超时，交给具体适配器执行。 */
+  modelTimeoutMs?: number;
   /** 允许本次运行使用的工具白名单；省略表示注册表中的全部工具。 */
   tools?: readonly string[];
   limits?: Partial<AgentRunLimits>;
@@ -206,7 +210,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRunResult
   if (typeof options.systemPrompt !== 'string' || options.systemPrompt.trim().length === 0) {
     throw new AgentConfigurationError('systemPrompt 不能为空。');
   }
-  const userContent = normalizeUserContent(options.userMessage);
+  const userContent = normalizeUserContent(options.userMessage, options.maxUserTextChars);
   const maxTokens = normalizeMaxTokens(options.maxTokens);
 
   const descriptors = options.registry.descriptors(options.tools);
@@ -278,6 +282,7 @@ export async function runAgent(options: AgentRunOptions): Promise<AgentRunResult
           model: options.model,
           request,
           signal: controller.signal,
+          timeoutMs: options.modelTimeoutMs,
           limits,
           logger,
           runId,
@@ -467,6 +472,7 @@ interface CallModelInput {
   model: ChatModel;
   request: ChatCompletionRequest;
   signal: AbortSignal;
+  timeoutMs?: number;
   limits: AgentRunLimits;
   logger: AgentLogSink;
   runId: string;
@@ -483,7 +489,10 @@ async function callModelWithRetry(input: CallModelInput): Promise<ChatCompletion
     attempt += 1;
     if (input.signal.aborted) throw new AgentAbortedError();
     try {
-      return await input.model.complete(input.request, { signal: input.signal });
+      return await input.model.complete(input.request, {
+        signal: input.signal,
+        ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+      });
     } catch (error) {
       lastError = error;
       if (input.signal.aborted) throw new AgentAbortedError();
@@ -601,6 +610,7 @@ const IMAGE_DATA_URL_PATTERN =
  */
 function normalizeUserContent(
   content: string | readonly ChatContentPart[],
+  maxUserTextChars = MAX_USER_TEXT_CHARS,
 ): ChatMessageContent {
   if (typeof content === 'string') {
     if (content.trim().length === 0) {
@@ -624,8 +634,8 @@ function normalizeUserContent(
         throw new AgentConfigurationError('文本片段不能为空。');
       }
       textChars += Array.from(text).length;
-      if (textChars > MAX_USER_TEXT_CHARS) {
-        throw new AgentConfigurationError('userMessage 文本片段超过长度上限。');
+      if (textChars > maxUserTextChars) {
+        throw new AgentConfigurationError(`userMessage 文本片段超过 ${maxUserTextChars} 字符上限。`);
       }
       hasText = true;
       parts.push({ type: 'text', text });

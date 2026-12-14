@@ -18,10 +18,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 
-const { sha256, lockDigest } = require('../scripts/composer/digest.cjs');
+const { sha256, lockDigest, treeSha256 } = require('../scripts/composer/digest.cjs');
 const { validateLock } = require('../scripts/composer/schema.cjs');
 const { renderMarkdown } = require('../scripts/composer/report.cjs');
-const { ARTIFACTS, digestManifest, inspectOutput } = require('./output-consistency.cjs');
+const { ARTIFACTS, digestManifest, inspectOutput, DIRECT_PRODUCT_META_FILES } = require('./output-consistency.cjs');
 
 
 const APPID_RE = /^wx[0-9a-f]{16}$/;
@@ -468,8 +468,91 @@ function verifyOutputDigests(outputPath, options) {
   };
 }
 
+/** 直接候选产物的 AppID 侧车（说明「这份产物没有 Composer 摘要可回填」）。 */
+const DIRECT_SIDECAR_SCHEMA = 'appid-postprocess-direct.v1';
+
+/**
+ * 直接代码候选产物的 AppID 写入（A1）。
+ *
+ * 这类产物是「用户验收的候选工程」整棵复制而来：**没有** composition.lock.json、
+ * 没有 生成报告.md，也就没有 Composer 摘要可以回填——硬套 Composer 口径只会
+ * 永远报「产物缺少 composition.lock.json」。
+ *
+ * 因此这里只做三件事，绝不伪造 Composer 凭据：
+ * 1. 按同一份 AppID 校验把 AppID 写进 project.config.json；
+ * 2. 重算候选树摘要（排除元数据文件）写回 generation-report.json，保持产物自洽；
+ * 3. 落一份侧车 appid-postprocess.json，如实说明这是非 Composer 产物、没回填摘要。
+ *
+ * @param {{outputPath: string, appid: string, now?: () => Date}} options
+ */
+function applyAppidToDirectProduct(options) {
+  const opts = options || {};
+  const outputPath = typeof opts.outputPath === 'string' ? path.resolve(opts.outputPath) : '';
+  const appid = typeof opts.appid === 'string' ? opts.appid.trim().toLowerCase() : '';
+  const now = typeof opts.now === 'function' ? opts.now : () => new Date();
+
+  if (!outputPath || !fs.existsSync(outputPath) || !fs.statSync(outputPath).isDirectory()) {
+    throw new AppidError('APPID_TARGET_MISSING', '产物目录不存在，请重新导出');
+  }
+  if (!APPID_RE.test(appid)) {
+    throw new AppidError('APPID_INVALID', 'AppID 格式不正确（wx + 16 位十六进制）');
+  }
+  const configPath = path.join(outputPath, PROJECT_CONFIG);
+  if (!fs.existsSync(configPath)) {
+    throw new AppidError('APPID_TARGET_MISSING', `产物缺少 ${PROJECT_CONFIG}，无法写入 AppID`);
+  }
+
+  const config = readJson(configPath);
+  const previous = typeof config.appid === 'string' ? config.appid.trim().toLowerCase() : '';
+  const integrityBefore = treeSha256(outputPath, { exclude: DIRECT_PRODUCT_META_FILES });
+  if (previous === appid) {
+    // 同值不重复写盘：候选工程本来就带着正式 AppID 时，这一步应当是"无事可做"。
+    return {
+      applied: true,
+      unchanged: true,
+      direct: true,
+      appidMasked: maskAppid(appid),
+      integrity: integrityBefore,
+      sidecarFile: null,
+    };
+  }
+
+  writeJsonSync(configPath, { ...config, appid });
+  const integrityAfter = treeSha256(outputPath, { exclude: DIRECT_PRODUCT_META_FILES });
+  const reportPath = path.join(outputPath, REPORT_FILE);
+  if (fs.existsSync(reportPath)) {
+    const report = readJson(reportPath);
+    writeJsonSync(reportPath, {
+      ...report,
+      integrity: integrityAfter,
+      integrityBeforeAppid: integrityBefore,
+      appidApplied: true,
+    });
+  }
+  writeJsonSync(path.join(outputPath, SIDECAR_FILE), {
+    schemaVersion: DIRECT_SIDECAR_SCHEMA,
+    product: 'frontend-code-candidate',
+    scope: 'direct-candidate',
+    appliedAt: isoSeconds(now()),
+    appidMasked: maskAppid(appid),
+    integrityBeforeAppid: integrityBefore,
+    integrityAfterAppid: integrityAfter,
+    note: '直接代码候选产物：没有 composition.lock.json / 生成报告.md，AppID 只写入 project.config.json，不回填任何 Composer 摘要。',
+  });
+
+  return {
+    applied: true,
+    unchanged: false,
+    direct: true,
+    appidMasked: maskAppid(appid),
+    integrity: integrityAfter,
+    sidecarFile: SIDECAR_FILE,
+  };
+}
+
 module.exports = {
   applyAppid,
+  applyAppidToDirectProduct,
   verifyOutputDigests,
   digestManifest,
   maskAppid,

@@ -918,7 +918,7 @@ test('IPC：默不注册 code-loop 通道；开启后只多一个 frontend:run-c
   // 暂不跑静态校验/微信真实验证/可观察项对照。它不引入任何目录/路径/命令能力。
   assert.deepStrictEqual(
     [...ipc.ALLOWED_KEYS['frontend:run-code-loop']].sort(),
-    ['attempt', 'mode', 'image', 'instructions', 'maxRounds', 'previewOnly', 'projectId', 'runId', 'targetPages', 'wallClockMs'].sort(),
+    ['attempt', 'mode', 'image', 'instructions', 'maxRounds', 'revision', 'previewOnly', 'projectId', 'runId', 'targetPages', 'wallClockMs'].sort(),
   );
 });
 

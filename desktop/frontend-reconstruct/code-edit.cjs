@@ -672,6 +672,8 @@ function applyProposal(options) {
     safeLog(logger, { event: 'allowlist', configured: allowlist.configured, hosts: allowlist.hosts.length, source: allowlist.source });
 
     // 第一步：提案整体校验（纯内存）。任何一条不过 → 整轮不落盘。
+    // 2026-12-14：不再按「组件目录是否存在」拒绝新建组件（用户要求按参考图重建界面），
+    // 路径白名单与载荷校验照旧。
     const validated = policy.validateProposal(opts.proposal, { allowlist });
     if (!validated.ok) return failure(validated.rejected, logger);
 
